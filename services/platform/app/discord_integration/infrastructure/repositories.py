@@ -13,7 +13,7 @@ from app.discord_integration.infrastructure.orm_models import (
     GuildLinkOrmModel,
     GuildSetupTokenOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import utcnow
 
@@ -74,11 +74,9 @@ class SqlAlchemyGuildLinkRepository:
         self._session.add(mappers.guild_link_to_orm(link))
 
     async def update(self, link: GuildLink) -> None:
-        row = await self._session.get(GuildLinkOrmModel, link.id)
-        if row is None:
-            raise ValueError(f"GuildLink {link.id} not found for update")
-        if row.version != link.version:
-            raise ConcurrencyConflictError("GuildLink", link.id)
+        row = await claim_version(
+            self._session, GuildLinkOrmModel, link.id, link.version, entity_name="GuildLink"
+        )
         mappers.guild_link_to_orm(link, row)
         row.version = link.version + 1
         link.version += 1

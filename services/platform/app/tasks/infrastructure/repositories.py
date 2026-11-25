@@ -29,7 +29,7 @@ from app.tasks.infrastructure.orm_models import (
     TasksAuditLogOrmModel,
     WorkflowDefinitionOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 
 
@@ -133,11 +133,9 @@ class SqlAlchemyTaskRepository:
         self._session.add(mappers.task_to_orm(task))
 
     async def update(self, task: Task) -> None:
-        row = await self._session.get(TaskOrmModel, task.id)
-        if row is None:
-            raise ValueError(f"Task {task.id} not found for update")
-        if row.version != task.version:
-            raise ConcurrencyConflictError("Task", task.id)
+        row = await claim_version(
+            self._session, TaskOrmModel, task.id, task.version, entity_name="Task"
+        )
         mappers.task_to_orm(task, row)
         row.version = task.version + 1
         task.version += 1
@@ -218,11 +216,9 @@ class SqlAlchemyLabelRepository:
         self._session.add(mappers.label_to_orm(label))
 
     async def update(self, label: Label) -> None:
-        row = await self._session.get(LabelOrmModel, label.id)
-        if row is None:
-            raise ValueError(f"Label {label.id} not found for update")
-        if row.version != label.version:
-            raise ConcurrencyConflictError("Label", label.id)
+        row = await claim_version(
+            self._session, LabelOrmModel, label.id, label.version, entity_name="Label"
+        )
         mappers.label_to_orm(label, row)
         row.version = label.version + 1
         label.version += 1
@@ -333,11 +329,13 @@ class SqlAlchemyWorkflowDefinitionRepository:
         self._session.add(mappers.workflow_definition_to_orm(workflow))
 
     async def update(self, workflow: WorkflowDefinition) -> None:
-        row = await self._session.get(WorkflowDefinitionOrmModel, workflow.id)
-        if row is None:
-            raise ValueError(f"WorkflowDefinition {workflow.id} not found for update")
-        if row.version != workflow.version:
-            raise ConcurrencyConflictError("WorkflowDefinition", workflow.id)
+        row = await claim_version(
+            self._session,
+            WorkflowDefinitionOrmModel,
+            workflow.id,
+            workflow.version,
+            entity_name="WorkflowDefinition",
+        )
         mappers.workflow_definition_to_orm(workflow, row)
         row.version = workflow.version + 1
         workflow.version += 1

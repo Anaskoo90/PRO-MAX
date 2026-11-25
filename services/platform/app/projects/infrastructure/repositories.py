@@ -23,7 +23,7 @@ from app.projects.infrastructure.orm_models import (
     WorkspaceMembershipOrmModel,
     WorkspaceOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 
 
@@ -53,11 +53,13 @@ class SqlAlchemyWorkspaceRepository:
         self._session.add(mappers.workspace_to_orm(workspace))
 
     async def update(self, workspace: Workspace) -> None:
-        row = await self._session.get(WorkspaceOrmModel, workspace.id)
-        if row is None:
-            raise ValueError(f"Workspace {workspace.id} not found for update")
-        if row.version != workspace.version:
-            raise ConcurrencyConflictError("Workspace", workspace.id)
+        row = await claim_version(
+            self._session,
+            WorkspaceOrmModel,
+            workspace.id,
+            workspace.version,
+            entity_name="Workspace",
+        )
         mappers.workspace_to_orm(workspace, row)
         row.version = workspace.version + 1
         workspace.version += 1
@@ -120,11 +122,9 @@ class SqlAlchemyProjectRepository:
         self._session.add(mappers.project_to_orm(project))
 
     async def update(self, project: Project) -> None:
-        row = await self._session.get(ProjectOrmModel, project.id)
-        if row is None:
-            raise ValueError(f"Project {project.id} not found for update")
-        if row.version != project.version:
-            raise ConcurrencyConflictError("Project", project.id)
+        row = await claim_version(
+            self._session, ProjectOrmModel, project.id, project.version, entity_name="Project"
+        )
         mappers.project_to_orm(project, row)
         row.version = project.version + 1
         project.version += 1
@@ -201,11 +201,13 @@ class SqlAlchemyProjectTemplateRepository:
         self._session.add(mappers.project_template_to_orm(template))
 
     async def update(self, template: ProjectTemplate) -> None:
-        row = await self._session.get(ProjectTemplateOrmModel, template.id)
-        if row is None:
-            raise ValueError(f"ProjectTemplate {template.id} not found for update")
-        if row.version != template.version:
-            raise ConcurrencyConflictError("ProjectTemplate", template.id)
+        row = await claim_version(
+            self._session,
+            ProjectTemplateOrmModel,
+            template.id,
+            template.version,
+            entity_name="ProjectTemplate",
+        )
         mappers.project_template_to_orm(template, row)
         row.version = template.version + 1
         template.version += 1

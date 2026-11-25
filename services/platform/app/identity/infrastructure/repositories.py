@@ -23,7 +23,7 @@ from app.identity.infrastructure.orm_models import (
     UserOrmModel,
 )
 from app.platform_core.api.sorting import SortField
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import utcnow
 
@@ -102,11 +102,9 @@ class SqlAlchemyUserRepository:
         """Optimistic-lock update: `user.version` is the version the
         aggregate was loaded with. If the stored row has since moved past
         it, this is a concurrent modification — raise rather than overwrite."""
-        row = await self._session.get(UserOrmModel, user.id)
-        if row is None:
-            raise ValueError(f"User {user.id} not found for update")
-        if row.version != user.version:
-            raise ConcurrencyConflictError("User", user.id)
+        row = await claim_version(
+            self._session, UserOrmModel, user.id, user.version, entity_name="User"
+        )
         mappers.user_to_orm(user, row)
         row.version = user.version + 1
         user.version += 1

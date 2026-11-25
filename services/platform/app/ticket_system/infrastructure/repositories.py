@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform_core.api.sorting import SortField
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
 from app.ticket_system.domain.entities import (
@@ -129,11 +129,9 @@ class SqlAlchemyTicketRepository:
         self._session.add(mappers.ticket_to_orm(ticket))
 
     async def update(self, ticket: Ticket) -> None:
-        row = await self._session.get(TicketOrmModel, ticket.id)
-        if row is None:
-            raise ValueError(f"Ticket {ticket.id} not found for update")
-        if row.version != ticket.version:
-            raise ConcurrencyConflictError("Ticket", ticket.id)
+        row = await claim_version(
+            self._session, TicketOrmModel, ticket.id, ticket.version, entity_name="Ticket"
+        )
         mappers.ticket_to_orm(ticket, row)
         row.version = ticket.version + 1
         ticket.version += 1
@@ -158,11 +156,13 @@ class SqlAlchemyTicketCategoryRepository:
         self._session.add(mappers.ticket_category_to_orm(category))
 
     async def update(self, category: TicketCategory) -> None:
-        row = await self._session.get(TicketCategoryOrmModel, category.id)
-        if row is None:
-            raise ValueError(f"TicketCategory {category.id} not found for update")
-        if row.version != category.version:
-            raise ConcurrencyConflictError("TicketCategory", category.id)
+        row = await claim_version(
+            self._session,
+            TicketCategoryOrmModel,
+            category.id,
+            category.version,
+            entity_name="TicketCategory",
+        )
         mappers.ticket_category_to_orm(category, row)
         row.version = category.version + 1
         category.version += 1

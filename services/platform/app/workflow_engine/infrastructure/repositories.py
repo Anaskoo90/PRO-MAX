@@ -41,7 +41,7 @@ from app.workflow_engine.infrastructure.orm_models import (
     WorkflowTaskStateOrmModel,
     WorkflowTransitionOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 
 
@@ -64,11 +64,13 @@ class SqlAlchemyWorkflowRepository:
         self._session.add(mappers.workflow_to_orm(workflow))
 
     async def update(self, workflow: WorkflowDefinition) -> None:
-        row = await self._session.get(WorkflowOrmModel, workflow.id)
-        if row is None:
-            raise ValueError(f"WorkflowDefinition {workflow.id} not found for update")
-        if row.version != workflow.version:
-            raise ConcurrencyConflictError("WorkflowDefinition", workflow.id)
+        row = await claim_version(
+            self._session,
+            WorkflowOrmModel,
+            workflow.id,
+            workflow.version,
+            entity_name="WorkflowDefinition",
+        )
         mappers.workflow_to_orm(workflow, row)
         row.version = workflow.version + 1
         workflow.version += 1
@@ -101,11 +103,13 @@ class SqlAlchemyWorkflowStateRepository:
         self._session.add(mappers.state_to_orm(state))
 
     async def update(self, state: WorkflowState) -> None:
-        row = await self._session.get(WorkflowStateOrmModel, state.id)
-        if row is None:
-            raise ValueError(f"WorkflowState {state.id} not found for update")
-        if row.version != state.version:
-            raise ConcurrencyConflictError("WorkflowState", state.id)
+        row = await claim_version(
+            self._session,
+            WorkflowStateOrmModel,
+            state.id,
+            state.version,
+            entity_name="WorkflowState",
+        )
         mappers.state_to_orm(state, row)
         row.version = state.version + 1
         state.version += 1
@@ -144,11 +148,13 @@ class SqlAlchemyWorkflowTransitionRepository:
         self._session.add(mappers.transition_to_orm(transition))
 
     async def update(self, transition: WorkflowTransition) -> None:
-        row = await self._session.get(WorkflowTransitionOrmModel, transition.id)
-        if row is None:
-            raise ValueError(f"WorkflowTransition {transition.id} not found for update")
-        if row.version != transition.version:
-            raise ConcurrencyConflictError("WorkflowTransition", transition.id)
+        row = await claim_version(
+            self._session,
+            WorkflowTransitionOrmModel,
+            transition.id,
+            transition.version,
+            entity_name="WorkflowTransition",
+        )
         mappers.transition_to_orm(transition, row)
         row.version = transition.version + 1
         transition.version += 1
@@ -243,11 +249,13 @@ class SqlAlchemyWorkflowTaskStateRepository:
         self._session.add(mappers.task_state_to_orm(task_state))
 
     async def update(self, task_state: WorkflowTaskState) -> None:
-        row = await self._session.get(WorkflowTaskStateOrmModel, task_state.id)
-        if row is None:
-            raise ValueError(f"WorkflowTaskState {task_state.id} not found for update")
-        if row.version != task_state.version:
-            raise ConcurrencyConflictError("WorkflowTaskState", task_state.id)
+        row = await claim_version(
+            self._session,
+            WorkflowTaskStateOrmModel,
+            task_state.id,
+            task_state.version,
+            entity_name="WorkflowTaskState",
+        )
         mappers.task_state_to_orm(task_state, row)
         row.version = task_state.version + 1
         task_state.version += 1

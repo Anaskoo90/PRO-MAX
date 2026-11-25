@@ -13,7 +13,7 @@ from app.identity.infrastructure.orm_models import (
     RolePermissionOrmModel,
     UserRoleOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.platform_core.shared_kernel.utils import new_uuid7
 
@@ -55,11 +55,9 @@ class SqlAlchemyRoleRepository:
         await self._sync_permissions(role)
 
     async def update(self, role: Role) -> None:
-        row = await self._session.get(RoleOrmModel, role.id)
-        if row is None:
-            raise ValueError(f"Role {role.id} not found for update")
-        if row.version != role.version:
-            raise ConcurrencyConflictError("Role", role.id)
+        row = await claim_version(
+            self._session, RoleOrmModel, role.id, role.version, entity_name="Role"
+        )
         mappers.role_to_orm(role, row)
         row.version = role.version + 1
         role.version += 1
