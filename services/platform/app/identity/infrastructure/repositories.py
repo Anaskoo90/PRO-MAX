@@ -119,7 +119,13 @@ class SqlAlchemySessionRepository:
         return mappers.session_to_domain(row) if row else None
 
     async def get_by_refresh_token_hash(self, refresh_token_hash: str) -> Session | None:
-        stmt = select(SessionOrmModel).where(SessionOrmModel.refresh_token_hash == refresh_token_hash)
+        # populate_existing: a diagnostic re-read inside one transaction (e.g. after losing a
+        # rotation race) must see the committed state, not a row the identity map cached earlier.
+        stmt = (
+            select(SessionOrmModel)
+            .where(SessionOrmModel.refresh_token_hash == refresh_token_hash)
+            .execution_options(populate_existing=True)
+        )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return mappers.session_to_domain(row) if row else None
 
@@ -141,6 +147,37 @@ class SqlAlchemySessionRepository:
                 SessionOrmModel.revoked_at.is_(None),
                 SessionOrmModel.user_id.in_(select(UserOrmModel.id).where(UserOrmModel.org_id == org_id)),
             )
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
+
+    async def claim_for_rotation(self, refresh_token_hash: str) -> Session | None:
+        """The single arbiter of "who spends this refresh token": one conditional UPDATE that ends
+        the live session and marks it rotated. It takes the row lock, so a concurrent request with
+        the same token waits for this transaction and then matches nothing (READ COMMITTED
+        re-evaluates the predicate) - a token can be claimed exactly once."""
+        now = utcnow()
+        stmt = (
+            update(SessionOrmModel)
+            .where(
+                SessionOrmModel.refresh_token_hash == refresh_token_hash,
+                SessionOrmModel.revoked_at.is_(None),
+                SessionOrmModel.expires_at > now,
+            )
+            .values(revoked_at=now, rotated_at=now)
+            .returning(SessionOrmModel)
+            .execution_options(synchronize_session=False, populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalars().first()
+        return mappers.session_to_domain(row) if row else None
+
+    async def revoke_family(self, family_id: EntityId) -> int:
+        """Revoke every live session of a family (at most one, by DB constraint); not a rotation."""
+        stmt = (
+            update(SessionOrmModel)
+            .where(SessionOrmModel.family_id == family_id, SessionOrmModel.revoked_at.is_(None))
             .values(revoked_at=utcnow())
             .returning(SessionOrmModel.id)
             .execution_options(synchronize_session=False)

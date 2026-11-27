@@ -110,6 +110,22 @@ class FakeSessionRepository:
                 revoked += 1
         return revoked
 
+    async def claim_for_rotation(self, refresh_token_hash: str) -> Session | None:
+        # Mirrors the SQL: a single check-and-set on the live, unexpired session owning the token.
+        session = await self.get_by_refresh_token_hash(refresh_token_hash)
+        if session is None or not session.is_active():
+            return None
+        session.rotate()
+        return session
+
+    async def revoke_family(self, family_id: EntityId) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if session.family_id == family_id and session.revoked_at is None:
+                session.revoke()
+                revoked += 1
+        return revoked
+
     async def add(self, session: Session) -> None:
         self.sessions[session.id] = session
 

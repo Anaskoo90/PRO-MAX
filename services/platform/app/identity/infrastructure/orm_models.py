@@ -18,7 +18,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -72,6 +82,20 @@ class SessionOrmModel(IdentityBase):
     __table_args__ = (
         Index("ix_sessions_user_id", "user_id"),
         Index("ix_sessions_expires_at", "expires_at"),
+        # Migration 0016: a token hash identifies one session; a family has at most one live
+        # session; "rotated" implies "revoked".
+        Index("ux_sessions_refresh_token_hash", "refresh_token_hash", unique=True),
+        Index("ix_sessions_family_id", "family_id"),
+        Index(
+            "ux_sessions_one_active_per_family",
+            "family_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        CheckConstraint(
+            "rotated_at IS NULL OR revoked_at IS NOT NULL",
+            name="ck_sessions_rotated_implies_revoked",
+        ),
         {"schema": "identity"},
     )
 
@@ -86,6 +110,10 @@ class SessionOrmModel(IdentityBase):
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
     expires_at: Mapped[datetime] = mapped_column(nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, server_default=text("gen_random_uuid()")
+    )
+    rotated_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 class MfaFactorOrmModel(IdentityBase):

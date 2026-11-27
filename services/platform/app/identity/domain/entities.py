@@ -175,9 +175,17 @@ class Session:
         created_at: datetime,
         expires_at: datetime,
         revoked_at: datetime | None = None,
+        family_id: EntityId | None = None,
+        rotated_at: datetime | None = None,
     ) -> None:
         self.id = id
         self.user_id = user_id
+        # Every login starts a token family (family_id == id); each rotation's successor
+        # inherits it. At most one session per family is live at any time (DB-enforced).
+        self.family_id = family_id if family_id is not None else id
+        # Set only when the session ended because it was *rotated* (as opposed to logout,
+        # revocation, suspension...). Presenting such a token again is a replay.
+        self.rotated_at = rotated_at
         self.refresh_token_hash = refresh_token_hash
         self.device_info = device_info or {}
         self.ip_address = ip_address
@@ -195,11 +203,13 @@ class Session:
         device_info: dict[str, Any] | None,
         ip_address: str,
         remember_me: bool,
+        family_id: EntityId | None = None,
     ) -> "Session":
         now = utcnow()
         ttl = timedelta(days=30) if remember_me else timedelta(hours=12)
         return cls(
             id=EntityId(new_uuid7()),
+            family_id=family_id,
             user_id=user_id,
             refresh_token_hash=refresh_token_hash,
             device_info=device_info,
@@ -214,6 +224,12 @@ class Session:
 
     def revoke(self) -> None:
         self.revoked_at = utcnow()
+
+    def rotate(self) -> None:
+        """End this session because its refresh token was exchanged for a new one."""
+        now = utcnow()
+        self.revoked_at = now
+        self.rotated_at = now
 
     def device_label(self) -> str:
         return str(self.device_info.get("label") or self.device_info.get("user_agent") or "Unknown device")

@@ -144,14 +144,20 @@ async def test_refresh_token_issues_new_tokens_and_rotates_the_old_one(uow) -> N
     # changing and the old one being revoked (checked below).
     assert refreshed.refresh_token != original_refresh_token
 
+    # The new refresh token is valid and rotates normally.
+    refreshed_again = await service.refresh(raw_refresh_token=refreshed.refresh_token)
+    assert refreshed_again.refresh_token != refreshed.refresh_token
+
     # Rotation must actually revoke the old refresh token — a leaked token
     # that was already used should not still be usable.
     with pytest.raises(SessionNotFoundError):
         await service.refresh(raw_refresh_token=original_refresh_token)
 
-    # The new refresh token, in contrast, must still be valid.
-    refreshed_again = await service.refresh(raw_refresh_token=refreshed.refresh_token)
-    assert refreshed_again.refresh_token != refreshed.refresh_token
+    # P0-2 (reuse detection): presenting an already rotated token is a replay, so the whole
+    # token family is revoked - including the legitimately issued successor. (Before P0-2 the
+    # successor survived the replay; see tests/identity/integration/test_refresh_rotation_http.py.)
+    with pytest.raises(SessionNotFoundError):
+        await service.refresh(raw_refresh_token=refreshed_again.refresh_token)
 
 
 async def test_logout_revokes_the_refresh_token_against_real_database(uow) -> None:

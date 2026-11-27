@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { UserProfile } from "@guilddesk/api-client";
 import { api, setAccessToken } from "../api/apiClient";
+import { createRefreshCoordinator } from "./refreshCoordinator";
 
 const STORAGE_KEY = "guilddesk.auth.session";
 
@@ -47,6 +48,16 @@ function writeStoredSession(session: StoredSession | null): void {
   }
 }
 
+// One coordinator for the whole page: every refresh goes through it (see refreshCoordinator.ts).
+const refreshSession = createRefreshCoordinator({
+  readStored: readStoredSession,
+  writeStored: writeStoredSession,
+  callRefresh: (refreshToken) => api.auth.refresh(refreshToken),
+  get locks() {
+    return typeof navigator !== "undefined" ? navigator.locks : undefined;
+  },
+});
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading", user: null });
   const [refreshToken, setRefreshToken] = useState<string | null>(null);
@@ -85,9 +96,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const tokens = await api.auth.refresh(stored.refreshToken);
+        const refreshed = await refreshSession(stored.refreshToken);
         if (cancelled) return;
-        await establishSession(tokens.access_token, tokens.refresh_token);
+        await establishSession(refreshed.accessToken, refreshed.refreshToken);
       } catch {
         // Only a failed refresh means the session is genuinely gone
         // (refresh token expired, revoked, or invalid) — that is the one

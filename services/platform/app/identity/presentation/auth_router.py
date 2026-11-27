@@ -63,9 +63,11 @@ async def login(
 @router.post("/auth/refresh", response_model=DataResponse[TokenResponse])
 async def refresh_token(
     request: RefreshTokenRequest,
+    http_request: Request,
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> DataResponse[TokenResponse]:
-    tokens = await service.refresh(raw_refresh_token=request.refresh_token)
+    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    tokens = await service.refresh(raw_refresh_token=request.refresh_token, ip_address=client_ip)
     return DataResponse(
         data=TokenResponse(
             access_token=tokens.access_token,

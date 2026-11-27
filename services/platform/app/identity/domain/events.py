@@ -31,6 +31,15 @@ class UserLoggedOut(DomainEvent):
     session_id: UUID
 
 
+class RefreshTokenReuseDetected(DomainEvent):
+    """An already rotated refresh token was presented again (replay): its family was revoked."""
+
+    event_type = "identity.refresh_token_reuse_detected"
+    session_id: UUID
+    family_id: UUID
+    revoked_sessions: int
+
+
 class UserSuspended(DomainEvent):
     event_type = "identity.user_suspended"
     reason: str
