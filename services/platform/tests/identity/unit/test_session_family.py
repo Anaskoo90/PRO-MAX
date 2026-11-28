@@ -226,3 +226,25 @@ async def test_logout_with_a_rotated_token_revokes_the_whole_family() -> None:
     await service.logout(raw_refresh_token=tokens.refresh_token)
 
     assert all(not s.is_active() for s in _sessions(uow))
+
+
+async def test_a_replay_for_a_vanished_user_still_revokes_the_family_but_has_nothing_to_audit() -> (
+    None
+):
+    """The only path that revokes a family without an audit record / outbox event, on purpose: audit rows
+    and events belong to an organization, which is derived from the user. If the user no longer exists
+    there is no organization to attach them to, but the stolen token must still die (and it is logged)."""
+    uow = RecordingUnitOfWork()
+    org, user = await _make_org_and_active_user(uow)
+    service = _make_service(uow)
+    tokens = await _login(uow, service, org)
+    await service.refresh(raw_refresh_token=tokens.refresh_token)
+    del uow.users.users[user.id]
+    commits_before = uow.commits
+
+    with pytest.raises(SessionNotFoundError):
+        await service.refresh(raw_refresh_token=tokens.refresh_token)
+
+    assert all(not s.is_active() for s in _sessions(uow))
+    assert uow.commits == commits_before + 1
+    assert _reuse_audit_records(uow) == []

@@ -213,3 +213,135 @@ async def test_upgrade_refuses_duplicate_refresh_token_hashes_without_changing_a
     assert "duplicate refresh_token_hash" in (result.stderr + result.stdout)
     assert not ({"family_id", "rotated_at"} & await _columns(conn))
     assert await conn.fetchval("SELECT version_num FROM identity.alembic_version") == "0015"
+
+
+# --- review additions: recovery, partial progress, offline script, nothing lost --------------
+
+
+async def _sessions_snapshot(conn) -> list[tuple]:
+    rows = await conn.fetch(
+        "SELECT id, user_id, refresh_token_hash, expires_at, revoked_at FROM identity.sessions ORDER BY id"
+    )
+    return [tuple(r) for r in rows]
+
+
+async def _invalid_indexes(conn) -> list[str]:
+    rows = await conn.fetch(
+        "SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'identity' AND NOT i.indisvalid"
+    )
+    return [r["relname"] for r in rows]
+
+
+async def test_upgrade_recovers_from_an_invalid_index_left_by_a_failed_concurrent_build(
+    database,
+) -> None:
+    """A failed CREATE INDEX CONCURRENTLY leaves an INVALID index behind. Re-running the migration must
+    drop it (outside any transaction block / function: PostgreSQL forbids otherwise) and rebuild it."""
+    name, conn = database
+    await _seed_sessions(conn, active=3, revoked=2, duplicate_hash=True)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await conn.execute(
+            "CREATE UNIQUE INDEX CONCURRENTLY ux_sessions_refresh_token_hash ON identity.sessions (refresh_token_hash)"
+        )
+    assert await _invalid_indexes(conn) == [
+        "ux_sessions_refresh_token_hash"
+    ]  # the failure left its debris
+    await conn.execute(
+        "DELETE FROM identity.sessions WHERE id = (SELECT id FROM identity.sessions WHERE refresh_token_hash = 'hash-0' ORDER BY id LIMIT 1 OFFSET 1)"
+    )
+    before = await _sessions_snapshot(conn)
+
+    result = _alembic(name, "upgrade", "0016")
+
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert await _invalid_indexes(conn) == []
+    assert await conn.fetchval(
+        "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+        "WHERE c.relname = 'ux_sessions_refresh_token_hash'"
+    )
+    assert await _sessions_snapshot(conn) == before
+
+
+async def test_rerunning_after_a_partially_applied_upgrade_completes_it(database) -> None:
+    """Everything up to the indexes was applied (columns, default, backfill, indexes), then the run died
+    before the constraints and before alembic recorded 0016. A second run must simply finish the job."""
+    name, conn = database
+    await _seed_sessions(conn, active=4, revoked=4)
+    await conn.execute("ALTER TABLE identity.sessions ADD COLUMN family_id uuid")
+    await conn.execute("ALTER TABLE identity.sessions ADD COLUMN rotated_at timestamptz")
+    await conn.execute(
+        "ALTER TABLE identity.sessions ALTER COLUMN family_id SET DEFAULT gen_random_uuid()"
+    )
+    await conn.execute("UPDATE identity.sessions SET family_id = id")
+    await conn.execute(
+        "CREATE UNIQUE INDEX CONCURRENTLY ux_sessions_refresh_token_hash ON identity.sessions (refresh_token_hash)"
+    )
+    await conn.execute(
+        "CREATE INDEX CONCURRENTLY ix_sessions_family_id ON identity.sessions (family_id)"
+    )
+    before = await _sessions_snapshot(conn)
+
+    result = _alembic(name, "upgrade", "0016")
+
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert (
+        await conn.fetchval(
+            "SELECT is_nullable FROM information_schema.columns WHERE table_schema='identity' AND table_name='sessions' AND column_name='family_id'"
+        )
+        == "NO"
+    )
+    assert (
+        await conn.fetchval(
+            "SELECT count(*) FROM pg_constraint WHERE conname = 'ck_sessions_rotated_implies_revoked'"
+        )
+        == 1
+    )
+    assert await _invalid_indexes(conn) == []
+    assert await _sessions_snapshot(conn) == before
+
+
+async def test_the_offline_sql_script_is_valid_and_reaches_the_same_end_state(database) -> None:
+    name, conn = database
+    await _seed_sessions(conn, active=3, revoked=3)
+    before = await _sessions_snapshot(conn)
+    script = _alembic(name, "upgrade", "0015:0016", "--sql")
+    assert script.returncode == 0, script.stderr[-1500:]
+
+    await conn.execute(script.stdout)  # executes the generated script, exactly as `psql -f` would
+
+    assert await conn.fetchval("SELECT version_num FROM identity.alembic_version") == "0016"
+    assert {"family_id", "rotated_at"} <= await _columns(conn)
+    assert (
+        await conn.fetchval(
+            "SELECT count(*) FROM identity.sessions WHERE family_id IS DISTINCT FROM id"
+        )
+        == 0
+    )
+    assert await _invalid_indexes(conn) == []
+    assert await _sessions_snapshot(conn) == before
+
+
+async def test_no_session_or_refresh_token_is_lost_or_altered_across_upgrade_downgrade_upgrade(
+    database,
+) -> None:
+    name, conn = database
+    await _seed_sessions(conn, active=6, revoked=9)
+    original = await _sessions_snapshot(conn)
+    active_tokens = {
+        r["refresh_token_hash"]
+        for r in await conn.fetch(
+            "SELECT refresh_token_hash FROM identity.sessions WHERE revoked_at IS NULL"
+        )
+    }
+
+    for step in (("upgrade", "0016"), ("downgrade", "0015"), ("upgrade", "0016")):
+        assert _alembic(name, *step).returncode == 0
+        assert await _sessions_snapshot(conn) == original
+        live = {
+            r["refresh_token_hash"]
+            for r in await conn.fetch(
+                "SELECT refresh_token_hash FROM identity.sessions WHERE revoked_at IS NULL"
+            )
+        }
+        assert live == active_tokens  # every refresh token that worked before still works

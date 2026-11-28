@@ -11,8 +11,9 @@
 //      rotated, and adopts the new tokens instead of spending the old one again.
 //
 // Not covered, by design: losing the response to a rotation that did reach the server (network
-// failure), or a browser without Web Locks. In those cases the next attempt presents a token the
-// server already rotated, and the user has to sign in again.
+// failure), or a browser without a working Web Locks API (absent, or present but unable to grant the
+// lock, in which case only single-flight applies). In those cases the next attempt presents a token
+// the server already rotated, and the user has to sign in again.
 
 export const REFRESH_LOCK_NAME = "guilddesk.auth.refresh";
 
@@ -52,12 +53,27 @@ export function createRefreshCoordinator(deps: CoordinatorDeps): (spentRefreshTo
     return next;
   };
 
+  const rotateUnderLock = async (spentRefreshToken: string): Promise<StoredSession> => {
+    const locks = deps.locks;
+    if (!locks) return rotateOrAdopt(spentRefreshToken);
+    let entered = false;
+    try {
+      return await locks.request(REFRESH_LOCK_NAME, () => {
+        entered = true;
+        return rotateOrAdopt(spentRefreshToken);
+      });
+    } catch (error) {
+      // A failure of the refresh itself (callback ran) is surfaced as is: never retried, because the
+      // server may already have rotated the token. If the callback never ran the lock itself could not
+      // be acquired (e.g. SecurityError in a restricted context): behave as if Web Locks were absent.
+      if (entered) throw error;
+      return rotateOrAdopt(spentRefreshToken);
+    }
+  };
+
   return (spentRefreshToken: string): Promise<StoredSession> => {
     if (inFlight) return inFlight;
-    const locks = deps.locks;
-    const run = locks
-      ? locks.request(REFRESH_LOCK_NAME, () => rotateOrAdopt(spentRefreshToken))
-      : rotateOrAdopt(spentRefreshToken);
+    const run = rotateUnderLock(spentRefreshToken);
     const shared = run.finally(() => {
       if (inFlight === shared) inFlight = null;
     });

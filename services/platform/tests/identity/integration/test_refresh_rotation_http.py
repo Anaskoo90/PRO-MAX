@@ -157,6 +157,8 @@ async def test_concurrent_duplicate_refreshes_yield_one_success_and_never_two_li
     assert await _active_sessions(http_env, tenant.user.id) <= 1
     # Strict policy: the losers are indistinguishable from replays, so the family ends up revoked.
     assert await _active_sessions(http_env, tenant.user.id) == 0
+    # ...and the incident is recorded exactly once, however many losers there were.
+    assert await _reuse_audit_rows(http_env, tenant.user.id) == 1
 
 
 # --- other failure kinds do not cause collateral revocation --------------------
@@ -300,3 +302,139 @@ async def test_each_login_still_starts_an_independent_session(http_env) -> None:
 
     assert await _active_sessions(http_env, tenant.user.id) == 2
     assert uuid.UUID(str(tenant.user.id))  # sanity
+
+
+# --- review additions ------------------------------------------------------------------------
+
+
+async def test_logout_with_a_stale_token_does_not_touch_the_users_independent_logins(
+    http_env,
+) -> None:
+    tenant = await http_env.create_tenant("stale-logout-iso")
+    device_a = await http_env.login_ok(tenant)
+    device_b = await http_env.login_ok(tenant)
+    a_current = await _rotate(http_env, device_a["refresh_token"])
+
+    response = await http_env.client.post(
+        f"{API}/auth/logout", json={"refresh_token": device_a["refresh_token"]}
+    )
+
+    assert response.status_code == 204
+    assert (
+        await _refresh(http_env, a_current["refresh_token"])
+    ).status_code == 404  # A's family ended
+    assert await _me_status(http_env, device_b["access_token"]) == 200  # B untouched
+    assert (await _refresh(http_env, device_b["refresh_token"])).status_code == 200
+    assert await _active_sessions(http_env, tenant.user.id) == 1
+
+
+async def test_revoking_one_session_by_id_does_not_touch_the_users_other_logins(http_env) -> None:
+    tenant = await http_env.create_tenant("revoke-iso")
+    device_a = await http_env.login_ok(tenant)
+    device_b = await http_env.login_ok(tenant)
+    headers_a = {"Authorization": f"Bearer {device_a['access_token']}"}
+    sessions = (await http_env.client.get(f"{API}/auth/sessions", headers=headers_a)).json()["data"]
+    assert len(sessions) == 2
+    a_session = next(x for x in sessions if x.get("is_current"))
+
+    assert (
+        await http_env.client.delete(f"{API}/auth/sessions/{a_session['id']}", headers=headers_a)
+    ).status_code == 204
+
+    assert (await _refresh(http_env, device_a["refresh_token"])).status_code == 404
+    assert (await _refresh(http_env, device_b["refresh_token"])).status_code == 200
+
+
+async def test_revoking_a_stale_session_id_ends_only_that_login_and_never_another_users(
+    http_env,
+) -> None:
+    mine = await http_env.create_tenant("stale-id")
+    other = await http_env.create_tenant("stale-id-other")
+    my_login = await http_env.login_ok(mine)
+    other_login = await http_env.login_ok(other)
+    my_second = await _rotate(http_env, my_login["refresh_token"])
+    async with http_env.make_uow() as uow:
+        old_id = (
+            await uow.session.execute(
+                text(
+                    "SELECT id FROM identity.sessions WHERE user_id = :u AND rotated_at IS NOT NULL"
+                ),
+                {"u": mine.user.id},
+            )
+        ).scalar_one()
+        others_id = (
+            await uow.session.execute(
+                text("SELECT id FROM identity.sessions WHERE user_id = :u"), {"u": other.user.id}
+            )
+        ).scalar_one()
+    headers = {"Authorization": f"Bearer {my_second['access_token']}"}
+
+    # Somebody else's session id is refused and changes nothing.
+    assert (
+        await http_env.client.delete(f"{API}/auth/sessions/{others_id}", headers=headers)
+    ).status_code == 404
+    assert (await _refresh(http_env, other_login["refresh_token"])).status_code == 200
+
+    # My own stale id ends my login (its family), nobody else's.
+    assert (
+        await http_env.client.delete(f"{API}/auth/sessions/{old_id}", headers=headers)
+    ).status_code == 204
+    assert (await _refresh(http_env, my_second["refresh_token"])).status_code == 404
+
+
+async def test_reuse_handling_and_organization_suspension_racing_never_deadlock(
+    http_env, monkeypatch
+) -> None:
+    """Lock order is organization row first, session rows after.
+
+    The replay path takes session-row locks and (by design) never an organization lock afterwards,
+    so it cannot form a cycle with a suspension, which holds the organization row FOR UPDATE and
+    then revokes every session of the organization.
+    """
+    from app.identity.infrastructure.repositories import SqlAlchemySessionRepository
+
+    tenant = await http_env.create_tenant("lockorder")
+    first = await http_env.login_ok(tenant)
+    await _rotate(http_env, first["refresh_token"])
+    reached, release = asyncio.Event(), asyncio.Event()
+    original = SqlAlchemySessionRepository.revoke_family
+
+    async def revoke_then_wait(self, family_id):
+        count = await original(
+            self, family_id
+        )  # session-row lock now held by the replay transaction
+        reached.set()
+        await asyncio.wait_for(release.wait(), timeout=15)
+        return count
+
+    monkeypatch.setattr(SqlAlchemySessionRepository, "revoke_family", revoke_then_wait)
+
+    async def replay():
+        return await _refresh(http_env, first["refresh_token"])
+
+    async def suspension():
+        await reached.wait()
+        async with http_env.make_uow() as uow:
+            await uow.organizations.get_by_id_for_update(
+                tenant.org_id
+            )  # organization lock first...
+            await uow.sessions.revoke_all_for_org(
+                tenant.org_id
+            )  # ...then every session (waits for the replay)
+            await uow.commit()
+
+    replay_task = asyncio.create_task(replay())
+    suspend_task = asyncio.create_task(suspension())
+    await reached.wait()
+    await asyncio.sleep(
+        0.5
+    )  # let the suspension take the organization lock and block on the session row
+    release.set()
+    replay_response, suspension_result = await asyncio.wait_for(
+        asyncio.gather(replay_task, suspend_task, return_exceptions=True), timeout=30
+    )
+
+    assert not isinstance(suspension_result, Exception), f"suspension failed: {suspension_result!r}"
+    assert not isinstance(replay_response, Exception), f"replay failed: {replay_response!r}"
+    assert replay_response.status_code == 404
+    assert await _active_sessions(http_env, tenant.user.id) == 0

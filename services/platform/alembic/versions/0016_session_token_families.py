@@ -119,16 +119,21 @@ def upgrade() -> None:
             ).rowcount
             if not updated:
                 break
-        # A previously failed CONCURRENTLY build leaves an INVALID index behind: drop it so it is rebuilt.
+        # A previously failed CONCURRENTLY build leaves an INVALID index behind, and
+        # CREATE INDEX ... IF NOT EXISTS would silently keep it. Drop it first. DROP INDEX
+        # CONCURRENTLY is refused inside a transaction block *and inside a function/DO block*,
+        # so it is issued as its own statement here (we are in the autocommit block).
         for index in _INDEXES:
-            connection.execute(
+            is_invalid = connection.execute(
                 sa.text(
-                    "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-                    "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'identity' "
-                    f"AND c.relname = '{index}' AND NOT i.indisvalid) THEN "
-                    f"EXECUTE 'DROP INDEX CONCURRENTLY identity.{index}'; END IF; END $$"
-                )
-            )
+                    "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'identity' AND c.relname = :name AND NOT i.indisvalid"
+                ),
+                {"name": index},
+            ).first()
+            if is_invalid:
+                connection.execute(sa.text(f"DROP INDEX CONCURRENTLY IF EXISTS identity.{index}"))
         connection.execute(
             sa.text(
                 "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ux_sessions_refresh_token_hash "
