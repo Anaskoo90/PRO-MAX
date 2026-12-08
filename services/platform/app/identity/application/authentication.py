@@ -325,6 +325,7 @@ class AuthenticationService:
             access_token=access_token,
             refresh_token=raw_refresh_token,
             expires_in_seconds=int(self._policy.access_token_ttl.total_seconds()),
+            refresh_token_expires_at=session.expires_at,
         )
         return tokens, session
 

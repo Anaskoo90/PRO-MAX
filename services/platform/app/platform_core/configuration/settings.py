@@ -93,6 +93,10 @@ class PlatformSettings(BaseSettings):
     # unless this is set: only for proxies whose addresses genuinely change within a
     # network that no client can originate from.
     trusted_proxy_allow_broad_networks: bool = False
+    # Browser sessions (refresh token in an HttpOnly cookie): see
+    # app/identity/presentation/browser_session.py. Secure is required in staging/production.
+    auth_cookie_secure: bool = True
+    auth_cookie_samesite: Literal["strict", "lax"] = "strict"
     # Expired-session cleanup (identity.sessions). A login (token family) is deleted only
     # once it has no live session AND it is past its absolute lifetime plus this retention.
     session_cleanup_enabled: bool = True
@@ -279,6 +283,12 @@ class PlatformSettings(BaseSettings):
                         "trusted_proxy_allow_broad_networks if no client can reach the API "
                         "from inside that network"
                     )
+        if any(origin.strip() == "*" for origin in self.cors_allowed_origins):
+            # CORS runs with credentials (the HttpOnly refresh cookie): a wildcard would let
+            # every site make credentialed requests. Origins must be listed explicitly.
+            raise ValueError("cors_allowed_origins must list explicit origins, never '*'")
+        if self.environment.is_production_like and not self.auth_cookie_secure:
+            raise ValueError("auth_cookie_secure must be enabled in staging/production")
         if self.environment.is_production_like:
             token_pepper = self.token_hash_pepper.get_secret_value()
             field_encryption_key = self.field_encryption_key.get_secret_value()

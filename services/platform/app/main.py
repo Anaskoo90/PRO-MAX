@@ -156,7 +156,10 @@ def create_app() -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_allowed_origins,
-            allow_credentials=False,
+            # Credentials: the browser must send/receive the HttpOnly refresh cookie on the
+            # authentication endpoints (cookie mode, see identity/presentation/browser_session.py).
+            # Safe only with an explicit origin list - which this is, never "*".
+            allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
         )

@@ -16,6 +16,8 @@ class AuthTokens:
     refresh_token: str
     token_type: str = "Bearer"
     expires_in_seconds: int = 900
+    # When the refresh token (its session) expires: the browser cookie's lifetime.
+    refresh_token_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

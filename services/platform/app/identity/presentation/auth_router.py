@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
+from fastapi.responses import JSONResponse
 
 from app.identity.application.authentication import AuthenticationService, OAuth2LoginService
-from app.identity.application.dtos import LoginResult
-from app.identity.presentation import deps
+from app.identity.application.dtos import AuthTokens, LoginResult
+from app.identity.domain.exceptions import SessionNotFoundError
+from app.identity.presentation import browser_session, deps
 from app.identity.presentation.schemas import (
     LoginRequest,
     LogoutRequest,
@@ -22,19 +24,30 @@ from app.identity.presentation.schemas import (
 from app.platform_core.api.client_ip import get_client_ip
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
+from app.platform_core.errors.handlers import _handle_guilddesk_error
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.shared_kernel.exceptions import GuildDeskError
 
 router = versioned_router(version="v1", tags=["authentication"])
 
 
-def _login_result_response(result: LoginResult) -> TokenResponse | MfaChallengeResponse:
+def token_response(tokens: AuthTokens, response: Response, *, cookie: bool) -> TokenResponse:
+    """Cookie mode: the refresh token goes into the HttpOnly cookie and nowhere else."""
+    if cookie:
+        browser_session.set_refresh_cookie(response, tokens)
+    return TokenResponse(
+        access_token=tokens.access_token,
+        refresh_token=None if cookie else tokens.refresh_token,
+        token_type=tokens.token_type,
+        expires_in_seconds=tokens.expires_in_seconds,
+    )
+
+
+def _login_result_response(
+    result: LoginResult, response: Response, *, cookie: bool
+) -> TokenResponse | MfaChallengeResponse:
     if result.tokens is not None:
-        return TokenResponse(
-            access_token=result.tokens.access_token,
-            refresh_token=result.tokens.refresh_token,
-            token_type=result.tokens.token_type,
-            expires_in_seconds=result.tokens.expires_in_seconds,
-        )
+        return token_response(result.tokens, response, cookie=cookie)
     assert result.mfa_challenge_token is not None
     return MfaChallengeResponse(
         mfa_challenge_token=result.mfa_challenge_token,
@@ -46,8 +59,10 @@ def _login_result_response(result: LoginResult) -> TokenResponse | MfaChallengeR
 async def login(
     request: LoginRequest,
     http_request: Request,
+    response: Response,
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> TokenResponse | MfaChallengeResponse:
+    cookie = browser_session.cookie_mode(http_request)  # CSRF checks before anything else
     client_ip = get_client_ip(http_request)
     result = await service.login(
         org_id=request.org_id,
@@ -58,33 +73,54 @@ async def login(
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
         remember_me=request.remember_me,
     )
-    return _login_result_response(result)
+    return _login_result_response(result, response, cookie=cookie)
 
 
 @router.post("/auth/refresh", response_model=DataResponse[TokenResponse])
 async def refresh_token(
-    request: RefreshTokenRequest,
     http_request: Request,
+    response: Response,
+    request: RefreshTokenRequest | None = None,
     service: AuthenticationService = Depends(deps.get_authentication_service),
-) -> DataResponse[TokenResponse]:
+) -> DataResponse[TokenResponse] | JSONResponse:
+    cookie = browser_session.cookie_mode(http_request)
     client_ip = get_client_ip(http_request)
-    tokens = await service.refresh(raw_refresh_token=request.refresh_token, ip_address=client_ip)
-    return DataResponse(
-        data=TokenResponse(
-            access_token=tokens.access_token,
-            refresh_token=tokens.refresh_token,
-            token_type=tokens.token_type,
-            expires_in_seconds=tokens.expires_in_seconds,
-        )
-    )
+    body_token = request.refresh_token if request is not None else None
+    if not cookie:
+        # JSON-body contract: the cookie is never read without the cookie-mode header.
+        if body_token is None:
+            raise SessionNotFoundError()
+        tokens = await service.refresh(raw_refresh_token=body_token, ip_address=client_ip)
+        return DataResponse(data=token_response(tokens, response, cookie=False))
+    # Cookie mode. A body token is accepted to migrate an old stored session into the cookie.
+    raw_token = body_token or browser_session.read_refresh_cookie(http_request)
+    try:
+        if raw_token is None:
+            raise SessionNotFoundError()
+        tokens = await service.refresh(raw_refresh_token=raw_token, ip_address=client_ip)
+    except GuildDeskError as error:
+        # The cookie's session is unusable (rotated, revoked, expired, suspended...): send the
+        # error and drop the cookie, so the browser stops presenting a dead credential.
+        error_response = await _handle_guilddesk_error(http_request, error)
+        browser_session.clear_refresh_cookie(error_response)
+        return error_response
+    return DataResponse(data=token_response(tokens, response, cookie=True))
 
 
 @router.post("/auth/logout", status_code=204)
 async def logout(
-    request: LogoutRequest,
+    http_request: Request,
+    response: Response,
+    request: LogoutRequest | None = None,
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> None:
-    await service.logout(raw_refresh_token=request.refresh_token)
+    cookie = browser_session.cookie_mode(http_request)
+    raw_token = request.refresh_token if request is not None else None
+    if cookie:
+        raw_token = raw_token or browser_session.read_refresh_cookie(http_request)
+        browser_session.clear_refresh_cookie(response)
+    if raw_token is not None:
+        await service.logout(raw_refresh_token=raw_token)
 
 
 @router.get("/auth/sessions", response_model=DataResponse[list[SessionResponse]])
@@ -137,8 +173,10 @@ async def oauth2_callback(
     provider: str,
     request: OAuth2CallbackRequest,
     http_request: Request,
+    response: Response,
     service: OAuth2LoginService = Depends(deps.get_oauth2_login_service),
 ) -> DataResponse[TokenResponse | MfaChallengeResponse]:
+    cookie = browser_session.cookie_mode(http_request)
     client_ip = get_client_ip(http_request)
     result = await service.login_with_callback(
         provider_key=provider,
@@ -147,4 +185,4 @@ async def oauth2_callback(
         ip_address=client_ip,
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
     )
-    return DataResponse(data=_login_result_response(result))
+    return DataResponse(data=_login_result_response(result, response, cookie=cookie))

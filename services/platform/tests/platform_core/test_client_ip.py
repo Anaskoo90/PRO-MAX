@@ -176,3 +176,18 @@ def test_production_refuses_networks_broader_than_a_24_or_a_64_unless_explicitly
         with pytest.raises(ValidationError, match="trusted_proxy_allow_broad_networks"):
             _production(trusted_proxy_cidrs=broad)
         assert _production(trusted_proxy_cidrs=broad, trusted_proxy_allow_broad_networks=True)
+
+
+# --- browser session settings (C12) ---------------------------------------------------------
+
+
+def test_cors_wildcard_is_refused_because_cors_runs_with_credentials() -> None:
+    with pytest.raises(ValidationError, match="never"):
+        _settings(cors_allowed_origins=["*"])
+
+
+def test_production_requires_secure_auth_cookies() -> None:
+    with pytest.raises(ValidationError, match="auth_cookie_secure"):
+        _production(auth_cookie_secure=False)
+    assert _production().auth_cookie_secure
+    assert _production().auth_cookie_samesite == "strict"

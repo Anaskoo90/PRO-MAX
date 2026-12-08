@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
 from app.identity.application.dtos import AuthTokens
 from app.identity.application.mfa import MfaService
-from app.identity.presentation import deps
+from app.identity.presentation import browser_session, deps
+from app.identity.presentation.auth_router import token_response
 from app.identity.presentation.schemas import (
     ConfirmTotpEnrollmentRequest,
     CurrentMfaCodeRequest,
@@ -88,10 +89,12 @@ async def disable_mfa(
 async def verify_mfa_challenge(
     request: VerifyMfaChallengeRequest,
     http_request: Request,
+    response: Response,
     service: MfaService = Depends(deps.get_mfa_service),
 ) -> DataResponse[TokenResponse]:
     """Not behind get_current_user_claims — the caller doesn't have a full
     access token yet, only the signed challenge returned by /auth/login."""
+    cookie = browser_session.cookie_mode(http_request)
     client_ip = get_client_ip(http_request)
     tokens = await service.verify_mfa_challenge(
         challenge_token=request.challenge_token,
@@ -100,4 +103,4 @@ async def verify_mfa_challenge(
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
         remember_me=request.remember_me,
     )
-    return DataResponse(data=_tokens_response(tokens))
+    return DataResponse(data=token_response(tokens, response, cookie=cookie))
