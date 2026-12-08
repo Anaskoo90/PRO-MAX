@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from cryptography.fernet import Fernet
 from app.platform_core.api.client_ip import (
     UNKNOWN_CLIENT_IP,
     parse_trusted_proxies,
@@ -131,7 +132,8 @@ def _production(**overrides) -> PlatformSettings:
         "web_app_base_url": "https://app.example.com",
         "jwt_signing_key": "p" * 40,
         "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": "q" * 40,
-        "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": "Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyMTI=",
+        # Generated per run: no key-shaped literal in the repository.
+        "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }
     values.update(overrides)
     return _settings(**values)
