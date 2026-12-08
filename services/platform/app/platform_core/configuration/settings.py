@@ -18,10 +18,12 @@ import binascii
 import hashlib
 import hmac
 import ipaddress
+import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+from dotenv import dotenv_values
 from pydantic import (
     AnyHttpUrl,
     Field,
@@ -32,6 +34,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.sources import ENV_FILE_SENTINEL
 
 from app.platform_core.configuration.profiles import EnvironmentProfile
 
@@ -61,25 +64,75 @@ _TRUSTED_PROXY_MIN_PREFIX = {4: 16, 6: 48}
 _TRUSTED_PROXY_PRODUCTION_MIN_PREFIX = {4: 24, 6: 64}
 _IPV4_MAPPED = ipaddress.IPv6Network("::ffff:0:0/96")
 
-_INSECURE_FIELD_ENCRYPTION_KEYS = frozenset(
-    {"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="}
+# Field-encryption keys that must never protect real data, identified by the SHA-256 of
+# their DECODED 32 key bytes - the bytes Fernet actually uses - never by their text: one key
+# has several base64 spellings (review finding F1), so a text comparison could be bypassed.
+# Fingerprints only, so no value is (re)introduced into the tree.
+#
+# - the documented development key, published in .env.example, docker-compose and CI;
+_DEVELOPMENT_FIELD_ENCRYPTION_KEY_SHA256 = frozenset(
+    {"84e0c0eafaa95a34c293f278ac52e45ce537bab5e752a00e6959a13ae103b65a"}
 )
-# Keys known to be public but not documented as development keys, kept as SHA-256
-# fingerprints so the values themselves are not reintroduced into the tree:
 # - the dummy test value flagged by GitGuardian incident 42871909
 #   (docs/security/gitguardian-incident-42871909.md).
 _KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256 = frozenset(
-    {"b8a0d1a281da4f47be7766b472f5dc748d2461a6e86aa6dc3fa59e0db398f7ef"}
+    {"fd333ce2ab597292eb191c37f59910119d58d213a06e68d07820dafc3a50a640"}
 )
 
 
-def _is_known_public_field_encryption_key(value: str) -> bool:
-    fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
-    # Check every entry (no early exit) with a constant-time comparison.
-    matches = [
-        hmac.compare_digest(fingerprint, known)
-        for known in _KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256
-    ]
+def _decode_field_encryption_key(value: str) -> bytes:
+    """The 32 key bytes of a Fernet key written in canonical base64, or ValueError.
+
+    Canonical means the text is exactly what encoding its bytes produces, in the URL-safe
+    alphabet Fernet generates or the standard one (Fernet accepts both): correct padding, no
+    whitespace, no mixed alphabets and - the case review finding F1 found - no non-zero
+    unused bits in the last character, which a lenient decoder silently drops so that four
+    different texts decode to the same key. Every accepted key therefore has exactly one
+    spelling per alphabet. Error messages never contain the value.
+    """
+    try:
+        decoded = base64.b64decode(value.encode("ascii"), altchars=b"-_", validate=True)
+    except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+        raise ValueError("field encryption key must be a URL-safe base64 Fernet key") from exc
+    if len(decoded) != 32:
+        raise ValueError("field encryption key must decode to exactly 32 bytes")
+    canonical = (
+        base64.urlsafe_b64encode(decoded).decode("ascii"),
+        base64.b64encode(decoded).decode("ascii"),
+    )
+    if not any(hmac.compare_digest(value, spelling) for spelling in canonical):
+        raise ValueError(
+            "field encryption key must be canonical base64 (as Fernet.generate_key() "
+            "writes it): re-encode the same key bytes; do not generate a new key"
+        )
+    return decoded
+
+
+def _refuse_conflicting_environment_variables(env_file: object) -> None:
+    """Settings read ENVIRONMENT case-insensitively, so ENVIRONMENT=production and
+    environment=local can both be present, in the process environment or in one .env file,
+    and one silently wins - which could start a production process as "local" with every
+    staging/production check skipped (found while reviewing F4). Conflicting spellings within
+    one source are refused. A process variable overriding the .env file stays allowed: that
+    is the normal way to override a file. Values are never echoed."""
+    sources: list[dict[str, str | None]] = [dict(os.environ)]
+    files = env_file if isinstance(env_file, list | tuple) else [env_file]
+    for path in files:
+        if path is not None and Path(path).is_file():
+            sources.append(dotenv_values(path))
+    for variables in sources:
+        values = {value for name, value in variables.items() if name.lower() == "environment"}
+        if len(values) > 1:
+            raise ValueError(
+                "ENVIRONMENT is set more than once (in different letter cases) with "
+                "different values; set it exactly once"
+            )
+
+
+def _key_fingerprint_in(decoded: bytes, fingerprints: frozenset[str]) -> bool:
+    fingerprint = hashlib.sha256(decoded).hexdigest()
+    # Every entry is compared (no early exit), each in constant time.
+    matches = [hmac.compare_digest(fingerprint, known) for known in fingerprints]
     return any(matches)
 
 
@@ -89,9 +142,15 @@ class PlatformSettings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        # Validation errors must never echo configuration values: by default pydantic includes
+        # the rejected input (e.g. a malformed encryption key) in the message, which ends up
+        # in startup logs.
+        hide_input_in_errors=True,
     )
 
-    environment: EnvironmentProfile = EnvironmentProfile.LOCAL
+    # Required, no default (review finding F4): every staging/production check below depends on
+    # it, so a deployment that forgot to set it must not start as "local" with them skipped.
+    environment: EnvironmentProfile
     service_name: str = "guilddesk-platform"
 
     database_url: PostgresDsn
@@ -232,15 +291,15 @@ class PlatformSettings(BaseSettings):
     @field_validator("field_encryption_key")
     @classmethod
     def _field_encryption_key_must_be_fernet_compatible(cls, value: SecretStr) -> SecretStr:
-        try:
-            decoded = base64.b64decode(
-                value.get_secret_value().encode(), altchars=b"-_", validate=True
-            )
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("field encryption key must be a URL-safe base64 Fernet key") from exc
-        if len(decoded) != 32:
-            raise ValueError("field encryption key must decode to exactly 32 bytes")
+        _decode_field_encryption_key(value.get_secret_value())  # raises; never echoes the value
         return value
+
+    def __init__(self, **values: Any) -> None:
+        env_file = values.get("_env_file", ENV_FILE_SENTINEL)
+        if env_file is ENV_FILE_SENTINEL:
+            env_file = type(self).model_config.get("env_file")
+        _refuse_conflicting_environment_variables(env_file)  # before any source is read
+        super().__init__(**values)
 
     @model_validator(mode="after")
     def _validate_production_constraints(self) -> PlatformSettings:
@@ -313,7 +372,9 @@ class PlatformSettings(BaseSettings):
             raise ValueError("auth_cookie_secure must be enabled in staging/production")
         if self.environment.is_production_like:
             token_pepper = self.token_hash_pepper.get_secret_value()
-            field_encryption_key = self.field_encryption_key.get_secret_value()
+            field_encryption_key = _decode_field_encryption_key(
+                self.field_encryption_key.get_secret_value()
+            )
             if self.jwt_signing_key in _INSECURE_JWT_SIGNING_KEYS:
                 raise ValueError(
                     "jwt_signing_key must not use a documented development placeholder "
@@ -324,12 +385,12 @@ class PlatformSettings(BaseSettings):
                     "token_hash_pepper must not use a documented development placeholder "
                     "in staging/production"
                 )
-            if field_encryption_key in _INSECURE_FIELD_ENCRYPTION_KEYS:
+            if _key_fingerprint_in(field_encryption_key, _DEVELOPMENT_FIELD_ENCRYPTION_KEY_SHA256):
                 raise ValueError(
                     "field_encryption_key must not use the documented development key "
                     "in staging/production"
                 )
-            if _is_known_public_field_encryption_key(field_encryption_key):
+            if _key_fingerprint_in(field_encryption_key, _KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256):
                 # The message never contains the value or its fingerprint.
                 raise ValueError(
                     "field_encryption_key must not use a publicly known test key "

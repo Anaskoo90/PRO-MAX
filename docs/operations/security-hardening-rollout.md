@@ -17,6 +17,8 @@ Applies to `fix/p0-concurrency-and-proxy`. Migrations: 0016, 0017, 0018, 0019. D
 
 | Variable | Production value |
 |---|---|
+| `ENVIRONMENT` | **Required, no default.** Exactly `staging` or `production` (lowercase). The API, migrations, CLIs and the Discord bot now refuse to start without it; before, a missing value started as `local` and skipped every staging/production check. |
+| `GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY` | Unchanged key, canonical base64 as `Fernet.generate_key()` writes it. Non-canonical spellings (whitespace, padding, mixed alphabets, non-zero unused bits) are now refused in every environment, and the development key and the incident 42871909 dummy are refused in staging/production in any spelling. Check first with the procedure in `docs/security/gitguardian-incident-42871909.md`; never replace the key to fix a `NON-CANONICAL` result. |
 | `TRUSTED_PROXY_CIDRS` | JSON list of the load balancers' **own** addresses, e.g. `["203.0.113.10"]`. Empty if the API is not behind a proxy. Anything broader than /24 (IPv4) or /64 (IPv6) is refused unless `TRUSTED_PROXY_ALLOW_BROAD_NETWORKS=true`; never list a network clients can reach the API from. Keep uvicorn's `--no-proxy-headers`. |
 | `CORS_ALLOWED_ORIGINS` | Explicit HTTPS origins of the web app. `*` is refused (CORS now runs with credentials). |
 | `WEB_APP_BASE_URL` | HTTPS URL of the web app. Its origin is allowed for cookie sessions. The web app and the API must be **same-site** (e.g. `app.example.com` and `api.example.com`); SameSite=Strict cookies are not sent cross-site. |

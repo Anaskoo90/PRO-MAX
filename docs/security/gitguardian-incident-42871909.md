@@ -9,10 +9,9 @@ A Fernet-shaped value assigned to `GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY` in the
 `services/platform/tests/platform_core/test_client_ip.py`. It was used to build
 production-profile settings in a test of client-IP handling.
 
-The value itself is not reproduced here. Its SHA-256 fingerprint (of the exact string as
-committed) is:
+The value itself is not reproduced here. The SHA-256 of its decoded 32 key bytes is:
 
-`b8a0d1a281da4f47be7766b472f5dc748d2461a6e86aa6dc3fa59e0db398f7ef`
+`fd333ce2ab597292eb191c37f59910119d58d213a06e68d07820dafc3a50a640`
 
 ## Evidence that it is a test value
 
@@ -48,20 +47,38 @@ only one of four fixed words. It never prints, stores or transmits the secret. N
 
 Read it before running it. It is the same Python one-liner in every variant. Its last
 argument says where the value comes from: `env` reads the environment variable, `stdin`
-reads standard input.
+reads standard input (one trailing newline from the pipe is ignored).
+
+It compares the **decoded key bytes**, not the text. One key can be written several ways in
+base64, and an earlier version of this checker, which compared text, missed them (review
+finding F2). It prints exactly one word; never the key, its bytes or a fingerprint.
 
 ```
-python3 -c 'import hashlib,hmac,os,sys
-v=(os.environ.get("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY","") if sys.argv[1]=="env" else sys.stdin.read()).strip()
-f=hashlib.sha256(v.encode()).hexdigest()
-T="b8a0d1a281da4f47be7766b472f5dc748d2461a6e86aa6dc3fa59e0db398f7ef"
-D="fa948ea79c5d65f7ca0f481cd656f92402e037f66d13d5f9ef789bdf24bc053e"
-print("NOT-SET" if not v else "TEST-VALUE" if hmac.compare_digest(f,T) else "DEV-KEY" if hmac.compare_digest(f,D) else "OK")' MODE
+python3 -c 'import base64,binascii,hashlib,hmac,os,sys
+m=sys.argv[1];v=os.environ.get("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY","") if m=="env" else sys.stdin.read()
+v=v[:-1] if m=="stdin" and v.endswith("\n") else v
+T="fd333ce2ab597292eb191c37f59910119d58d213a06e68d07820dafc3a50a640"
+D="84e0c0eafaa95a34c293f278ac52e45ce537bab5e752a00e6959a13ae103b65a"
+def out(w): print(w); sys.exit(0)
+not v.strip() and out("NOT-SET")
+try: b=base64.b64decode(v.strip().encode("ascii"),altchars=b"-_",validate=True)
+except (binascii.Error,ValueError,UnicodeEncodeError): out("INVALID")
+len(b)!=32 and out("INVALID")
+f=hashlib.sha256(b).hexdigest()
+hmac.compare_digest(f,T) and out("TEST-VALUE")
+hmac.compare_digest(f,D) and out("DEV-KEY")
+c=(base64.urlsafe_b64encode(b).decode(),base64.b64encode(b).decode())
+out("OK" if any(hmac.compare_digest(v,x) for x in c) else "NON-CANONICAL")' MODE
 ```
 
-`T` is the fingerprint of the flagged test value. `D` is the fingerprint of the documented
-development key, which must not be in production either. Below, `<checker>` means the quoted
-program and `MODE` is `env` or `stdin`.
+`T` and `D` are SHA-256 fingerprints of the decoded 32 key bytes of the flagged test value
+and of the documented development key. Below, `<checker>` means the quoted program and `MODE`
+is `env` or `stdin`. The program is tested automatically against every case in this document
+(`services/platform/tests/platform_core/test_incident_checker_doc.py`).
+
+**Also check `ENVIRONMENT`** in the same place (not a secret): it must be exactly `staging` or
+`production`. From PR #3 on, the application refuses to start without it; before PR #3, a
+missing value silently skipped every staging/production check (review finding F4).
 
 ### Where to run it
 
@@ -85,9 +102,11 @@ quotes the value, remove the quotes in the pipeline (`| tr -d '"'`).
 | Output | Meaning | Action |
 |---|---|---|
 | `OK` | The key is neither the test value nor the development key | Record it; nothing to rotate |
-| `TEST-VALUE` | The flagged value is in use | **Stop.** Treat the incident as a real exposure: generate a new key, re-encrypt the protected fields under it (a planned key rotation, not a config swap, or encrypted data becomes unreadable), then resolve the incident as remediated |
-| `DEV-KEY` | The documented development key is in use (the app should have refused to start in staging/production) | Stop and report; rotate as above |
+| `TEST-VALUE` | The flagged value is in use, in any spelling | **Stop.** Treat the incident as a real exposure. Do not swap the key: MFA secrets are encrypted under it, and a swap without re-encryption locks every MFA user out (recovery codes included). Plan a tested re-encryption first, then resolve the incident as remediated |
+| `DEV-KEY` | The documented development key is in use, in any spelling | Stop and report; same rule as above: no key change without a tested re-encryption |
 | `NOT-SET` | The variable is not where you looked | Run the variant for the place the key really comes from |
+| `NON-CANONICAL` | A legitimate key, written in a non-standard base64 spelling (whitespace, wrong padding, mixed alphabets or non-zero unused bits). PR #3 refuses to start with it | **Do not generate a new key.** The same key bytes must be rewritten in canonical form (no re-encryption needed); this changes a production secret, so plan it and get approval |
+| `INVALID` | Not a Fernet key at all (or not the value you meant to check) | Find out what is really stored before deploying |
 
 Run it for **every** environment and every replica set that has its own configuration:
 staging, production, and any preview or disaster-recovery environment.
@@ -106,9 +125,10 @@ staging, production, and any preview or disaster-recovery environment.
 ## Hardening in place
 
 From PR #3 on, staging and production refuse to start if `field_encryption_key` is this
-value. The check compares its SHA-256 fingerprint (`_KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256`
-in `app/platform_core/configuration/settings.py`), so the value itself is not in the code,
-and the error message contains neither the value nor its fingerprint. This prevents future
+value or the documented development key, in any spelling. The check compares the SHA-256 of
+the decoded key bytes (`_KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256` in
+`app/platform_core/configuration/settings.py`), so the value itself is not in the code; every
+environment also refuses non-canonical spellings, and validation errors never echo values. This prevents future
 use. It does **not** replace the verification above: a deployment already running with the
 value would fail to start after upgrading, so check before deploying.
 
