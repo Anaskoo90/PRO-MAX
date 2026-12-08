@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -225,6 +225,75 @@ class SqlAlchemySessionRepository:
             .execution_options(synchronize_session=False)
         )
         return len((await self._session.execute(stmt)).all())
+
+    async def delete_dead_families(
+        self,
+        *,
+        now: datetime,
+        keep_normal: timedelta,
+        keep_remember_me: timedelta,
+        limit: int,
+        lock_timeout_ms: int,
+    ) -> tuple[int, int] | None:
+        """Delete up to ``limit`` whole token families that can never be used again.
+
+        A family qualifies only if (a) its root - the login's first session - was created
+        longer ago than the absolute lifetime plus retention (``keep_*``), and (b) none of its
+        sessions is live (unrevoked and unexpired), re-checked inside the DELETE itself. Live
+        sessions are never deleted, a family's root is never deleted before the family's
+        absolute deadline, and rotated rows of a living family stay (replay detection needs
+        them). Families whose root row is locked by another transaction are skipped
+        (SKIP LOCKED); other row locks are waited for at most ``lock_timeout_ms``.
+
+        Returns (families, rows) deleted, or None if another cleanup holds the cluster-wide
+        cleanup lock (several replicas may run the job; only one works at a time).
+        """
+        acquired = (
+            await self._session.execute(
+                text("SELECT pg_try_advisory_xact_lock(hashtextextended('identity.session_cleanup', 0))")
+            )
+        ).scalar_one()
+        if not acquired:
+            return None
+        await self._session.execute(text(f"SET LOCAL lock_timeout = '{int(lock_timeout_ms)}ms'"))
+        rows = (
+            await self._session.execute(
+                text(
+                    """
+                    WITH candidates AS (
+                        SELECT root.family_id
+                        FROM identity.sessions AS root
+                        WHERE root.id = root.family_id
+                          AND root.created_at < CAST(:now AS timestamptz) - CASE WHEN root.remember_me
+                                                            THEN CAST(:keep_remember_me AS interval)
+                                                            ELSE CAST(:keep_normal AS interval) END
+                          AND NOT EXISTS (
+                              SELECT 1 FROM identity.sessions AS live
+                              WHERE live.family_id = root.family_id
+                                AND live.revoked_at IS NULL AND live.expires_at > CAST(:now AS timestamptz))
+                        ORDER BY root.created_at
+                        LIMIT :limit
+                        FOR UPDATE OF root SKIP LOCKED
+                    )
+                    DELETE FROM identity.sessions AS s
+                    USING candidates AS c
+                    WHERE s.family_id = c.family_id
+                      AND NOT EXISTS (
+                          SELECT 1 FROM identity.sessions AS live
+                          WHERE live.family_id = s.family_id
+                            AND live.revoked_at IS NULL AND live.expires_at > CAST(:now AS timestamptz))
+                    RETURNING s.family_id
+                    """
+                ),
+                {
+                    "now": now,
+                    "keep_normal": keep_normal,
+                    "keep_remember_me": keep_remember_me,
+                    "limit": limit,
+                },
+            )
+        ).all()
+        return len({row.family_id for row in rows}), len(rows)
 
     async def add(self, session: Session) -> None:
         self._session.add(mappers.session_to_orm(session))

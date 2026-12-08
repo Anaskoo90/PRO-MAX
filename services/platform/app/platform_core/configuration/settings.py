@@ -93,6 +93,13 @@ class PlatformSettings(BaseSettings):
     # unless this is set: only for proxies whose addresses genuinely change within a
     # network that no client can originate from.
     trusted_proxy_allow_broad_networks: bool = False
+    # Expired-session cleanup (identity.sessions). A login (token family) is deleted only
+    # once it has no live session AND it is past its absolute lifetime plus this retention.
+    session_cleanup_enabled: bool = True
+    session_cleanup_interval_seconds: int = Field(default=3600, ge=60)
+    session_cleanup_batch_size: int = Field(default=500, ge=1, le=10_000)
+    session_cleanup_max_batches_per_run: int = Field(default=200, ge=1)
+    session_cleanup_retention_days: int = Field(default=30, ge=1)
     web_app_base_url: AnyHttpUrl = "http://localhost:5173"
     jwt_signing_key: str = Field(
         min_length=32,

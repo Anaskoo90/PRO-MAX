@@ -3,7 +3,7 @@ The application layer depends only on these, never on the SQLAlchemy implementat
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from typing import Protocol
 
@@ -72,6 +72,18 @@ class SessionRepository(Protocol):
         """Serialize every rotation and revocation of one token family until the end of the
         transaction (a lock on the family itself, so it holds even for rows that do not
         exist yet, such as a successor another transaction is about to insert)."""
+        ...
+    async def delete_dead_families(
+        self,
+        *,
+        now: datetime,
+        keep_normal: timedelta,
+        keep_remember_me: timedelta,
+        limit: int,
+        lock_timeout_ms: int,
+    ) -> tuple[int, int] | None:
+        """Delete whole token families that can never be used again (see the SQL
+        implementation); (families, rows), or None if another cleanup is running."""
         ...
     async def revoke_all_for_user(self, user_id: EntityId) -> int:
         """Revoke every live session of the user in one statement; returns how many."""

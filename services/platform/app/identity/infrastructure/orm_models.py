@@ -86,6 +86,12 @@ class SessionOrmModel(IdentityBase):
         # session; "rotated" implies "revoked".
         Index("ux_sessions_refresh_token_hash", "refresh_token_hash", unique=True),
         Index("ix_sessions_family_id", "family_id"),
+        # Migration 0018: family roots by age, for the expired-session cleanup.
+        Index(
+            "ix_sessions_family_roots_created_at",
+            "created_at",
+            postgresql_where=text("id = family_id"),
+        ),
         Index(
             "ux_sessions_one_active_per_family",
             "family_id",

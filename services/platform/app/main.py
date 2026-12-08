@@ -112,6 +112,7 @@ async def lifespan(app: FastAPI):
             *AI_PERMISSION_CATALOG,
         )
     )
+    await identity_module.job_scheduler.start()
     await tasks_module.job_scheduler.start()
     await boards_module.job_scheduler.start()
     await workflow_engine_module.job_scheduler.start()
@@ -122,6 +123,7 @@ async def lifespan(app: FastAPI):
         await workflow_engine_module.job_scheduler.stop()
         await boards_module.job_scheduler.stop()
         await tasks_module.job_scheduler.stop()
+        await identity_module.job_scheduler.stop()
         await messaging_runtime.stop()
         await ai_gateway_module.shutdown()
         await ticket_system_module.shutdown()
