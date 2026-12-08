@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from cryptography.fernet import Fernet
 from app.platform_core.api.client_ip import (
     UNKNOWN_CLIENT_IP,
     parse_trusted_proxies,
     resolve_client_ip,
 )
 from app.platform_core.configuration.settings import PlatformSettings
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 # Two load balancers (IPv4 and IPv6) and one internal proxy tier.
