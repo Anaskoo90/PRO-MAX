@@ -19,6 +19,7 @@ from app.identity.presentation.schemas import (
     SessionResponse,
     TokenResponse,
 )
+from app.platform_core.api.client_ip import get_client_ip
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
@@ -47,7 +48,7 @@ async def login(
     http_request: Request,
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> TokenResponse | MfaChallengeResponse:
-    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    client_ip = get_client_ip(http_request)
     result = await service.login(
         org_id=request.org_id,
         org_slug=request.org_slug,
@@ -66,7 +67,7 @@ async def refresh_token(
     http_request: Request,
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> DataResponse[TokenResponse]:
-    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    client_ip = get_client_ip(http_request)
     tokens = await service.refresh(raw_refresh_token=request.refresh_token, ip_address=client_ip)
     return DataResponse(
         data=TokenResponse(
@@ -138,7 +139,7 @@ async def oauth2_callback(
     http_request: Request,
     service: OAuth2LoginService = Depends(deps.get_oauth2_login_service),
 ) -> DataResponse[TokenResponse | MfaChallengeResponse]:
-    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    client_ip = get_client_ip(http_request)
     result = await service.login_with_callback(
         provider_key=provider,
         code=request.code,

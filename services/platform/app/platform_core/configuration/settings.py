@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -80,6 +81,10 @@ class PlatformSettings(BaseSettings):
 
     api_version: str = "v1"
     cors_allowed_origins: list[str] = Field(default_factory=list)
+    # Reverse proxies / load balancers allowed to set X-Forwarded-For (CIDRs or
+    # addresses). Empty = trust no proxy: the TCP peer address is the client IP.
+    # See app/platform_core/api/client_ip.py.
+    trusted_proxy_cidrs: list[str] = Field(default_factory=list)
     web_app_base_url: AnyHttpUrl = "http://localhost:5173"
     jwt_signing_key: str = Field(
         min_length=32,
@@ -154,6 +159,21 @@ class PlatformSettings(BaseSettings):
     @classmethod
     def _empty_smtp_values_are_unset(cls, value: object) -> object:
         return None if value == "" else value
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def _trusted_proxy_cidrs_must_be_valid_networks(cls, value: list[str]) -> list[str]:
+        for cidr in value:
+            try:
+                network = ipaddress.ip_network(cidr.strip(), strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    f"trusted_proxy_cidrs contains an invalid network: {cidr!r}"
+                ) from exc
+            if network.prefixlen == 0:
+                # Trusting every peer lets any client choose its own IP address.
+                raise ValueError("trusted_proxy_cidrs must not trust every address (/0)")
+        return value
 
     @field_validator("field_encryption_key")
     @classmethod

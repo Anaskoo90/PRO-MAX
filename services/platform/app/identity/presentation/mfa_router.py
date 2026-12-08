@@ -15,6 +15,7 @@ from app.identity.presentation.schemas import (
     TotpEnrollmentResponse,
     VerifyMfaChallengeRequest,
 )
+from app.platform_core.api.client_ip import get_client_ip
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
@@ -65,7 +66,7 @@ async def regenerate_recovery_codes(
 ) -> DataResponse[RecoveryCodesResponse]:
     codes = await service.regenerate_recovery_codes(
         user_id=claims.subject_user_id, code=request.code,
-        ip_address=http_request.client.host if http_request.client is not None else "unknown",
+        ip_address=get_client_ip(http_request),
     )
     return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes))
 
@@ -79,7 +80,7 @@ async def disable_mfa(
 ) -> None:
     await service.disable_mfa(
         user_id=claims.subject_user_id, code=request.code,
-        ip_address=http_request.client.host if http_request.client is not None else "unknown",
+        ip_address=get_client_ip(http_request),
     )
 
 
@@ -91,7 +92,7 @@ async def verify_mfa_challenge(
 ) -> DataResponse[TokenResponse]:
     """Not behind get_current_user_claims — the caller doesn't have a full
     access token yet, only the signed challenge returned by /auth/login."""
-    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    client_ip = get_client_ip(http_request)
     tokens = await service.verify_mfa_challenge(
         challenge_token=request.challenge_token,
         code=request.code,
