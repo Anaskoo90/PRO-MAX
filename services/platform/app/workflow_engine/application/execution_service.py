@@ -56,6 +56,7 @@ from app.workflow_engine.domain.events import (
     TransitionExecuted,
 )
 from app.workflow_engine.domain.exceptions import (
+    ApprovalAlreadyDecidedError,
     ApprovalNotFoundError,
     ChecklistItemNotFoundError,
     ConditionsNotMetError,
@@ -434,7 +435,10 @@ class WorkflowExecutionService:
                 approval.approve(decided_by=actor_user_id, reason=reason)
             else:
                 approval.reject(decided_by=actor_user_id, reason=reason)
-            await uow.approvals.update(approval)
+            # The in-memory check above only rejects requests already decided when they were
+            # read; a concurrent decision is settled by the database (review finding C10).
+            if not await uow.approvals.record_decision(approval):
+                raise ApprovalAlreadyDecidedError()
             event = ApprovalDecided(
                 aggregate_id=approval.id,
                 transition_id=approval.transition_id,

@@ -204,6 +204,7 @@ class FakePendingAutomationActionRepository:
 class FakeWorkflowApprovalRequestRepository:
     def __init__(self) -> None:
         self.approvals: dict[EntityId, WorkflowApprovalRequest] = {}
+        self.decided: set[EntityId] = set()
 
     async def get_by_id(self, approval_id: EntityId) -> WorkflowApprovalRequest | None:
         return self.approvals.get(approval_id)
@@ -220,6 +221,14 @@ class FakeWorkflowApprovalRequestRepository:
 
     async def update(self, approval: WorkflowApprovalRequest) -> None:
         self.approvals[approval.id] = approval
+
+    async def record_decision(self, approval: WorkflowApprovalRequest) -> bool:
+        # Mirrors the conditional UPDATE: only the first decision of a request is recorded.
+        if approval.id not in self.approvals or approval.id in self.decided:
+            return False
+        self.decided.add(approval.id)
+        self.approvals[approval.id] = approval
+        return True
 
 
 class FakeWorkflowChecklistItemRepository:

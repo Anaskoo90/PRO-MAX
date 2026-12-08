@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.workflow_engine.domain.audit import WorkflowAuditEventCategory, WorkflowAuditLogRecord
@@ -329,6 +329,30 @@ class SqlAlchemyWorkflowApprovalRequestRepository:
 
     async def add(self, approval: WorkflowApprovalRequest) -> None:
         self._session.add(mappers.approval_to_orm(approval))
+
+    async def record_decision(self, approval: WorkflowApprovalRequest) -> bool:
+        """Atomically move a PENDING request to the decision carried by ``approval``.
+
+        One conditional UPDATE (``WHERE status = 'pending'``): it takes the row lock, so a
+        concurrent decision waits, then re-evaluates the predicate and matches nothing.
+        Returns False when the request was no longer pending (or does not exist).
+        """
+        stmt = (
+            update(WorkflowApprovalRequestOrmModel)
+            .where(
+                WorkflowApprovalRequestOrmModel.id == approval.id,
+                WorkflowApprovalRequestOrmModel.status == "pending",
+            )
+            .values(
+                status=approval.status.value,
+                decided_by=approval.decided_by,
+                decided_at=approval.decided_at,
+                reason=approval.reason,
+            )
+            .returning(WorkflowApprovalRequestOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).first() is not None
 
     async def update(self, approval: WorkflowApprovalRequest) -> None:
         row = await self._session.get(WorkflowApprovalRequestOrmModel, approval.id)

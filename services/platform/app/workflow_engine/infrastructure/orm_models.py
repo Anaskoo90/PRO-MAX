@@ -24,6 +24,11 @@ _CONDITION_TYPE_CHECK = "condition_type IN ('status','priority','label','assigne
 _CONDITION_OPERATOR_CHECK = "operator IN ('equals','not_equals','in','contains')"
 _PENDING_STATUS_CHECK = "status IN ('pending','executed','failed','cancelled')"
 _APPROVAL_STATUS_CHECK = "status IN ('pending','approved','rejected')"
+# A pending request has no decider; a decided one always records who decided and when.
+_APPROVAL_DECISION_CONSISTENT_CHECK = (
+    "(status = 'pending' AND decided_by IS NULL AND decided_at IS NULL) OR "
+    "(status <> 'pending' AND decided_by IS NOT NULL AND decided_at IS NOT NULL)"
+)
 _ACTIVITY_ENTRY_TYPE_CHECK = "entry_type IN ('comment','activity_log')"
 
 
@@ -211,6 +216,10 @@ class WorkflowApprovalRequestOrmModel(WorkflowEngineBase):
     __table_args__ = (
         Index("ix_workflow_approval_requests_transition_task", "transition_id", "task_id"),
         CheckConstraint(_APPROVAL_STATUS_CHECK, name="ck_workflow_approval_requests_status"),
+        CheckConstraint(
+            _APPROVAL_DECISION_CONSISTENT_CHECK,
+            name="ck_workflow_approval_requests_decision_consistent",
+        ),
         {"schema": "workflow_engine"},
     )
 
