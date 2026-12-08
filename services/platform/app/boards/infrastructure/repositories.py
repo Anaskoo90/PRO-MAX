@@ -102,10 +102,12 @@ class SqlAlchemySwimlaneRepository:
         self._session.add(mappers.swimlane_to_orm(swimlane))
 
     async def update(self, swimlane: Swimlane) -> None:
-        row = await self._session.get(SwimlaneOrmModel, swimlane.id)
-        if row is None:
-            raise ValueError(f"Swimlane {swimlane.id} not found for update")
+        row = await claim_version(
+            self._session, SwimlaneOrmModel, swimlane.id, swimlane.version, entity_name="Swimlane"
+        )
         mappers.swimlane_to_orm(swimlane, row)
+        row.version = swimlane.version + 1
+        swimlane.version += 1
 
     async def delete(self, swimlane_id: EntityId) -> None:
         row = await self._session.get(SwimlaneOrmModel, swimlane_id)

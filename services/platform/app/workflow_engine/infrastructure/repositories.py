@@ -354,10 +354,16 @@ class SqlAlchemyWorkflowChecklistItemRepository:
         self._session.add(mappers.checklist_item_to_orm(item))
 
     async def update(self, item: WorkflowChecklistItem) -> None:
-        row = await self._session.get(WorkflowChecklistItemOrmModel, item.id)
-        if row is None:
-            raise ValueError(f"WorkflowChecklistItem {item.id} not found for update")
+        row = await claim_version(
+            self._session,
+            WorkflowChecklistItemOrmModel,
+            item.id,
+            item.version,
+            entity_name="WorkflowChecklistItem",
+        )
         mappers.checklist_item_to_orm(item, row)
+        row.version = item.version + 1
+        item.version += 1
 
     async def delete(self, item_id: EntityId) -> None:
         row = await self._session.get(WorkflowChecklistItemOrmModel, item_id)

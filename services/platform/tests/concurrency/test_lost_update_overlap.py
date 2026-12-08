@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import pytest
-from app.boards.domain.entities import Board, BoardColumn, Sprint
+from app.boards.domain.entities import Board, BoardColumn, Sprint, Swimlane
 from app.boards.infrastructure.unit_of_work import BoardsUnitOfWork
 from app.discord_integration.domain.entities import GuildLink
 from app.discord_integration.infrastructure.unit_of_work import DiscordIntegrationUnitOfWork
@@ -48,7 +48,12 @@ from app.tasks.infrastructure.unit_of_work import TasksUnitOfWork
 from app.ticket_system.domain.entities import Ticket, TicketCategory
 from app.ticket_system.domain.value_objects import TicketActor
 from app.ticket_system.infrastructure.unit_of_work import TicketUnitOfWork
-from app.workflow_engine.domain.entities import WorkflowDefinition, WorkflowState
+from app.workflow_engine.domain.entities import (
+    WorkflowChecklistItem,
+    WorkflowDefinition,
+    WorkflowState,
+    WorkflowTransition,
+)
 from app.workflow_engine.infrastructure.unit_of_work import WorkflowEngineUnitOfWork
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -216,6 +221,21 @@ async def _sprint(uow) -> Built:
     )
 
 
+async def _swimlane(uow) -> Built:
+    board = Board.create(project_id=EntityId(new_uuid7()), org_id=_org(), name="b")
+    await uow.boards.add(board)
+    await uow.session.flush()
+    swimlane = Swimlane.create(board_id=board.id, name="orig", position=1.0)
+    await uow.swimlanes.add(swimlane)
+    await uow.session.flush()
+    return Built(
+        "swimlanes",
+        swimlane,
+        "name",
+        [("boards.swimlanes", swimlane.id), ("boards.boards_table", board.id)],
+    )
+
+
 async def _ticket_category(uow) -> Built:
     cat = TicketCategory.create(
         org_id=_org(),
@@ -295,6 +315,37 @@ async def _workflow_state(uow) -> Built:
     )
 
 
+async def _checklist_item(uow) -> Built:
+    wf = WorkflowDefinition.create(project_id=EntityId(new_uuid7()), org_id=_org(), name="wf")
+    await uow.workflows.add(wf)
+    await uow.session.flush()
+    a = WorkflowState.create(workflow_id=wf.id, name="a", position=1.0)
+    b = WorkflowState.create(workflow_id=wf.id, name="b", position=2.0)
+    await uow.states.add(a)
+    await uow.states.add(b)
+    await uow.session.flush()
+    transition = WorkflowTransition.create(
+        workflow_id=wf.id, name="t", from_state_id=a.id, to_state_id=b.id, position=1.0
+    )
+    await uow.transitions.add(transition)
+    await uow.session.flush()
+    item = WorkflowChecklistItem.create(transition_id=transition.id, label="orig", position=1.0)
+    await uow.checklist_items.add(item)
+    await uow.session.flush()
+    return Built(
+        "checklist_items",
+        item,
+        "label",
+        [
+            ("workflow_engine.workflow_checklist_items", item.id),
+            ("workflow_engine.workflow_transitions", transition.id),
+            ("workflow_engine.workflow_states", a.id),
+            ("workflow_engine.workflow_states", b.id),
+            ("workflow_engine.workflows", wf.id),
+        ],
+    )
+
+
 CASES = [
     Case("identity.User", IdentityUnitOfWork, _user),
     Case("identity.Role", IdentityUnitOfWork, _role),
@@ -307,11 +358,13 @@ CASES = [
     Case("boards.Board", BoardsUnitOfWork, _board),
     Case("boards.BoardColumn", BoardsUnitOfWork, _column),
     Case("boards.Sprint", BoardsUnitOfWork, _sprint),
+    Case("boards.Swimlane", BoardsUnitOfWork, _swimlane),
     Case("ticket_system.TicketCategory", TicketUnitOfWork, _ticket_category),
     Case("ticket_system.Ticket", TicketUnitOfWork, _ticket),
     Case("discord_integration.GuildLink", DiscordIntegrationUnitOfWork, _guild_link),
     Case("workflow_engine.WorkflowDefinition", WorkflowEngineUnitOfWork, _workflow),
     Case("workflow_engine.WorkflowState", WorkflowEngineUnitOfWork, _workflow_state),
+    Case("workflow_engine.WorkflowChecklistItem", WorkflowEngineUnitOfWork, _checklist_item),
 ]
 
 
@@ -398,3 +451,39 @@ def test_no_repository_update_uses_the_read_then_compare_version_check() -> None
                 ):
                     offenders.append(f"{path.relative_to(APP_ROOT)}::update line {sub.lineno}")
     assert not offenders, "read-then-compare optimistic lock found: " + "; ".join(offenders)
+
+
+# Repositories that enforce the version with their own conditional UPDATE (reviewed).
+_OWN_VERSION_CLAIM = {"identity/infrastructure/organization_repository.py"}
+
+
+def test_every_update_of_a_versioned_table_claims_the_version() -> None:
+    """Static guard (review finding C9): an update() of an aggregate whose table has a
+    `version` column must claim it, not merely skip the check. Swimlane wrote its version
+    column but never checked or advanced it, and the guard above could not see that."""
+    import importlib
+
+    offenders: list[str] = []
+    for path in _repository_files():
+        relative = str(path.relative_to(APP_ROOT))
+        if relative in _OWN_VERSION_CLAIM:
+            continue
+        module = importlib.import_module("app." + relative[:-3].replace("/", "."))
+        source = path.read_text()
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.AsyncFunctionDef) or node.name != "update":
+                continue
+            body = ast.get_source_segment(source, node) or ""
+            models = {
+                name.id
+                for name in ast.walk(node)
+                if isinstance(name, ast.Name) and name.id.endswith("OrmModel")
+            }
+            versioned = [
+                m for m in models if "version" in getattr(getattr(module, m, None), "__table__").c
+            ]
+            if versioned and "claim_version(" not in body:
+                offenders.append(f"{relative}::update ({', '.join(sorted(versioned))})")
+    assert not offenders, "versioned table updated without claim_version: " + "; ".join(
+        offenders
+    )
