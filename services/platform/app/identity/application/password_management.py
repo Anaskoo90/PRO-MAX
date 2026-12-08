@@ -172,14 +172,20 @@ class PasswordManagementService:
                 raise TokenAlreadyUsedError("password_reset")
             if token.is_expired():
                 raise TokenExpiredError("password_reset")
+            # Atomic consumption (review finding C11): the read above may be stale; only the
+            # request whose conditional UPDATE matches may go on.
+            consumed_at = await uow.password_reset_tokens.consume(token.id)
+            if consumed_at is None:
+                if token.is_expired():
+                    raise TokenExpiredError("password_reset")
+                raise TokenAlreadyUsedError("password_reset")
+            token.consumed_at = consumed_at
 
             user = await uow.users.get_by_id(token.user_id)
             if user is None:
                 raise UserNotFoundError(token.user_id)
 
             await self._apply_new_password(uow, user, new_password)
-            token.consume()
-            await uow.password_reset_tokens.update(token)
 
             # Reset implies compromise-or-forgotten-credential recovery —
             # revoke every existing session so a leaked prior credential

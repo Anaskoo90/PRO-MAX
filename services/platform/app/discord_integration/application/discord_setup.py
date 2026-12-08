@@ -145,6 +145,16 @@ class DiscordSetupService:
             # link a (new) guild to it. Nothing is written and the code is not
             # consumed, so it works again if the organization is reactivated.
             await self._assert_org_active(OrgId(token.org_id))
+            # Atomic consumption (review finding C11): one code links exactly one guild. Taken
+            # after the organization check, so a refused attempt leaves the code unused (the
+            # whole transaction rolls back on any later error, too).
+            consumed_at = await uow.guild_setup_tokens.consume(
+                token.id, discord_guild_id=discord_guild_id
+            )
+            if consumed_at is None:
+                if token.is_expired():
+                    raise SetupCodeExpiredError()
+                raise SetupCodeAlreadyUsedError()
 
             existing = await uow.guild_links.get_by_discord_guild_id(discord_guild_id)
             if existing is not None and existing.is_active() and existing.org_id != token.org_id:
@@ -165,7 +175,7 @@ class DiscordSetupService:
                 await uow.guild_links.add(link)
 
             token.consume(discord_guild_id=discord_guild_id)
-            await uow.guild_setup_tokens.update(token)
+            token.consumed_at = consumed_at
 
             events = link.pull_domain_events()
             await uow.audit_logs.add(

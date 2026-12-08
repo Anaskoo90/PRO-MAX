@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -276,6 +278,24 @@ class SqlAlchemyEmailVerificationTokenRepository:
     async def add(self, token: EmailVerificationToken) -> None:
         self._session.add(mappers.email_verification_token_to_orm(token))
 
+    async def consume(self, token_id: EntityId) -> datetime | None:
+        """Atomically consume the token: one conditional UPDATE that matches only an unused,
+        unexpired token and takes its row lock, so of two concurrent requests exactly one gets
+        a timestamp back; the other waits, re-evaluates the predicate and gets None."""
+        now = utcnow()
+        stmt = (
+            update(EmailVerificationTokenOrmModel)
+            .where(
+                EmailVerificationTokenOrmModel.id == token_id,
+                EmailVerificationTokenOrmModel.consumed_at.is_(None),
+                EmailVerificationTokenOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(EmailVerificationTokenOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def update(self, token: EmailVerificationToken) -> None:
         row = await self._session.get(EmailVerificationTokenOrmModel, token.id)
         if row is None:
@@ -307,6 +327,24 @@ class SqlAlchemyPasswordResetTokenRepository:
 
     async def add(self, token: PasswordResetToken) -> None:
         self._session.add(mappers.password_reset_token_to_orm(token))
+
+    async def consume(self, token_id: EntityId) -> datetime | None:
+        """Atomically consume the token: one conditional UPDATE that matches only an unused,
+        unexpired token and takes its row lock, so of two concurrent requests exactly one gets
+        a timestamp back; the other waits, re-evaluates the predicate and gets None."""
+        now = utcnow()
+        stmt = (
+            update(PasswordResetTokenOrmModel)
+            .where(
+                PasswordResetTokenOrmModel.id == token_id,
+                PasswordResetTokenOrmModel.consumed_at.is_(None),
+                PasswordResetTokenOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(PasswordResetTokenOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def update(self, token: PasswordResetToken) -> None:
         row = await self._session.get(PasswordResetTokenOrmModel, token.id)

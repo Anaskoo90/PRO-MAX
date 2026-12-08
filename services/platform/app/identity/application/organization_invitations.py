@@ -268,6 +268,14 @@ class OrganizationInvitationService:
             # and is refused. Nothing is created on refusal (the transaction
             # rolls back) and the invitation is left untouched.
             await assert_organization_active(uow, OrgId(invitation.org_id), lock=True)
+            # Atomic acceptance (review finding C11), right after the organization lock (lock
+            # order: organization, then invitation row): of two concurrent acceptances, the
+            # second waits here and is then refused before it creates anything.
+            accepted_at = await uow.organization_invitations.claim_acceptance(invitation.id)
+            if accepted_at is None:
+                if invitation.is_expired():
+                    raise TokenExpiredError("organization_invitation")
+                raise TokenAlreadyUsedError("organization_invitation")
 
             # The invitation may have been issued days ago. Authority is
             # re-validated at redemption: the inviter must still be an ACTIVE
@@ -306,8 +314,8 @@ class OrganizationInvitationService:
                 )
             )
 
-            invitation.accept()
-            await uow.organization_invitations.update(invitation)
+            invitation.accept()  # records OrganizationInvitationAccepted; the row is already written
+            invitation.accepted_at = accepted_at
             events = user.pull_domain_events() + invitation.pull_domain_events()
             await uow.audit_logs.add(
                 AuditLogRecord.create(

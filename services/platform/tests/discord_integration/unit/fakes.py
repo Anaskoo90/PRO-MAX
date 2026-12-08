@@ -21,6 +21,13 @@ class FakeGuildSetupTokenRepository:
     async def update(self, token: GuildSetupToken) -> None:
         self.tokens[token.id] = token
 
+    async def consume(self, token_id: EntityId, *, discord_guild_id: str):
+        token = self.tokens.get(token_id)
+        if token is None or token.consumed_at is not None or token.is_expired():
+            return None
+        token.consume(discord_guild_id=discord_guild_id)
+        return token.consumed_at
+
     async def invalidate_outstanding_for_org(self, org_id: OrgId) -> None:
         for token in self.tokens.values():
             if token.org_id == org_id and token.consumed_at is None:

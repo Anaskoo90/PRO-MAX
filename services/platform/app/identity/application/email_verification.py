@@ -112,13 +112,18 @@ class EmailVerificationService:
                 raise TokenAlreadyUsedError("email_verification")
             if token.is_expired():
                 raise TokenExpiredError("email_verification")
+            # Atomic consumption (review finding C11).
+            consumed_at = await uow.email_verification_tokens.consume(token.id)
+            if consumed_at is None:
+                if token.is_expired():
+                    raise TokenExpiredError("email_verification")
+                raise TokenAlreadyUsedError("email_verification")
+            token.consumed_at = consumed_at
 
             user = await uow.users.get_by_id(token.user_id)
             if user is None:
                 raise UserNotFoundError(token.user_id)
 
-            token.consume()
-            await uow.email_verification_tokens.update(token)
             user.verify_email()
             await uow.users.update(user)
             events = user.pull_domain_events()
