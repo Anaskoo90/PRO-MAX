@@ -438,3 +438,55 @@ async def test_reuse_handling_and_organization_suspension_racing_never_deadlock(
     assert not isinstance(replay_response, Exception), f"replay failed: {replay_response!r}"
     assert replay_response.status_code == 404
     assert await _active_sessions(http_env, tenant.user.id) == 0
+
+
+# --- absolute session lifetime ---------------------------------------------------------------
+
+
+async def test_a_login_cannot_be_kept_alive_forever_by_rotating(http_env) -> None:
+    tenant = await http_env.create_tenant("abs-lifetime")
+    first = await http_env.login_ok(tenant)
+    current = await _rotate(http_env, first["refresh_token"])
+    # Age the whole family past its 7-day absolute lifetime (non remember-me login).
+    async with http_env.make_uow() as uow:
+        await uow.session.execute(
+            text(
+                "UPDATE identity.sessions SET created_at = created_at - interval '8 days' "
+                "WHERE user_id = :u"
+            ),
+            {"u": tenant.user.id},
+        )
+        await uow.commit()
+
+    assert (await _refresh(http_env, current["refresh_token"])).status_code == 404
+    assert await _active_sessions(http_env, tenant.user.id) == 0
+    assert await _reuse_audit_rows(http_env, tenant.user.id) == 0  # expiry is not an incident
+
+
+async def test_a_rotated_session_never_outlives_the_family_deadline(http_env) -> None:
+    tenant = await http_env.create_tenant("abs-deadline")
+    first = await http_env.login_ok(tenant)
+    async with http_env.make_uow() as uow:
+        await uow.session.execute(
+            text(
+                "UPDATE identity.sessions SET created_at = now() - interval '6 days 23 hours' "
+                "WHERE user_id = :u"
+            ),
+            {"u": tenant.user.id},
+        )
+        await uow.commit()
+
+    await _rotate(http_env, first["refresh_token"])
+
+    async with http_env.make_uow() as uow:
+        overshoot = (
+            await uow.session.execute(
+                text(
+                    "SELECT s.expires_at - (root.created_at + interval '7 days') "
+                    "FROM identity.sessions s JOIN identity.sessions root ON root.id = s.family_id "
+                    "WHERE s.user_id = :u AND s.revoked_at IS NULL"
+                ),
+                {"u": tenant.user.id},
+            )
+        ).scalar_one()
+    assert overshoot.total_seconds() <= 1

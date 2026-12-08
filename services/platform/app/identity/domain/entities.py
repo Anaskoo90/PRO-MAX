@@ -204,9 +204,13 @@ class Session:
         ip_address: str,
         remember_me: bool,
         family_id: EntityId | None = None,
+        not_after: datetime | None = None,
     ) -> "Session":
+        """``not_after`` caps the expiry (absolute lifetime of the token family):
+        rotation slides the expiry forward, but never past it."""
         now = utcnow()
         ttl = timedelta(days=30) if remember_me else timedelta(hours=12)
+        expires_at = now + ttl if not_after is None else min(now + ttl, not_after)
         return cls(
             id=EntityId(new_uuid7()),
             family_id=family_id,
@@ -216,7 +220,7 @@ class Session:
             ip_address=ip_address,
             remember_me=remember_me,
             created_at=now,
-            expires_at=now + ttl,
+            expires_at=expires_at,
         )
 
     def is_active(self) -> bool:

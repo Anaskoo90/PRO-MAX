@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import jwt
 
@@ -59,6 +59,11 @@ class AuthPolicy:
     lockout_duration: timedelta = timedelta(minutes=15)
     access_token_ttl: timedelta = timedelta(minutes=15)
     mfa_challenge_ttl: timedelta = timedelta(minutes=5)
+    # Absolute lifetime of a login (token family), however often it is refreshed.
+    # Each rotation slides the expiry forward (30 days / 12 hours); without a cap a
+    # stolen refresh token that keeps being rotated would never expire.
+    max_session_lifetime_remember_me: timedelta = timedelta(days=90)
+    max_session_lifetime: timedelta = timedelta(days=7)
     refresh_token_pepper: str = "change-me-in-production"  # see SecretProvider
 
 
@@ -262,8 +267,10 @@ class AuthenticationService:
         device_info: dict | None,
         remember_me: bool,
         family_id: EntityId | None = None,
+        not_after: datetime | None = None,
     ) -> tuple[AuthTokens, Session]:
-        # family_id=None starts a new token family (login / MFA); a rotation passes the parent's.
+        # family_id=None starts a new token family (login / MFA); a rotation passes the parent's
+        # and the family's absolute deadline (not_after).
         raw_refresh_token = secrets.token_urlsafe(48)
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
         session = Session.create(
@@ -273,6 +280,7 @@ class AuthenticationService:
             ip_address=ip_address,
             remember_me=remember_me,
             family_id=family_id,
+            not_after=not_after,
         )
         await uow.sessions.add(session)
         access_token = self._token_service.issue_access_token(
@@ -318,6 +326,14 @@ class AuthenticationService:
             await self._assert_organization_active(uow, user.org_id, lock=True)
             user.assert_can_authenticate()
 
+            family_deadline = await self._family_deadline(uow, session)
+            if family_deadline <= utcnow():
+                # The login reached its absolute lifetime: end it (committed, since the raise
+                # below rolls the unit of work back) and require a fresh sign-in.
+                await uow.sessions.revoke_family(session.family_id)
+                await uow.commit()
+                raise SessionNotFoundError()
+
             # The atomic claim. If it matches nothing, another request spent (or something revoked)
             # this token after our read above; re-read the committed state to tell which.
             claimed = await uow.sessions.claim_for_rotation(refresh_token_hash)
@@ -334,9 +350,27 @@ class AuthenticationService:
                 device_info=claimed.device_info,
                 remember_me=claimed.remember_me,
                 family_id=claimed.family_id,
+                not_after=family_deadline,
             )
             await uow.commit()
             return tokens
+
+    async def _family_deadline(self, uow: IdentityUnitOfWorkPort, session: Session) -> datetime:
+        """When this login must end regardless of refreshes: the family root's creation time
+        plus the absolute lifetime. If the root row is gone, never extend past this session."""
+        root = (
+            session
+            if session.id == session.family_id
+            else await uow.sessions.get_by_id(session.family_id)
+        )
+        if root is None:
+            return session.expires_at
+        lifetime = (
+            self._policy.max_session_lifetime_remember_me
+            if session.remember_me
+            else self._policy.max_session_lifetime
+        )
+        return root.created_at + lifetime
 
     async def _handle_refresh_token_reuse(
         self, uow: IdentityUnitOfWorkPort, session: Session, ip_address: str | None

@@ -9,6 +9,8 @@ domain rules and the orchestration.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from app.identity.domain.entities import Session
 from app.identity.domain.exceptions import SessionNotFoundError
@@ -248,3 +250,46 @@ async def test_a_replay_for_a_vanished_user_still_revokes_the_family_but_has_not
     assert all(not s.is_active() for s in _sessions(uow))
     assert uow.commits == commits_before + 1
     assert _reuse_audit_records(uow) == []
+
+
+# --- absolute session lifetime -------------------------------------------------
+
+
+def test_not_after_caps_the_expiry_of_a_new_session() -> None:
+    deadline = utcnow() + timedelta(hours=1)
+    assert _session(not_after=deadline).expires_at == deadline
+    far = utcnow() + timedelta(days=365)
+    assert _session(not_after=far).expires_at < far  # the normal TTL still applies
+
+
+async def test_rotation_never_extends_a_login_past_its_absolute_lifetime() -> None:
+    uow = RecordingUnitOfWork()
+    org, _ = await _make_org_and_active_user(uow)
+    service = _make_service(uow)
+    tokens = await _login(uow, service, org)
+    root = _sessions(uow)[0]
+    # The login started 6 days and 23 hours ago: one hour of its 7-day lifetime is left.
+    root.created_at = utcnow() - timedelta(days=6, hours=23)
+
+    await service.refresh(raw_refresh_token=tokens.refresh_token)
+
+    successor = next(s for s in _sessions(uow) if s.is_active())
+    assert successor.family_id == root.id
+    assert successor.expires_at <= root.created_at + timedelta(days=7)
+
+
+async def test_refresh_after_the_absolute_lifetime_is_refused_and_ends_the_login() -> None:
+    uow = RecordingUnitOfWork()
+    org, _ = await _make_org_and_active_user(uow)
+    service = _make_service(uow)
+    tokens = await _login(uow, service, org)
+    rotated = await service.refresh(raw_refresh_token=tokens.refresh_token)
+    _sessions(uow)[0].created_at = utcnow() - timedelta(days=8)  # the family root
+    commits_before = uow.commits
+
+    with pytest.raises(SessionNotFoundError):
+        await service.refresh(raw_refresh_token=rotated.refresh_token)
+
+    assert all(not s.is_active() for s in _sessions(uow))
+    assert uow.commits == commits_before + 1  # the revocation is committed before the raise
+    assert _reuse_audit_records(uow) == []  # not a replay
