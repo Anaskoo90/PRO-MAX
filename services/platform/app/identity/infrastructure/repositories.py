@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.identity.domain.entities import (
@@ -183,6 +183,16 @@ class SqlAlchemySessionRepository:
             .execution_options(synchronize_session=False)
         )
         return len((await self._session.execute(stmt)).all())
+
+    async def lock_family(self, family_id: EntityId) -> None:
+        # Transaction-scoped advisory lock keyed on the family id: it exists independently of
+        # any row, so it also covers the successor a concurrent rotation has not inserted yet
+        # (a row lock on a live session cannot: a revocation that runs on a snapshot taken
+        # before that insert never sees the new row).
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"identity.session_family:{family_id}"},
+        )
 
     async def add(self, session: Session) -> None:
         self._session.add(mappers.session_to_orm(session))

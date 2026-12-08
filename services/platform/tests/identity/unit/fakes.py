@@ -89,6 +89,7 @@ class FakeOrganizationRepository:
 class FakeSessionRepository:
     def __init__(self) -> None:
         self.sessions: dict[EntityId, Session] = {}
+        self.locked_families: list[EntityId] = []
         # set by FakeUnitOfWork: user id -> that user's org id (the real
         # repository joins on the users table)
         self.org_of_user = lambda _user_id: None
@@ -125,6 +126,9 @@ class FakeSessionRepository:
                 session.revoke()
                 revoked += 1
         return revoked
+
+    async def lock_family(self, family_id: EntityId) -> None:
+        self.locked_families.append(family_id)
 
     async def add(self, session: Session) -> None:
         self.sessions[session.id] = session

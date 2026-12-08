@@ -306,7 +306,12 @@ class AuthenticationService:
         the family (the user has to sign in again). Clients coordinate their refreshes to make
         this rare; it cannot be excluded entirely.
 
-        Lock order is unchanged: organization row (FOR SHARE) first, session rows after.
+        Concurrency protocol (review finding C1). Locks, always in this order:
+          1. organization row FOR SHARE  - serializes with suspension/deactivation;
+          2. token family (advisory)     - serializes rotation with replay handling and with
+             any other rotation of the same family;
+          3. session rows.
+        The replay path takes only 2 then 3 (never 1 afterwards), so no cycle is possible.
         """
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
         async with self._uow_factory() as uow:
@@ -325,6 +330,7 @@ class AuthenticationService:
             # tokens from a refresh token that predates the status change.
             await self._assert_organization_active(uow, user.org_id, lock=True)
             user.assert_can_authenticate()
+            await uow.sessions.lock_family(session.family_id)
 
             family_deadline = await self._family_deadline(uow, session)
             if family_deadline <= utcnow():
@@ -381,6 +387,11 @@ class AuthenticationService:
         would otherwise roll the revocation back. Nothing is written when the family had no live
         session left, so repeated replays cannot flood the audit log.
         """
+        # Under the family lock, the revocation runs after any in-flight rotation of this family
+        # has committed (or before it starts), so it sees - and ends - whatever that rotation
+        # produced. Without it, a rotation racing the replay could insert a successor the
+        # revocation's snapshot never contained (review finding C1).
+        await uow.sessions.lock_family(session.family_id)
         revoked = await uow.sessions.revoke_family(session.family_id)
         if not revoked:
             _logger.warning(

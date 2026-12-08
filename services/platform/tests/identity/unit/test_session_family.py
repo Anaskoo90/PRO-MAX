@@ -293,3 +293,18 @@ async def test_refresh_after_the_absolute_lifetime_is_refused_and_ends_the_login
     assert all(not s.is_active() for s in _sessions(uow))
     assert uow.commits == commits_before + 1  # the revocation is committed before the raise
     assert _reuse_audit_records(uow) == []  # not a replay
+
+
+async def test_rotation_and_replay_handling_both_take_the_family_lock() -> None:
+    uow = RecordingUnitOfWork()
+    org, _ = await _make_org_and_active_user(uow)
+    service = _make_service(uow)
+    tokens = await _login(uow, service, org)
+    family = _sessions(uow)[0].family_id
+
+    await service.refresh(raw_refresh_token=tokens.refresh_token)
+    assert uow.sessions.locked_families == [family]
+
+    with pytest.raises(SessionNotFoundError):
+        await service.refresh(raw_refresh_token=tokens.refresh_token)  # replay
+    assert uow.sessions.locked_families == [family, family]
