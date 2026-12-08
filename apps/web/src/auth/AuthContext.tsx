@@ -1,14 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { UserProfile } from "@guilddesk/api-client";
-import { api, setAccessToken } from "../api/apiClient";
+import { api, setAccessToken, setUnauthorizedHandler } from "../api/apiClient";
 import { createRefreshCoordinator } from "./refreshCoordinator";
 
-const STORAGE_KEY = "guilddesk.auth.session";
-
-interface StoredSession {
-  accessToken: string;
-  refreshToken: string;
-}
+// Where older builds stored { accessToken, refreshToken }. Read once, to migrate the login into the
+// HttpOnly cookie, and always deleted: no credential is kept in web storage any more.
+export const LEGACY_STORAGE_KEY = "guilddesk.auth.session";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -30,29 +27,21 @@ interface AuthContextValue extends AuthState {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readStoredSession(): StoredSession | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
+function takeLegacyRefreshToken(): string | undefined {
   try {
-    return JSON.parse(raw) as StoredSession;
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { refreshToken?: unknown };
+    return typeof parsed.refreshToken === "string" && parsed.refreshToken ? parsed.refreshToken : undefined;
   } catch {
-    return null;
-  }
-}
-
-function writeStoredSession(session: StoredSession | null): void {
-  if (session) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
+    return undefined; // storage unavailable or corrupt: nothing to migrate
   }
 }
 
 // One coordinator for the whole page: every refresh goes through it (see refreshCoordinator.ts).
 const refreshSession = createRefreshCoordinator({
-  readStored: readStoredSession,
-  writeStored: writeStoredSession,
-  callRefresh: (refreshToken) => api.auth.refresh(refreshToken),
+  callRefresh: (legacyRefreshToken) => api.auth.refresh(legacyRefreshToken),
   get locks() {
     return typeof navigator !== "undefined" ? navigator.locks : undefined;
   },
@@ -60,62 +49,52 @@ const refreshSession = createRefreshCoordinator({
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading", user: null });
-  const [refreshToken, setRefreshToken] = useState<string | null>(null);
 
-  const establishSession = useCallback(async (accessToken: string, newRefreshToken: string): Promise<void> => {
+  const signedOut = useCallback(() => {
+    setAccessToken(null);
+    setState({ status: "anonymous", user: null });
+  }, []);
+
+  const establishSession = useCallback(async (accessToken: string): Promise<void> => {
     setAccessToken(accessToken);
-    setRefreshToken(newRefreshToken);
-    writeStoredSession({ accessToken, refreshToken: newRefreshToken });
     const user = await api.auth.getMyProfile();
     setState({ status: "authenticated", user });
   }, []);
 
+  // A request answered 401 (access token expired after 15 minutes, or revoked): rotate the cookie
+  // once and let the client retry. A failed rotation means the login is over.
   useEffect(() => {
-    const stored = readStoredSession();
-    if (!stored) {
-      setState({ status: "anonymous", user: null });
-      return;
-    }
-
-    let cancelled = false;
-
-    (async () => {
-      setAccessToken(stored.accessToken);
-      setRefreshToken(stored.refreshToken);
-
+    setUnauthorizedHandler(async () => {
       try {
-        const user = await api.auth.getMyProfile();
-        if (!cancelled) setState({ status: "authenticated", user });
-        return;
+        const tokens = await refreshSession();
+        setAccessToken(tokens.access_token);
+        return true;
       } catch {
-        // The stored access token may simply have expired — that is not,
-        // by itself, evidence the session is gone. Falling back to
-        // signed-out here without trying the refresh token would silently
-        // discard a perfectly recoverable session on every page reload,
-        // which is the exact class of bug this bootstrap must not hide.
+        signedOut();
+        return false;
       }
+    });
+    return () => setUnauthorizedHandler(undefined);
+  }, [signedOut]);
 
+  // Page load: the access token died with the previous page; the HttpOnly cookie (if any) is the
+  // login. One refresh tells which - migrating an old stored token into the cookie on the way.
+  useEffect(() => {
+    let cancelled = false;
+    const legacyRefreshToken = takeLegacyRefreshToken();
+    (async () => {
       try {
-        const refreshed = await refreshSession(stored.refreshToken);
+        const tokens = await refreshSession(legacyRefreshToken);
         if (cancelled) return;
-        await establishSession(refreshed.accessToken, refreshed.refreshToken);
+        await establishSession(tokens.access_token);
       } catch {
-        // Only a failed refresh means the session is genuinely gone
-        // (refresh token expired, revoked, or invalid) — that is the one
-        // case where signing the user out is the correct, non-hidden
-        // outcome rather than a fallback masking a bug.
-        if (cancelled) return;
-        setAccessToken(null);
-        setRefreshToken(null);
-        writeStoredSession(null);
-        setState({ status: "anonymous", user: null });
+        if (!cancelled) signedOut();
       }
     })();
-
     return () => {
       cancelled = true;
     };
-  }, [establishSession]);
+  }, [establishSession, signedOut]);
 
   const login = useCallback(
     async (orgSlug: string, email: string, password: string): Promise<LoginOutcome> => {
@@ -123,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (result.kind === "mfa_challenge") {
         return { requiresMfa: true, mfaChallengeToken: result.challenge.mfa_challenge_token };
       }
-      await establishSession(result.tokens.access_token, result.tokens.refresh_token);
+      await establishSession(result.tokens.access_token);
       return { requiresMfa: false };
     },
     [establishSession],
@@ -132,25 +111,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const completeMfaChallenge = useCallback(
     async (challengeToken: string, code: string): Promise<void> => {
       const tokens = await api.auth.verifyMfaChallenge({ challenge_token: challengeToken, code });
-      await establishSession(tokens.access_token, tokens.refresh_token);
+      await establishSession(tokens.access_token);
     },
     [establishSession],
   );
 
   const logout = useCallback(async (): Promise<void> => {
-    if (refreshToken) {
-      try {
-        await api.auth.logout(refreshToken);
-      } catch {
-        // A stale/already-revoked refresh token is fine to ignore here —
-        // the goal of logout is a signed-out local state either way.
-      }
+    try {
+      await api.auth.logout(); // the server revokes the login and clears the cookie
+    } catch {
+      // Already signed out server-side (expired, revoked): local sign-out still proceeds.
     }
-    setAccessToken(null);
-    setRefreshToken(null);
-    writeStoredSession(null);
-    setState({ status: "anonymous", user: null });
-  }, [refreshToken]);
+    signedOut();
+  }, [signedOut]);
 
   const value = useMemo<AuthContextValue>(
     () => ({ ...state, login, completeMfaChallenge, logout }),

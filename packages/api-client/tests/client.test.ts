@@ -95,3 +95,77 @@ describe("ApiClient", () => {
     expect(url).toBe("http://api.test/api/v1/things");
   });
 });
+
+describe("ApiClient cookie sessions", () => {
+  function sequence(...statuses: number[]) {
+    const fetchMock = vi.fn();
+    for (const status of statuses) {
+      fetchMock.mockResolvedValueOnce({
+        status,
+        ok: status >= 200 && status < 300,
+        json: async () => (status >= 400 ? { code: "UNAUTHORIZED", message: "no", details: [] } : { ok: true }),
+      } as Response);
+    }
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("cookie mode sends the opt-in header and includes credentials", async () => {
+    const fetchMock = sequence(200);
+    const client = new ApiClient({ baseUrl: "http://api.test", authMode: "cookie" });
+
+    await client.get("/api/v1/users/me");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Headers).get("X-GuildDesk-Auth")).toBe("cookie");
+    expect(init.credentials).toBe("include");
+  });
+
+  it("body mode (default) sends neither", async () => {
+    const fetchMock = sequence(200);
+    const client = new ApiClient({ baseUrl: "http://api.test" });
+
+    await client.get("/api/v1/users/me");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Headers).has("X-GuildDesk-Auth")).toBe(false);
+    expect(init.credentials).toBeUndefined();
+  });
+
+  it("refreshes once on a 401 and retries the request with the new token", async () => {
+    const fetchMock = sequence(401, 200);
+    let token = "expired";
+    const onUnauthorized = vi.fn(async () => {
+      token = "fresh";
+      return true;
+    });
+    const client = new ApiClient({ baseUrl: "http://api.test", getAccessToken: () => token, onUnauthorized });
+
+    await expect(client.get("/api/v1/users/me")).resolves.toEqual({ ok: true });
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    const retried = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect((retried[1].headers as Headers).get("Authorization")).toBe("Bearer fresh");
+  });
+
+  it("does not loop: a second 401 after the retry is returned as an error", async () => {
+    sequence(401, 401);
+    const onUnauthorized = vi.fn(async () => true);
+    const client = new ApiClient({ baseUrl: "http://api.test", onUnauthorized });
+
+    await expect(client.get("/api/v1/users/me")).rejects.toBeInstanceOf(ApiRequestError);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry when the refresh failed, nor for authentication endpoints", async () => {
+    sequence(401, 401);
+    const onUnauthorized = vi.fn(async () => false);
+    const client = new ApiClient({ baseUrl: "http://api.test", onUnauthorized });
+
+    await expect(client.get("/api/v1/users/me")).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(client.post("/api/v1/auth/refresh", {}, { skipAuthRetry: true })).rejects.toBeInstanceOf(
+      ApiRequestError,
+    );
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
