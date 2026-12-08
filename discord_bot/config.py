@@ -31,7 +31,13 @@ class DiscordBotSettings(BaseSettings):
     environment: Literal["local", "test", "staging", "production"] = "local"
     discord_bot_token: str = Field(min_length=1)
     discord_application_id: int
+    # Ignored since commands are synced to every guild the bot is in (kept so existing
+    # .env files still load; a non-zero value is logged as ignored at startup).
     discord_guild_id: int | None = None
+    # Delete GLOBAL copies of this bot's own commands, left behind by releases that synced
+    # globally (they show up next to the per-guild copies as duplicates). Only commands whose
+    # name and type match a command this bot defines are touched.
+    discord_cleanup_stale_global_commands: bool = True
     api_url: str = "http://127.0.0.1:8000"
 
     # Shared secret sent as X-GuildDesk-Bot-Secret on every call to the

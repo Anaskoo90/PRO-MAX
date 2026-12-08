@@ -8,6 +8,7 @@ text-prefix commands are defined anywhere in this project.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 
 import discord
@@ -41,6 +42,12 @@ class GuildDeskBot(commands.Bot):
         # reconnect) and on_guild_join can never sync the same guild twice.
         self._synced_guild_ids: set[int] = set()
         self._guild_sync_lock = asyncio.Lock()
+        self._stale_global_commands_removed = False
+        if settings.discord_guild_id:
+            _logger.warning(
+                "discord_guild_id_is_ignored",
+                extra={"discord_guild_id": settings.discord_guild_id},
+            )
 
     async def setup_hook(self) -> None:
         for extension in _ENABLED_EXTENSIONS:
@@ -90,10 +97,58 @@ class GuildDeskBot(commands.Bot):
             )
             return True
 
+    async def _remove_stale_global_commands(self) -> None:
+        """Delete GLOBAL registrations of this bot's own commands (review finding C5).
+
+        Earlier releases synced globally whenever DISCORD_GUILD_ID was unset or 0 (the
+        default), so those global commands still exist and Discord shows them next to the
+        per-guild copies: every command appears twice. Safety rules:
+        - only the global scope is listed; guild commands are never touched here;
+        - only commands whose (name, type) match one this bot defines are deleted, one by
+          one - never a bulk overwrite of the global scope, which would also remove any
+          command this code does not know about;
+        - the caller runs it only once every guild the bot is in holds its own copy, so no
+          guild is ever left without a command;
+        - a failure is logged and retried on the next on_ready; once done, not repeated.
+        """
+        if self._stale_global_commands_removed:
+            return
+        if not self._settings.discord_cleanup_stale_global_commands:
+            return
+        ours = {
+            (command.name, getattr(command, "type", discord.AppCommandType.chat_input))
+            for command in self.tree.get_commands()
+        }
+        removed = kept = 0
+        try:
+            for command in await self.tree.fetch_commands():
+                if (command.name, command.type) not in ours:
+                    kept += 1
+                    continue
+                with contextlib.suppress(discord.NotFound):  # already gone counts as removed
+                    await command.delete()
+                removed += 1
+        except discord.HTTPException as exc:
+            _logger.warning(
+                "stale_global_command_cleanup_failed",
+                extra={"status": exc.status, "code": exc.code, "removed": removed},
+            )
+            return
+        except Exception:
+            _logger.exception("stale_global_command_cleanup_error", extra={"removed": removed})
+            return
+        self._stale_global_commands_removed = True
+        _logger.info(
+            "stale_global_commands_removed", extra={"removed": removed, "kept_unrelated": kept}
+        )
+
     async def on_ready(self) -> None:
         # May fire again after a reconnect; already-synced guilds are skipped.
-        for guild in list(self.guilds):
+        guilds = list(self.guilds)
+        for guild in guilds:
             await self._sync_guild_commands(guild)
+        if all(guild.id in self._synced_guild_ids for guild in guilds):
+            await self._remove_stale_global_commands()
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self._sync_guild_commands(guild)

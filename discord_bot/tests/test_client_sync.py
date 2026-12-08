@@ -72,6 +72,7 @@ def _restore_extension_modules() -> Iterator[None]:
 async def bot(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[GuildDeskBot]:
     instance = GuildDeskBot(_settings())
     instance.tree.sync = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    instance.tree.fetch_commands = AsyncMock(return_value=[])  # type: ignore[method-assign]
     monkeypatch.setattr(
         GuildDeskBot, "guilds", property(lambda self: self._test_guilds), raising=False
     )
@@ -103,6 +104,7 @@ async def test_configured_guild_id_no_longer_limits_sync_to_a_single_guild(
 ) -> None:
     bot = GuildDeskBot(_settings(discord_guild_id=111))
     bot.tree.sync = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    bot.tree.fetch_commands = AsyncMock(return_value=[])  # type: ignore[method-assign]
     monkeypatch.setattr(
         GuildDeskBot,
         "guilds",
@@ -364,3 +366,141 @@ async def test_guilddesk_status_keeps_its_server_only_guard(bot: GuildDeskBot) -
     await status.callback(cog, interaction)  # type: ignore[attr-defined]
 
     interaction.response.send_message.assert_awaited_once()
+
+
+# --- stale global commands (review finding C5) --------------------------------
+#
+# The previous release synced the command set GLOBALLY whenever DISCORD_GUILD_ID was unset
+# or 0 (the default), so production has global copies of our commands. Per-guild sync adds
+# guild copies, and Discord lists a global and a guild command with the same name twice.
+
+
+def _remote(name: str, kind: discord.AppCommandType = discord.AppCommandType.chat_input):
+    command = MagicMock(spec=discord.app_commands.AppCommand)
+    command.name = name
+    command.type = kind
+    command.delete = AsyncMock()
+    return command
+
+
+def _deleted(commands) -> set[str]:
+    return {c.name for c in commands if c.delete.await_count}
+
+
+async def test_stale_global_copies_of_our_commands_are_removed_after_guild_sync(
+    bot: GuildDeskBot,
+) -> None:
+    await bot.setup_hook()
+    ours = [_remote(name) for name in sorted(EXPECTED_COMMANDS)]
+    unrelated = [
+        _remote("some-other-tool"),  # not one of ours
+        _remote("ping", discord.AppCommandType.user),  # our name, different command type
+    ]
+    order: list[str] = []
+    bot.tree.sync = AsyncMock(  # type: ignore[method-assign]
+        side_effect=lambda **kw: order.append("guild-sync") or []
+    )
+    bot.tree.fetch_commands = AsyncMock(  # type: ignore[method-assign]
+        side_effect=lambda **kw: order.append("fetch-global") or ours + unrelated
+    )
+    _set_guilds(bot, 111, 222)
+
+    await bot.on_ready()
+
+    assert _deleted(ours) == EXPECTED_COMMANDS
+    assert _deleted(unrelated) == set()
+    assert order == ["guild-sync", "guild-sync", "fetch-global"]  # guilds first
+    # Only the GLOBAL scope is listed and cleaned; guild commands are never touched by it...
+    assert all(
+        c.kwargs.get("guild") is None for c in bot.tree.fetch_commands.await_args_list
+    )
+    # ...and no bulk overwrite of the global scope ever happens (it would delete everything).
+    assert all(c.kwargs.get("guild") is not None for c in bot.tree.sync.await_args_list)
+
+
+async def test_cleanup_waits_until_every_guild_has_its_own_copy(bot: GuildDeskBot) -> None:
+    """If a guild's sync failed, deleting the global command would leave that guild with no
+    command at all, so the cleanup waits for a later on_ready where every guild succeeded."""
+    await bot.setup_hook()
+    ours = [_remote(name) for name in sorted(EXPECTED_COMMANDS)]
+    bot.tree.fetch_commands = AsyncMock(return_value=ours)  # type: ignore[method-assign]
+    attempts: dict[int, int] = {}
+
+    async def _sync(*, guild=None):
+        attempts[guild.id] = attempts.get(guild.id, 0) + 1
+        if guild.id == 222 and attempts[guild.id] == 1:
+            raise _http_error()
+        return []
+
+    bot.tree.sync = AsyncMock(side_effect=_sync)  # type: ignore[method-assign]
+    _set_guilds(bot, 111, 222)
+
+    await bot.on_ready()
+    bot.tree.fetch_commands.assert_not_awaited()
+    assert _deleted(ours) == set()
+
+    await bot.on_ready()  # 222 succeeds now
+    assert _deleted(ours) == EXPECTED_COMMANDS
+
+
+async def test_cleanup_runs_once_and_retries_after_a_failure(
+    bot: GuildDeskBot, caplog: pytest.LogCaptureFixture
+) -> None:
+    await bot.setup_hook()
+    first, second = _remote("ping"), _remote("guilddesk-setup")
+    first.delete = AsyncMock(side_effect=[_http_error(500, 0, "boom"), None])
+    bot.tree.fetch_commands = AsyncMock(return_value=[first, second])  # type: ignore[method-assign]
+    _set_guilds(bot, 111)
+
+    with caplog.at_level(logging.WARNING, logger="discord_bot.client"):
+        await bot.on_ready()  # must not raise
+    assert any(r.getMessage() == "stale_global_command_cleanup_failed" for r in caplog.records)
+
+    await bot.on_ready()  # retried
+    await bot.on_ready()  # done: not fetched again
+    assert first.delete.await_count == 2
+    assert bot.tree.fetch_commands.await_count == 2
+
+
+async def test_a_command_already_gone_counts_as_removed(bot: GuildDeskBot) -> None:
+    await bot.setup_hook()
+    gone = _remote("ping")
+    response = MagicMock(status=404, reason="Not Found")
+    gone.delete = AsyncMock(
+        side_effect=discord.NotFound(response, {"code": 10063, "message": "Unknown"})
+    )
+    bot.tree.fetch_commands = AsyncMock(return_value=[gone])  # type: ignore[method-assign]
+    _set_guilds(bot, 111)
+
+    await bot.on_ready()
+    await bot.on_ready()
+
+    assert bot.tree.fetch_commands.await_count == 1
+
+
+async def test_cleanup_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot = GuildDeskBot(_settings(discord_cleanup_stale_global_commands=False))
+    bot.tree.sync = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    bot.tree.fetch_commands = AsyncMock(return_value=[_remote("ping")])  # type: ignore[method-assign]
+    monkeypatch.setattr(GuildDeskBot, "guilds", property(lambda self: [_guild(111)]), raising=False)
+    try:
+        await bot.setup_hook()
+        await bot.on_ready()
+    finally:
+        await bot.api_client.aclose()
+    bot.tree.fetch_commands.assert_not_awaited()
+
+
+async def test_joining_a_guild_does_not_trigger_the_global_cleanup(bot: GuildDeskBot) -> None:
+    await bot.setup_hook()
+    await bot.on_guild_join(_guild(333))  # type: ignore[arg-type]
+    bot.tree.fetch_commands.assert_not_awaited()
+
+
+async def test_a_configured_guild_id_is_reported_as_ignored(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="discord_bot.client"):
+        bot = GuildDeskBot(_settings(discord_guild_id=111))
+    await bot.api_client.aclose()
+    assert any(r.getMessage() == "discord_guild_id_is_ignored" for r in caplog.records)
