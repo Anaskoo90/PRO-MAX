@@ -12,6 +12,7 @@ there's no reason to pay JWT's structure/overhead for them.
 
 from __future__ import annotations
 
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -140,6 +141,7 @@ class AuthenticationService:
                 challenge_token = self._token_service.issue_mfa_challenge_token(
                     user_id=user.id,
                     org_id=user.org_id,
+                    credential_fingerprint=self._credential_fingerprint(user),
                     ttl=self._policy.mfa_challenge_ttl,
                 )
                 return LoginResult(
@@ -203,6 +205,7 @@ class AuthenticationService:
                     mfa_challenge_token=self._token_service.issue_mfa_challenge_token(
                         user_id=user.id,
                         org_id=user.org_id,
+                        credential_fingerprint=self._credential_fingerprint(user),
                         ttl=self._policy.mfa_challenge_ttl,
                     ),
                     mfa_available_factors=("totp", "recovery_code"),
@@ -213,18 +216,41 @@ class AuthenticationService:
             ip_address=ip_address,
             device_info=device_info,
             remember_me=False,
+            credential_fingerprint=None,  # verified by the OAuth provider just now, no challenge
         )
         return LoginResult(tokens=tokens)
 
-    async def complete_mfa_challenge(self, *, user_id: EntityId, ip_address: str, device_info: dict | None, remember_me: bool) -> AuthTokens:
+    async def complete_mfa_challenge(
+        self,
+        *,
+        user_id: EntityId,
+        ip_address: str,
+        device_info: dict | None,
+        remember_me: bool,
+        credential_fingerprint: str | None,
+    ) -> AuthTokens:
         """Called by mfa.py's VerifyMfaChallenge after a successful MFA
         check — kept here since session/token issuance is Authentication's
-        responsibility, not MFA's."""
+        responsibility, not MFA's.
+
+        ``credential_fingerprint`` is the one the challenge was issued with (None only for the
+        OAuth path, which issues no challenge). The user row is locked before it is compared:
+        a password change committed since the challenge was issued refuses it, and one still in
+        flight waits for this login and then revokes the session it creates."""
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
             await self._assert_organization_active(uow, user.org_id, lock=True)
+            # FOR NO KEY UPDATE, not FOR SHARE: this transaction updates the user row below, and
+            # two concurrent completions each upgrading a shared lock would deadlock.
+            user = await uow.users.get_by_id_for_update(user_id)
+            if user is None:
+                raise UserNotFoundError(user_id)
+            if credential_fingerprint is not None and not hmac.compare_digest(
+                credential_fingerprint, self._credential_fingerprint(user)
+            ):
+                raise InvalidCredentialsError()
             user.assert_can_authenticate()
             user.record_successful_login()
             suspicious = await self._is_suspicious(user_id=user.id, ip_address=ip_address)
@@ -250,6 +276,14 @@ class AuthenticationService:
                 resource_id=str(user.id),
             )
             return tokens
+
+    def _credential_fingerprint(self, user: User) -> str:
+        """Keyed digest of the user's current password hash: changes whenever the password
+        does, reveals nothing about it, and is what an MFA challenge is bound to."""
+        return hash_for_lookup(
+            f"mfa-challenge-credential:{user.password_hash or ''}",
+            secret_pepper=self._policy.refresh_token_pepper,
+        )
 
     async def _is_suspicious(self, *, user_id: EntityId, ip_address: str) -> bool:
         if self._security_service is None:
@@ -306,12 +340,15 @@ class AuthenticationService:
         the family (the user has to sign in again). Clients coordinate their refreshes to make
         this rare; it cannot be excluded entirely.
 
-        Concurrency protocol (review finding C1). Locks, always in this order:
+        Concurrency protocol (review findings C1/C2). Locks, always in this order:
           1. organization row FOR SHARE  - serializes with suspension/deactivation;
-          2. token family (advisory)     - serializes rotation with replay handling and with
+          2. user row FOR SHARE          - serializes with password reset and every other
+             change that updates the user row, so no successor can be created while such a
+             change is in flight, and the change's revocation sees every session;
+          3. token family (advisory)     - serializes rotation with replay handling and with
              any other rotation of the same family;
-          3. session rows.
-        The replay path takes only 2 then 3 (never 1 afterwards), so no cycle is possible.
+          4. session rows.
+        The replay path takes only 3 then 4 (never 1 or 2 afterwards), so no cycle is possible.
         """
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
         async with self._uow_factory() as uow:
@@ -329,6 +366,13 @@ class AuthenticationService:
             # A suspended/deactivated account must not be able to mint new
             # tokens from a refresh token that predates the status change.
             await self._assert_organization_active(uow, user.org_id, lock=True)
+            # Re-read the user under a shared lock: a concurrent password reset (or any other
+            # change to the user row) either commits first - and has then already revoked
+            # this session, so the claim below matches nothing - or waits until this rotation
+            # has committed, and then revokes its successor too.
+            user = await uow.users.get_by_id_for_share(session.user_id)
+            if user is None:
+                raise SessionNotFoundError()
             user.assert_can_authenticate()
             await uow.sessions.lock_family(session.family_id)
 

@@ -44,6 +44,26 @@ class SqlAlchemyUserRepository:
         row = await self._session.get(UserOrmModel, user_id)
         return mappers.user_to_domain(row) if row and row.deleted_at is None else None
 
+    async def get_by_id_for_share(self, user_id: EntityId) -> User | None:
+        stmt = (
+            select(UserOrmModel)
+            .where(UserOrmModel.id == user_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return mappers.user_to_domain(row) if row and row.deleted_at is None else None
+
+    async def get_by_id_for_update(self, user_id: EntityId) -> User | None:
+        stmt = (
+            select(UserOrmModel)
+            .where(UserOrmModel.id == user_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return mappers.user_to_domain(row) if row and row.deleted_at is None else None
+
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None:
         stmt = select(UserOrmModel).where(
             UserOrmModel.org_id == org_id,
@@ -193,6 +213,16 @@ class SqlAlchemySessionRepository:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
             {"key": f"identity.session_family:{family_id}"},
         )
+
+    async def revoke_all_for_user(self, user_id: EntityId) -> int:
+        stmt = (
+            update(SessionOrmModel)
+            .where(SessionOrmModel.user_id == user_id, SessionOrmModel.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
 
     async def add(self, session: Session) -> None:
         self._session.add(mappers.session_to_orm(session))

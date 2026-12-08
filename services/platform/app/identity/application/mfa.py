@@ -278,4 +278,5 @@ class MfaService:
             ip_address=ip_address,
             device_info=device_info,
             remember_me=remember_me,
+            credential_fingerprint=challenge.credential_fingerprint,
         )

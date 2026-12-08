@@ -158,7 +158,11 @@ async def test_mfa_completion_is_refused_for_a_suspended_organization() -> None:
 
     with pytest.raises(OrganizationNotActiveError):
         await _auth(uow).complete_mfa_challenge(
-            user_id=user.id, ip_address="127.0.0.1", device_info=None, remember_me=False
+            user_id=user.id,
+            ip_address="127.0.0.1",
+            device_info=None,
+            remember_me=False,
+            credential_fingerprint=None,
         )
 
     assert uow.sessions.sessions == {}

@@ -20,6 +20,12 @@ class FakeUserRepository:
     async def get_by_id(self, user_id: EntityId) -> User | None:
         return self.users.get(user_id)
 
+    async def get_by_id_for_share(self, user_id: EntityId) -> User | None:
+        return await self.get_by_id(user_id)
+
+    async def get_by_id_for_update(self, user_id: EntityId) -> User | None:
+        return await self.get_by_id(user_id)
+
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None:
         return next((u for u in self.users.values() if u.org_id == org_id and str(u.email) == email), None)
 
@@ -129,6 +135,14 @@ class FakeSessionRepository:
 
     async def lock_family(self, family_id: EntityId) -> None:
         self.locked_families.append(family_id)
+
+    async def revoke_all_for_user(self, user_id: EntityId) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if session.user_id == user_id and session.revoked_at is None:
+                session.revoke()
+                revoked += 1
+        return revoked
 
     async def add(self, session: Session) -> None:
         self.sessions[session.id] = session

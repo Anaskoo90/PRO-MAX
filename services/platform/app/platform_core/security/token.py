@@ -34,6 +34,9 @@ class MfaChallengeClaims:
     org_id: UUID
     challenge_id: UUID
     expires_at_epoch: int
+    # Fingerprint of the credential the first factor was checked against (see
+    # AuthenticationService._credential_fingerprint): a challenge dies with that credential.
+    credential_fingerprint: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +89,7 @@ class JwtTokenService:
         *,
         user_id: UUID,
         org_id: UUID,
+        credential_fingerprint: str,
         ttl: timedelta = timedelta(minutes=5),
     ) -> str:
         now = utcnow()
@@ -93,6 +97,7 @@ class JwtTokenService:
             "sub": str(user_id),
             "org_id": str(org_id),
             "jti": str(UUID(bytes=secrets.token_bytes(16))),
+            "cfp": credential_fingerprint,
             "token_use": "mfa_challenge",
             "iat": int(now.timestamp()),
             "exp": int((now + ttl).timestamp()),
@@ -103,13 +108,14 @@ class JwtTokenService:
         payload = self._decode(
             token,
             expected_use="mfa_challenge",
-            additional_required_claims=("jti",),
+            additional_required_claims=("jti", "cfp"),
         )
         return MfaChallengeClaims(
             subject_user_id=UUID(payload["sub"]),
             org_id=UUID(payload["org_id"]),
             challenge_id=UUID(payload["jti"]),
             expires_at_epoch=payload["exp"],
+            credential_fingerprint=str(payload["cfp"]),
         )
 
     def issue_oauth_state_token(

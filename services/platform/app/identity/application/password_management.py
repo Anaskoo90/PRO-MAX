@@ -184,9 +184,10 @@ class PasswordManagementService:
             # Reset implies compromise-or-forgotten-credential recovery —
             # revoke every existing session so a leaked prior credential
             # can't keep an active session alive past the reset.
-            for session in await uow.sessions.list_active_for_user(user.id):
-                session.revoke()
-                await uow.sessions.update(session)
+            # One statement, run while this transaction holds the user row lock taken by the
+            # password update above: a rotation either committed before that lock (its successor
+            # is visible here and revoked) or is waiting for it (it then finds its token revoked).
+            await uow.sessions.revoke_all_for_user(user.id)
 
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(

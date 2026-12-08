@@ -74,7 +74,9 @@ def test_mfa_challenge_token_round_trips_and_cannot_be_used_as_access_token() ->
     service = JwtTokenService(signing_key="a" * 32)
     user_id = new_uuid7()
     org_id = new_uuid7()
-    token = service.issue_mfa_challenge_token(user_id=user_id, org_id=org_id)
+    token = service.issue_mfa_challenge_token(
+        user_id=user_id, org_id=org_id, credential_fingerprint="f"
+    )
 
     challenge = service.verify_mfa_challenge_token(token)
 
