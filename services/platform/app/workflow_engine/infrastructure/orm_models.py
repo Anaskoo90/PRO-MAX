@@ -6,8 +6,19 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 _WORKFLOW_STATUS_CHECK = "status IN ('active','archived')"
@@ -219,6 +230,11 @@ class WorkflowApprovalRequestOrmModel(WorkflowEngineBase):
         CheckConstraint(
             _APPROVAL_DECISION_CONSISTENT_CHECK,
             name="ck_workflow_approval_requests_decision_consistent",
+        ),
+        # Migration 0019: the requester can never be the approver.
+        CheckConstraint(
+            "status <> 'approved' OR decided_by IS DISTINCT FROM requested_by",
+            name="ck_workflow_approval_requests_no_self_approval",
         ),
         {"schema": "workflow_engine"},
     )

@@ -3,7 +3,10 @@ hierarchy exactly like every prior context's do."""
 
 from __future__ import annotations
 
-from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError, EntityNotFoundError
+from app.platform_core.errors.domain_exceptions import (
+    BusinessRuleViolationError,
+    EntityNotFoundError,
+)
 from app.platform_core.shared_kernel.error_codes import ErrorCode
 
 
@@ -134,6 +137,33 @@ class ApprovalNotFoundError(EntityNotFoundError):
 class ApprovalAlreadyDecidedError(BusinessRuleViolationError):
     def __init__(self) -> None:
         super().__init__("approval_already_decided", "This approval request has already been decided")
+
+
+class NoIndependentApproverError(BusinessRuleViolationError):
+    """Nobody but the requester could decide this approval (e.g. a single-member
+    organization). Refused up front so no request is created that nobody can approve; the
+    requester can never approve their own request (SelfApprovalNotAllowedError)."""
+
+    code = ErrorCode.CONFLICT
+
+    def __init__(self) -> None:
+        super().__init__(
+            "no_independent_approver",
+            "No other active member can decide this approval; invite a member with access "
+            "to this workflow first",
+        )
+
+
+class SelfApprovalNotAllowedError(BusinessRuleViolationError):
+    """Review finding M4: an approval gate needs a second person."""
+
+    code = ErrorCode.FORBIDDEN
+
+    def __init__(self) -> None:
+        super().__init__(
+            "self_approval_not_allowed",
+            "The member who requested an approval cannot approve it; another member must decide",
+        )
 
 
 class ChecklistIncompleteError(BusinessRuleViolationError):

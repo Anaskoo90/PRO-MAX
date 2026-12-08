@@ -137,3 +137,35 @@ async def test_downgrade_to_base_completes(template_at_0015) -> None:
     finally:
         await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
         await admin.close()
+
+
+async def test_0019_keeps_historical_self_approvals_but_refuses_new_ones(database) -> None:
+    import uuid
+
+    name, conn = database
+    assert _alembic(name, "upgrade", "0018").returncode == 0
+    requester = uuid.uuid4()
+    await conn.execute("SET session_replication_role = replica")  # no FK targets needed
+    await conn.execute(
+        "INSERT INTO workflow_engine.workflow_approval_requests (id, transition_id, task_id, requested_by, status, "
+        "decided_by, decided_at, reason) VALUES ($1, $2, $3, $4, 'approved', $4, now(), 'legacy')",
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), requester,
+    )
+    pending = uuid.uuid4()
+    await conn.execute(
+        "INSERT INTO workflow_engine.workflow_approval_requests (id, transition_id, task_id, requested_by, status, reason) "
+        "VALUES ($1, $2, $3, $4, 'pending', '')",
+        pending, uuid.uuid4(), uuid.uuid4(), requester,
+    )
+    await conn.execute("SET session_replication_role = origin")
+
+    result = _alembic(name, "upgrade", "head")
+
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert "approved by their own requester" in result.stdout + result.stderr
+    with pytest.raises(asyncpg.CheckViolationError):
+        await conn.execute(
+            "UPDATE workflow_engine.workflow_approval_requests SET status = 'approved', "
+            "decided_by = requested_by, decided_at = now() WHERE id = $1",
+            pending,
+        )

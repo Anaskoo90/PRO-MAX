@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.workflow_engine.unit.fakes import (
     DenyAllPermissionChecker,
+    FakeApproverDirectory,
     FakeBoardsContext,
     FakeProjectContext,
     FakeTasksContext,
@@ -59,10 +60,11 @@ async def env():
         pytest.skip("No reachable test database")
     factory = async_sessionmaker(engine, expire_on_commit=False)
     org_id, project_id, task_id = OrgId(new_uuid7()), EntityId(new_uuid7()), EntityId(new_uuid7())
-    approver, rejecter = UserId(new_uuid7()), UserId(new_uuid7())
+    requester, approver, rejecter = UserId(new_uuid7()), UserId(new_uuid7()), UserId(new_uuid7())
     project = FakeProjectContext(
         project=ProjectSummary(id=project_id, org_id=org_id, workspace_id=new_uuid7(), status="active"),
         members=[
+            ProjectMemberSummary(user_id=requester, role="owner", status="active"),
             ProjectMemberSummary(user_id=approver, role="owner", status="active"),
             ProjectMemberSummary(user_id=rejecter, role="owner", status="active"),
         ],
@@ -90,6 +92,7 @@ async def env():
             tasks_context=tasks, notification_dispatcher=None, user_directory=FakeUserDirectory(),
             webhook_executor=FakeWebhookExecutor(),
         ),
+        approver_directory=FakeApproverDirectory([requester, approver, rejecter]),
     )
     workflow = await WorkflowService(**deps).create_workflow(
         project_id=project_id, org_id=org_id, actor_user_id=approver, name="Approvals"
@@ -101,11 +104,11 @@ async def env():
         workflow_id=workflow.id, actor_user_id=approver, name="Ship", from_state_id=todo.id, to_state_id=done.id
     )
     approval = await execution.request_approval(
-        transition_id=transition.id, task_id=task_id, actor_user_id=approver
+        transition_id=transition.id, task_id=task_id, actor_user_id=requester
     )
     yield {
         "engine": engine, "execution": execution, "approval_id": approval.id,
-        "approver": approver, "rejecter": rejecter, "workflow_id": workflow.id,
+        "requester": requester, "approver": approver, "rejecter": rejecter, "workflow_id": workflow.id,
     }
     async with engine.begin() as conn:
         for statement in (
@@ -215,3 +218,53 @@ async def test_the_database_refuses_inconsistent_decision_rows(env, assignment) 
                 {"id": env["approval_id"]},
             )
     assert (await _stored(env))[0] == "pending"
+
+
+# --- M4: no self-approval --------------------------------------------------------------------
+
+
+async def test_the_requester_cannot_approve_their_own_request(env) -> None:
+    from app.workflow_engine.domain.exceptions import SelfApprovalNotAllowedError
+
+    with pytest.raises(SelfApprovalNotAllowedError):
+        await env["execution"].decide_approval(
+            approval_id=env["approval_id"], actor_user_id=env["requester"], approved=True
+        )
+    assert await _stored(env) == ("pending", None)
+
+
+async def test_the_requester_may_withdraw_by_rejecting(env) -> None:
+    await env["execution"].decide_approval(
+        approval_id=env["approval_id"], actor_user_id=env["requester"], approved=False
+    )
+    assert await _stored(env) == ("rejected", env["requester"])
+
+
+async def test_another_authorized_member_can_approve(env) -> None:
+    await env["execution"].decide_approval(
+        approval_id=env["approval_id"], actor_user_id=env["approver"], approved=True
+    )
+    assert await _stored(env) == ("approved", env["approver"])
+
+
+async def test_an_outsider_cannot_decide(env) -> None:
+    from app.workflow_engine.domain.exceptions import InsufficientWorkflowPermissionError
+
+    with pytest.raises(InsufficientWorkflowPermissionError):
+        await env["execution"].decide_approval(
+            approval_id=env["approval_id"], actor_user_id=UserId(new_uuid7()), approved=True
+        )
+    assert await _stored(env) == ("pending", None)
+
+
+async def test_the_database_refuses_a_self_approval_written_directly(env) -> None:
+    with pytest.raises(DBAPIError):
+        async with env["engine"].begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE workflow_engine.workflow_approval_requests "
+                    "SET status = 'approved', decided_by = requested_by, decided_at = now() WHERE id = :id"
+                ),
+                {"id": env["approval_id"]},
+            )
+    assert await _stored(env) == ("pending", None)

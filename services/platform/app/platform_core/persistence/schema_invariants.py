@@ -49,6 +49,14 @@ INVARIANTS: tuple[Invariant, ...] = (
         "trg_workflow_approval_decision_is_final",
     ),
     Invariant(18, "index", "identity", "sessions", "ix_sessions_family_roots_created_at"),
+    # Enforced for every write; may stay NOT VALID when historical self-approvals exist (0019).
+    Invariant(
+        19,
+        "check_enforced",
+        "workflow_engine",
+        "workflow_approval_requests",
+        "ck_workflow_approval_requests_no_self_approval",
+    ),
 )
 
 _INDEX_SQL = text(

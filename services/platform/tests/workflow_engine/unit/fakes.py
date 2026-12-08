@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.platform_core.shared_kernel.types import EntityId
 from app.workflow_engine.application.ports import (
     BoardPlacementSummary,
     ProjectMemberSummary,
@@ -18,18 +19,17 @@ from app.workflow_engine.domain.entities import (
     PendingAutomationAction,
     TransitionRule,
     WorkflowAction,
+    WorkflowActivityEntry,
     WorkflowApprovalRequest,
     WorkflowChecklistCompletion,
     WorkflowChecklistItem,
     WorkflowCondition,
-    WorkflowActivityEntry,
     WorkflowDefinition,
     WorkflowExecutionRecord,
     WorkflowState,
     WorkflowTaskState,
     WorkflowTransition,
 )
-from app.platform_core.shared_kernel.types import EntityId
 
 
 class FakeWorkflowRepository:
@@ -409,6 +409,16 @@ class FakeUserDirectory:
 
     async def get_by_id(self, *, user_id) -> UserSummary | None:
         return self.by_id.get(user_id)
+
+
+class FakeApproverDirectory:
+    """Fakes ApproverDirectoryPort: the organization's active users, paged."""
+
+    def __init__(self, active_user_ids: list | None = None) -> None:
+        self.active_user_ids = list(active_user_ids or [])
+
+    async def list_active_user_ids(self, *, org_id, offset: int, limit: int) -> list:
+        return self.active_user_ids[offset : offset + limit]
 
 
 class FakeWebhookExecutor:

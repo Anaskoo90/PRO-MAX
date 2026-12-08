@@ -46,6 +46,9 @@ from app.workflow_engine.application.transition_management import WorkflowTransi
 from app.workflow_engine.application.workflow_management import WorkflowService
 from app.workflow_engine.domain.audit import WorkflowAuditEventCategory
 from app.workflow_engine.infrastructure.boards_adapter import BoardsWorkflowContextAdapter
+from app.workflow_engine.infrastructure.identity_approver_directory import (
+    IdentityApproverDirectoryAdapter,
+)
 from app.workflow_engine.infrastructure.projects_adapter import ProjectsWorkflowContextAdapter
 from app.workflow_engine.infrastructure.seed_data import WORKFLOW_PERMISSION_CATALOG
 from app.workflow_engine.infrastructure.tasks_adapter import TasksWorkflowContextAdapter
@@ -102,6 +105,7 @@ class WorkflowEngineModule:
             board_service=boards_module.board_service, card_movement_service=boards_module.card_movement_service,
         )
         user_directory = IdentityUserDirectoryAdapter(identity_module.create_unit_of_work)
+        approver_directory = IdentityApproverDirectoryAdapter(identity_module.create_unit_of_work)
         webhook_executor = HttpxWebhookExecutor()
 
         self.workflow_service = WorkflowService(
@@ -126,6 +130,7 @@ class WorkflowEngineModule:
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             project_context=project_context, tasks_context=tasks_context, boards_context=boards_context,
             rule_evaluator=rule_evaluator, action_executor=action_executor,
+            approver_directory=approver_directory,
         )
         self.automation_service = WorkflowAutomationService(uow_factory=uow_factory, dispatcher=self.dispatcher, action_executor=action_executor)
 
