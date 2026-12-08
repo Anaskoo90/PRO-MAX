@@ -8,6 +8,7 @@ from app.boards.infrastructure.orm_models import BoardsBase
 from app.identity.infrastructure.orm_models import IdentityBase
 from app.notifications.infrastructure.orm_models import NotificationsBase
 from app.platform_core.configuration.settings import get_settings
+from app.platform_core.persistence.schema_invariants import assert_invariants
 from app.projects.infrastructure.orm_models import ProjectsBase
 from app.tasks.infrastructure.orm_models import TasksBase
 from app.workflow_engine.infrastructure.orm_models import WorkflowEngineBase
@@ -62,10 +63,20 @@ def _do_run_migrations(connection) -> None:
         target_metadata=target_metadata,
         version_table_schema=_VERSION_TABLE_SCHEMA,
         include_schemas=True,
+        # Review finding M1: each migration and its version stamp commit together. With one
+        # transaction for the whole run, a migration that commits part of its work early
+        # (autocommit_block, needed for CONCURRENTLY) could later have its stamp rolled back
+        # by a failure in another migration, leaving objects and alembic_version disagreeing.
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.execute(f"CREATE SCHEMA IF NOT EXISTS {_VERSION_TABLE_SCHEMA}")
         context.run_migrations()
+    # Whatever the run did (upgrade, downgrade, no-op), the database must hold every
+    # security invariant its recorded revision requires; never report success otherwise.
+    if connection.in_transaction():
+        connection.commit()
+    assert_invariants(connection)
 
 
 async def run_migrations_online() -> None:

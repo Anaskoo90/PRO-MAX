@@ -235,20 +235,68 @@ def upgrade() -> None:
         finally:
             connection.execute(sa.text("RESET lock_timeout"))
 
+    # Review finding M1: the concurrent builds above committed on their own, and
+    # CREATE INDEX ... IF NOT EXISTS silently skips a name that is already taken. Verify every
+    # object this revision promises, inside the transaction that stamps the revision: on a
+    # mismatch the stamp rolls back (the database stays at 0015) and the run fails loudly; a
+    # rerun completes the idempotent steps.
+    _assert_created(connection)
+
+
+def _assert_created(connection) -> None:
+    problems = []
+    for index, unique in (
+        ("ux_sessions_refresh_token_hash", True),
+        ("ix_sessions_family_id", False),
+        ("ux_sessions_one_active_per_family", True),
+    ):
+        row = connection.execute(
+            sa.text(
+                "SELECT i.indisvalid AND i.indisready, i.indisunique FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'identity' AND c.relname = :name "
+                "AND i.indrelid = 'identity.sessions'::regclass"
+            ),
+            {"name": index},
+        ).first()
+        if row is None or not row[0] or (unique and not row[1]):
+            problems.append(index)
+    validated = connection.execute(
+        sa.text(
+            "SELECT convalidated FROM pg_constraint WHERE conrelid = 'identity.sessions'::regclass "
+            "AND conname = 'ck_sessions_rotated_implies_revoked'"
+        )
+    ).scalar()
+    if not validated:
+        problems.append("ck_sessions_rotated_implies_revoked")
+    if problems:
+        raise RuntimeError(
+            "migration 0016 could not create or validate: " + ", ".join(problems)
+            + " (an existing object may occupy the name). Nothing was recorded as applied; "
+            "fix the cause and run the upgrade again."
+        )
+
 
 def downgrade() -> None:
-    # Only derived metadata is lost; no session and no token is touched.
+    """Review finding M1: atomic. Every statement runs in this revision's own transaction
+    together with the version stamp (env.py: transaction_per_migration), so a failure at any
+    point - for example DROP COLUMN blocked by a dependent view, or a lock timeout - rolls the
+    whole downgrade back and the database keeps every 0016 invariant at revision 0016.
+
+    The indexes are dropped without CONCURRENTLY for that reason: DROP INDEX CONCURRENTLY
+    cannot run inside a transaction and is what made the old downgrade non-atomic. A plain
+    DROP INDEX only removes catalog entries (milliseconds) and takes the same ACCESS
+    EXCLUSIVE lock the DROP COLUMN statements below need anyway, so it adds no new kind of
+    blocking. lock_timeout keeps the downgrade from queueing behind long transactions (and
+    every later query from queueing behind it): it fails fast, rolls back, and can be rerun.
+    Only derived metadata is lost; no session and no token is touched."""
+    if not op.get_context().as_sql:
+        op.execute(f"SET LOCAL lock_timeout = '{_LOCK_TIMEOUT}'")
     op.execute(
         "ALTER TABLE identity.sessions DROP CONSTRAINT IF EXISTS ck_sessions_rotated_implies_revoked"
     )
-    if op.get_context().as_sql:  # SQL-script mode: plain statements (see _upgrade_offline)
-        for index in reversed(_INDEXES):
-            op.execute(f"DROP INDEX IF EXISTS identity.{index}")
-    else:
-        with op.get_context().autocommit_block():
-            for index in reversed(_INDEXES):
-                op.get_bind().execute(
-                    sa.text(f"DROP INDEX CONCURRENTLY IF EXISTS identity.{index}")
-                )
+    op.execute("ALTER TABLE identity.sessions DROP CONSTRAINT IF EXISTS ck_sessions_family_id_present")
+    for index in reversed(_INDEXES):
+        op.execute(f"DROP INDEX IF EXISTS identity.{index}")
     op.execute("ALTER TABLE identity.sessions DROP COLUMN IF EXISTS rotated_at")
     op.execute("ALTER TABLE identity.sessions DROP COLUMN IF EXISTS family_id")
