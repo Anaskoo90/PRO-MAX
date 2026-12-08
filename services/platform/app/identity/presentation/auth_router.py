@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from uuid import UUID
 
 from fastapi import Depends, Request, Response
@@ -43,6 +44,23 @@ def token_response(tokens: AuthTokens, response: Response, *, cookie: bool) -> T
     )
 
 
+async def end_replaced_cookie_login(
+    http_request: Request, service: AuthenticationService, *, cookie: bool
+) -> None:
+    """Review finding L3: a new login in cookie mode replaces the browser's cookie, so the login
+    that cookie held can no longer be used from this browser - end it instead of leaving a live
+    refresh token behind. Possession-based (only the family of the token this browser presented),
+    so it cannot touch other devices or other users. Called only after the new login succeeded."""
+    if not cookie:
+        return
+    previous = browser_session.read_refresh_cookie(http_request)
+    if previous is None:
+        return
+    # Already gone (rotated, revoked, user removed): nothing left to end.
+    with contextlib.suppress(GuildDeskError):
+        await service.logout(raw_refresh_token=previous)
+
+
 def _login_result_response(
     result: LoginResult, response: Response, *, cookie: bool
 ) -> TokenResponse | MfaChallengeResponse:
@@ -73,6 +91,8 @@ async def login(
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
         remember_me=request.remember_me,
     )
+    if result.tokens is not None:
+        await end_replaced_cookie_login(http_request, service, cookie=cookie)
     return _login_result_response(result, response, cookie=cookie)
 
 
@@ -92,8 +112,10 @@ async def refresh_token(
             raise SessionNotFoundError()
         tokens = await service.refresh(raw_refresh_token=body_token, ip_address=client_ip)
         return DataResponse(data=token_response(tokens, response, cookie=False))
-    # Cookie mode. A body token is accepted to migrate an old stored session into the cookie.
-    raw_token = body_token or browser_session.read_refresh_cookie(http_request)
+    # Cookie mode. The cookie always wins (review finding L2): a body token is only used to
+    # migrate an old stored session when the browser holds no cookie yet, so a request body
+    # can never switch the browser to another account.
+    raw_token = browser_session.read_refresh_cookie(http_request) or body_token
     try:
         if raw_token is None:
             raise SessionNotFoundError()
@@ -175,6 +197,7 @@ async def oauth2_callback(
     http_request: Request,
     response: Response,
     service: OAuth2LoginService = Depends(deps.get_oauth2_login_service),
+    auth_service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> DataResponse[TokenResponse | MfaChallengeResponse]:
     cookie = browser_session.cookie_mode(http_request)
     client_ip = get_client_ip(http_request)
@@ -185,4 +208,6 @@ async def oauth2_callback(
         ip_address=client_ip,
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
     )
+    if result.tokens is not None:
+        await end_replaced_cookie_login(http_request, auth_service, cookie=cookie)
     return DataResponse(data=_login_result_response(result, response, cookie=cookie))

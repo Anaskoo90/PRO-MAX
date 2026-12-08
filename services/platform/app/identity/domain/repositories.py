@@ -3,8 +3,8 @@ The application layer depends only on these, never on the SQLAlchemy implementat
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
-
 from typing import Protocol
 
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
@@ -81,9 +81,16 @@ class SessionRepository(Protocol):
         keep_remember_me: timedelta,
         limit: int,
         lock_timeout_ms: int,
-    ) -> tuple[int, int] | None:
+        exclude_family_ids: Sequence[EntityId] = (),
+    ) -> tuple[int, int, list[EntityId]] | None:
         """Delete whole token families that can never be used again (see the SQL
-        implementation); (families, rows), or None if another cleanup is running."""
+        implementation); (families, rows, families skipped because a row was locked), or None
+        if another cleanup is running."""
+        ...
+    async def revoke_all_for_user_except_family(
+        self, user_id: EntityId, keep_family_id: EntityId | None
+    ) -> int:
+        """Revoke every live session of the user except one login (token family)."""
         ...
     async def revoke_all_for_user(self, user_id: EntityId) -> int:
         """Revoke every live session of the user in one statement; returns how many."""

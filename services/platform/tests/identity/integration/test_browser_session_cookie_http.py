@@ -204,3 +204,71 @@ async def test_mfa_verification_refuses_a_cross_site_cookie_request_before_check
             headers={"X-GuildDesk-Auth": "cookie", "Origin": "https://evil.example"},
         )
     assert response.status_code == 403
+
+
+# --- L2 / L3 (audit) -----------------------------------------------------------------------------
+
+
+async def _me(client, access_token) -> str:
+    r = await client.get(f"{API}/users/me", headers={"Authorization": f"Bearer {access_token}"})
+    return r.json()["data"]["email"]
+
+
+async def test_a_body_token_cannot_replace_the_login_held_in_the_cookie(http_env) -> None:
+    victim = await http_env.create_tenant("l2-victim")
+    attacker = await http_env.create_tenant("l2-attacker")
+    attacker_token = (await http_env.login_ok(attacker))["refresh_token"]
+    async with _browser() as browser:
+        await _login(browser, victim)
+        response = await _refresh(browser, body={"refresh_token": attacker_token})
+        assert response.status_code == 200, response.text
+        assert await _me(browser, response.json()["data"]["access_token"]) == victim.email
+        # The cookie still belongs to the victim's login.
+        again = await _refresh(browser)
+        assert await _me(browser, again.json()["data"]["access_token"]) == victim.email
+    # The attacker's token was not spent through the victim's browser either.
+    assert (await http_env.client.post(f"{API}/auth/refresh", json={"refresh_token": attacker_token})).status_code == 200
+
+
+async def test_logging_in_again_ends_the_login_the_cookie_held_and_nothing_else(http_env) -> None:
+    tenant = await http_env.create_tenant("l3-relogin")
+    other_device = await http_env.login_ok(tenant)
+    async with _browser() as browser:
+        await _login(browser, tenant)
+        first_cookie = browser.cookies.get(COOKIE)
+        await _login(browser, tenant)
+        assert browser.cookies.get(COOKIE) != first_cookie
+        assert (await _refresh(browser)).status_code == 200  # the new login works
+    async with _browser() as replay:
+        replay.cookies.set(COOKIE, first_cookie, domain="api.test", path="/api/v1/auth")
+        assert (await _refresh(replay)).status_code == 404  # the replaced login is over
+    # Unrelated logins of the same user are untouched.
+    assert (await http_env.client.post(f"{API}/auth/refresh", json={"refresh_token": other_device["refresh_token"]})).status_code == 200
+
+
+async def test_switching_accounts_in_one_browser_ends_only_the_previous_cookie_login(http_env) -> None:
+    alice = await http_env.create_tenant("l3-alice")
+    bob = await http_env.create_tenant("l3-bob")
+    alice_phone = await http_env.login_ok(alice)
+    async with _browser() as browser:
+        await _login(browser, alice)
+        alice_cookie = browser.cookies.get(COOKIE)
+        await _login(browser, bob)
+        assert await _me(browser, (await _refresh(browser)).json()["data"]["access_token"]) == bob.email
+    async with _browser() as replay:
+        replay.cookies.set(COOKIE, alice_cookie, domain="api.test", path="/api/v1/auth")
+        assert (await _refresh(replay)).status_code == 404
+    assert (await http_env.client.post(f"{API}/auth/refresh", json={"refresh_token": alice_phone["refresh_token"]})).status_code == 200
+
+
+async def test_a_failed_login_does_not_end_the_login_held_in_the_cookie(http_env) -> None:
+    tenant = await http_env.create_tenant("l3-failed")
+    async with _browser() as browser:
+        await _login(browser, tenant)
+        bad = await browser.post(
+            f"{API}/auth/login",
+            json={"org_slug": tenant.slug, "email": tenant.email, "password": "wrong-password"},
+            headers=BROWSER,
+        )
+        assert bad.status_code != 200
+        assert (await _refresh(browser)).status_code == 200

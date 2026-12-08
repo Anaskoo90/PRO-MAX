@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
@@ -216,6 +217,23 @@ class SqlAlchemySessionRepository:
             {"key": f"identity.session_family:{family_id}"},
         )
 
+    async def revoke_all_for_user_except_family(
+        self, user_id: EntityId, keep_family_id: EntityId | None
+    ) -> int:
+        """Revoke every live session of the user except those of ``keep_family_id`` (None:
+        revoke all), in one statement."""
+        conditions = [SessionOrmModel.user_id == user_id, SessionOrmModel.revoked_at.is_(None)]
+        if keep_family_id is not None:
+            conditions.append(SessionOrmModel.family_id != keep_family_id)
+        stmt = (
+            update(SessionOrmModel)
+            .where(*conditions)
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
+
     async def revoke_all_for_user(self, user_id: EntityId) -> int:
         stmt = (
             update(SessionOrmModel)
@@ -234,7 +252,8 @@ class SqlAlchemySessionRepository:
         keep_remember_me: timedelta,
         limit: int,
         lock_timeout_ms: int,
-    ) -> tuple[int, int] | None:
+        exclude_family_ids: Sequence[EntityId] = (),
+    ) -> tuple[int, int, list[EntityId]] | None:
         """Delete up to ``limit`` whole token families that can never be used again.
 
         A family qualifies only if (a) its root - the login's first session - was created
@@ -242,11 +261,16 @@ class SqlAlchemySessionRepository:
         sessions is live (unrevoked and unexpired), re-checked inside the DELETE itself. Live
         sessions are never deleted, a family's root is never deleted before the family's
         absolute deadline, and rotated rows of a living family stay (replay detection needs
-        them). Families whose root row is locked by another transaction are skipped
-        (SKIP LOCKED); other row locks are waited for at most ``lock_timeout_ms``.
+        them).
 
-        Returns (families, rows) deleted, or None if another cleanup holds the cluster-wide
-        cleanup lock (several replicas may run the job; only one works at a time).
+        Locking (review finding L1): every row of a candidate family is locked with
+        FOR UPDATE SKIP LOCKED, and only families whose rows were ALL obtained are deleted.
+        A family with any row locked by another transaction is skipped - returned so the
+        caller excludes it for the rest of the run - instead of making the batch wait and
+        time out, which used to stop the whole cleanup behind one lock.
+
+        Returns (families deleted, rows deleted, families skipped because locked), or None if
+        another cleanup holds the cluster-wide cleanup lock.
         """
         acquired = (
             await self._session.execute(
@@ -256,44 +280,91 @@ class SqlAlchemySessionRepository:
         if not acquired:
             return None
         await self._session.execute(text(f"SET LOCAL lock_timeout = '{int(lock_timeout_ms)}ms'"))
-        rows = (
-            await self._session.execute(
-                text(
-                    """
-                    WITH candidates AS (
+        params = {
+            "now": now,
+            "keep_normal": keep_normal,
+            "keep_remember_me": keep_remember_me,
+            "limit": limit,
+            "exclude": [str(family_id) for family_id in exclude_family_ids],
+        }
+        candidates = [
+            row.family_id
+            for row in (
+                await self._session.execute(
+                    text(
+                        """
                         SELECT root.family_id
                         FROM identity.sessions AS root
                         WHERE root.id = root.family_id
-                          AND root.created_at < CAST(:now AS timestamptz) - CASE WHEN root.remember_me
-                                                            THEN CAST(:keep_remember_me AS interval)
-                                                            ELSE CAST(:keep_normal AS interval) END
+                          AND root.family_id <> ALL(CAST(:exclude AS uuid[]))
+                          AND root.created_at < CAST(:now AS timestamptz)
+                              - CASE WHEN root.remember_me THEN CAST(:keep_remember_me AS interval)
+                                     ELSE CAST(:keep_normal AS interval) END
                           AND NOT EXISTS (
                               SELECT 1 FROM identity.sessions AS live
                               WHERE live.family_id = root.family_id
-                                AND live.revoked_at IS NULL AND live.expires_at > CAST(:now AS timestamptz))
+                                AND live.revoked_at IS NULL
+                                AND live.expires_at > CAST(:now AS timestamptz))
                         ORDER BY root.created_at
                         LIMIT :limit
                         FOR UPDATE OF root SKIP LOCKED
-                    )
-                    DELETE FROM identity.sessions AS s
-                    USING candidates AS c
-                    WHERE s.family_id = c.family_id
-                      AND NOT EXISTS (
-                          SELECT 1 FROM identity.sessions AS live
-                          WHERE live.family_id = s.family_id
-                            AND live.revoked_at IS NULL AND live.expires_at > CAST(:now AS timestamptz))
-                    RETURNING s.family_id
-                    """
-                ),
-                {
-                    "now": now,
-                    "keep_normal": keep_normal,
-                    "keep_remember_me": keep_remember_me,
-                    "limit": limit,
-                },
-            )
-        ).all()
-        return len({row.family_id for row in rows}), len(rows)
+                        """
+                    ),
+                    params,
+                )
+            ).all()
+        ]
+        if not candidates:
+            return 0, 0, []
+        family_ids = [str(family_id) for family_id in candidates]
+        totals = {
+            row.family_id: row.total
+            for row in (
+                await self._session.execute(
+                    text(
+                        "SELECT family_id, count(*) AS total FROM identity.sessions "
+                        "WHERE family_id = ANY(CAST(:families AS uuid[])) GROUP BY family_id"
+                    ),
+                    {"families": family_ids},
+                )
+            ).all()
+        }
+        obtained = {
+            row.family_id: row.locked
+            for row in (
+                await self._session.execute(
+                    text(
+                        "SELECT family_id, count(*) AS locked FROM ("
+                        "  SELECT family_id FROM identity.sessions "
+                        "  WHERE family_id = ANY(CAST(:families AS uuid[])) "
+                        "  FOR UPDATE SKIP LOCKED) AS l GROUP BY family_id"
+                    ),
+                    {"families": family_ids},
+                )
+            ).all()
+        }
+        complete = [f for f in candidates if obtained.get(f, 0) == totals.get(f, 0)]
+        skipped = [f for f in candidates if f not in complete]
+        rows = []
+        if complete:
+            rows = (
+                await self._session.execute(
+                    text(
+                        """
+                        DELETE FROM identity.sessions AS s
+                        WHERE s.family_id = ANY(CAST(:families AS uuid[]))
+                          AND NOT EXISTS (
+                              SELECT 1 FROM identity.sessions AS live
+                              WHERE live.family_id = s.family_id
+                                AND live.revoked_at IS NULL
+                                AND live.expires_at > CAST(:now AS timestamptz))
+                        RETURNING s.family_id
+                        """
+                    ),
+                    {"families": [str(f) for f in complete], "now": now},
+                )
+            ).all()
+        return len({row.family_id for row in rows}), len(rows), skipped
 
     async def add(self, session: Session) -> None:
         self._session.add(mappers.session_to_orm(session))

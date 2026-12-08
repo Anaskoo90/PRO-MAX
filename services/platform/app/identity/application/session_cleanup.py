@@ -46,6 +46,7 @@ class SessionCleanupReport:
     sessions_deleted: int = 0
     batches: int = 0
     lock_timeouts: int = 0
+    families_skipped_locked: int = 0  # had a row locked by another transaction; retried next run
     skipped_concurrent_run: bool = False
     reached_batch_limit: bool = False
     duration_ms: float = 0.0
@@ -67,6 +68,7 @@ class SessionCleanupService:
         started = time.monotonic()
         keep_normal = self._policy.max_session_lifetime + self._config.retention
         keep_remember_me = self._policy.max_session_lifetime_remember_me + self._config.retention
+        skipped: list = []  # families with a locked row: excluded for the rest of this run
         try:
             while report.batches < self._config.max_batches_per_run:
                 try:
@@ -77,6 +79,7 @@ class SessionCleanupService:
                             keep_remember_me=keep_remember_me,
                             limit=self._config.batch_size,
                             lock_timeout_ms=self._config.lock_timeout_ms,
+                            exclude_family_ids=skipped,
                         )
                         await uow.commit()
                 except DBAPIError as error:
@@ -87,12 +90,14 @@ class SessionCleanupService:
                 if result is None:
                     report.skipped_concurrent_run = True
                     break
-                families, rows = result
+                families, rows, newly_skipped = result
                 report.batches += 1
                 report.families_deleted += families
                 report.sessions_deleted += rows
-                if families < self._config.batch_size:
-                    break  # nothing more to do (or only locked families left)
+                skipped.extend(newly_skipped)
+                report.families_skipped_locked = len(skipped)
+                if families + len(newly_skipped) < self._config.batch_size:
+                    break  # fewer candidates than a full batch: nothing more to do now
             else:
                 report.reached_batch_limit = True
         except Exception as error:  # logged with the partial report, then re-raised
@@ -104,4 +109,11 @@ class SessionCleanupService:
         report.duration_ms = round((time.monotonic() - started) * 1000, 1)
         self.last_report = report
         await _logger.ainfo("session_cleanup_completed", **report.as_log_fields())
+        if report.families_skipped_locked or report.lock_timeouts:
+            # Visible signal for operators: something keeps rows of dead logins locked.
+            await _logger.awarning(
+                "session_cleanup_rows_locked",
+                families_skipped_locked=report.families_skipped_locked,
+                lock_timeouts=report.lock_timeouts,
+            )
         return report

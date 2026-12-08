@@ -482,6 +482,9 @@ class AuthenticationService:
                 return  # logout is idempotent
             # Any token of the family ends the whole family, including a stale (already rotated)
             # one: the user's intent is to sign this login out, not just one historical row.
+            # Under the family lock, like replay handling: a rotation in flight either commits
+            # first (its successor is revoked here) or runs after and finds its token revoked.
+            await uow.sessions.lock_family(session.family_id)
             await uow.sessions.revoke_family(session.family_id)
             user = await uow.users.get_by_id(session.user_id)
             if user is None:
@@ -545,6 +548,7 @@ class AuthenticationService:
             session = await uow.sessions.get_by_id(session_id)
             if session is None or session.user_id != user_id:
                 raise SessionNotFoundError(session_id)
+            await uow.sessions.lock_family(session.family_id)  # see logout()
             await uow.sessions.revoke_family(session.family_id)
             user = await uow.users.get_by_id(user_id)
             if user is None:

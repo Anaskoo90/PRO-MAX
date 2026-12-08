@@ -141,7 +141,9 @@ async def test_a_family_locked_by_an_active_transaction_is_skipped_without_waiti
     assert await _rows(locked) == 0  # picked up by the next run
 
 
-async def test_a_row_lock_held_elsewhere_times_out_instead_of_blocking(http_env) -> None:
+async def test_a_row_lock_held_elsewhere_is_skipped_instead_of_blocking(http_env) -> None:
+    """A lock on a non-root row of an eligible family: that family is skipped (reported),
+    without waiting for the lock and without a lock timeout, and picked up later."""
     user = (await http_env.create_tenant("cleanup-timeout")).user.id
     family = await _family(user, root_age_days=60)
     successor = await _exec(
@@ -156,8 +158,9 @@ async def test_a_row_lock_held_elsewhere_times_out_instead_of_blocking(http_env)
         started = time.monotonic()
         report = await _service(lock_timeout_ms=300).run_once()
         assert time.monotonic() - started < 3
-        assert report.lock_timeouts == 1
-        assert await _rows(family) == 3  # the whole batch rolled back
+        assert report.lock_timeouts == 0
+        assert report.families_skipped_locked == 1
+        assert await _rows(family) == 3  # untouched while locked
     finally:
         await tx.rollback()
         await holder.close()
@@ -202,3 +205,30 @@ async def test_replay_detection_still_works_after_a_cleanup(http_env) -> None:
     assert replay.status_code == 404
     current = await http_env.client.post(f"{API}/auth/refresh", json={"refresh_token": rotated["refresh_token"]})
     assert current.status_code == 404  # the replay revoked the family: its rows were still there
+
+
+async def test_one_locked_family_does_not_stop_the_cleanup_of_the_others(http_env) -> None:
+    """Audit L1: a lock on a NON-root row of the oldest family made every batch time out."""
+    user = (await http_env.create_tenant("cleanup-starve")).user.id
+    await _service().run_once()  # start from a clean slate
+    stuck = await _family(user, root_age_days=400)
+    others = [await _family(user, root_age_days=60) for _ in range(20)]
+    successor_id = (
+        await _exec("SELECT id FROM identity.sessions WHERE family_id = :f AND id <> :f LIMIT 1", f=stuck)
+    ).scalar_one()
+    holder = await asyncpg.connect(_DSN)
+    tx = holder.transaction()
+    await tx.start()
+    await holder.execute("SELECT 1 FROM identity.sessions WHERE id = $1 FOR UPDATE", successor_id)
+    try:
+        started = time.monotonic()
+        report = await _service(batch_size=5, lock_timeout_ms=300).run_once()
+        assert time.monotonic() - started < 5
+        assert all([await _rows(f) == 0 for f in others])  # progress despite the lock
+        assert await _rows(stuck) == 3  # the locked family is left alone...
+        assert report.families_skipped_locked >= 1  # ...and reported
+    finally:
+        await tx.rollback()
+        await holder.close()
+    await _service().run_once()
+    assert await _rows(stuck) == 0  # picked up once the lock is gone

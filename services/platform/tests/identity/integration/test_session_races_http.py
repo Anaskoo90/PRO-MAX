@@ -349,3 +349,44 @@ async def test_mfa_completion_racing_a_password_reset_leaves_no_live_session(
 
     assert isinstance(completion_result, InvalidCredentialsError), completion_result
     assert await _live_sessions(http_env, tenant.user.id) == 0
+
+
+# --- logout / session revocation vs. rotation (found during the audit remediation) -------------
+
+
+@pytest.mark.parametrize("end_login", ["logout", "revoke_session"])
+async def test_ending_a_login_while_it_is_being_rotated_leaves_nothing_alive(
+    http_env, monkeypatch, end_login
+) -> None:
+    tenant = await http_env.create_tenant(f"race-{end_login.replace('_', '-')}")
+    tokens = await http_env.login_ok(tenant)
+    async with http_env.make_uow() as uow:
+        session_id = (
+            await uow.session.execute(
+                text("SELECT id FROM identity.sessions WHERE user_id = :u"), {"u": tenant.user.id}
+            )
+        ).scalar_one()
+
+    gate = Gate()  # the rotation pauses after claiming, before inserting its successor
+    monkeypatch.setattr(
+        SqlAlchemySessionRepository,
+        "claim_for_rotation",
+        gate.wrap(SqlAlchemySessionRepository.claim_for_rotation),
+    )
+    rotation = asyncio.create_task(_refresh(http_env, tokens["refresh_token"]))
+    await asyncio.wait_for(gate.reached.wait(), GATE_TIMEOUT)
+    service = identity_module.authentication_service
+    if end_login == "logout":
+        ending = asyncio.create_task(service.logout(raw_refresh_token=tokens["refresh_token"]))
+    else:
+        ending = asyncio.create_task(
+            service.revoke_session(user_id=tenant.user.id, session_id=session_id)
+        )
+    await asyncio.sleep(0.5)
+    gate.release.set()
+    rotation_response, _ = await asyncio.wait_for(asyncio.gather(rotation, ending), 30)
+
+    assert await _live_sessions(http_env, tenant.user.id) == 0
+    if rotation_response.status_code == 200:
+        successor = rotation_response.json()["data"]["refresh_token"]
+        assert (await _refresh(http_env, successor)).status_code == 404

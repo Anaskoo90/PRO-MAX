@@ -16,6 +16,7 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from app.identity.application.session_invalidation import end_other_logins
 from app.identity.domain.entities import PasswordHistoryEntry, PasswordResetToken
 from app.identity.domain.events import PasswordResetRequested
 from app.identity.domain.exceptions import (
@@ -89,7 +90,12 @@ class PasswordManagementService:
         )
 
     async def change_password(
-        self, *, user_id: EntityId, current_password: str, new_password: str
+        self,
+        *,
+        user_id: EntityId,
+        current_password: str,
+        new_password: str,
+        current_session_id: EntityId | None = None,
     ) -> None:
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_id(user_id)
@@ -99,6 +105,10 @@ class PasswordManagementService:
                 raise InvalidCredentialsError()
 
             await self._apply_new_password(uow, user, new_password)
+            # Same transaction, after the user row update (its lock serializes with refresh).
+            await end_other_logins(
+                uow, user=user, current_session_id=current_session_id, reason="password_change"
+            )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(
                 uow.outbox,

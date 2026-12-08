@@ -136,6 +136,18 @@ class FakeSessionRepository:
     async def lock_family(self, family_id: EntityId) -> None:
         self.locked_families.append(family_id)
 
+    async def revoke_all_for_user_except_family(self, user_id: EntityId, keep_family_id) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if (
+                session.user_id == user_id
+                and session.revoked_at is None
+                and session.family_id != keep_family_id
+            ):
+                session.revoke()
+                revoked += 1
+        return revoked
+
     async def revoke_all_for_user(self, user_id: EntityId) -> int:
         revoked = 0
         for session in self.sessions.values():
