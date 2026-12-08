@@ -11,7 +11,7 @@ from app.identity.infrastructure.oauth2_client import (
 )
 
 
-def _config() -> OAuth2ProviderConfig:
+def _config(**overrides) -> OAuth2ProviderConfig:
     return OAuth2ProviderConfig(
         provider_key="discord",
         client_id="client-id",
@@ -21,6 +21,7 @@ def _config() -> OAuth2ProviderConfig:
         userinfo_endpoint="https://discord.com/api/users/@me",
         redirect_uri="https://app.example.com/oauth/callback",
         scopes=("identify", "email"),
+        **overrides,
     )
 
 
@@ -90,3 +91,66 @@ async def test_userinfo_transport_failure_is_mapped_to_dependency_error(
         await OAuth2Client(_config()).fetch_external_identity(
             {"access_token": "provider-access-token"}
         )
+
+
+# --- PKCE (off by default; see docs/api/oauth-flow-binding.md) -------------------------------
+
+
+class _TokenEndpoint(_HttpClient):
+    def __init__(self) -> None:
+        self.posted: dict | None = None
+
+    async def post(self, url: str, *, data: dict, headers: dict) -> _Response:
+        self.posted = data
+        return _Response()
+
+
+def test_pkce_is_off_unless_configured() -> None:
+    client = OAuth2Client(_config())
+    url = client.build_authorization_url(state="s", code_challenge="ignored")
+    query = parse_qs(urlparse(url).query)
+
+    assert client.uses_pkce is False
+    assert "code_challenge" not in query and "code_challenge_method" not in query
+
+
+@pytest.mark.asyncio
+async def test_without_pkce_the_exchange_sends_no_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _TokenEndpoint()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: endpoint)
+
+    await OAuth2Client(_config()).exchange_code("code", code_verifier="ignored")
+
+    assert "code_verifier" not in endpoint.posted
+    assert endpoint.posted["client_secret"] == "client-secret"
+
+
+def test_with_pkce_the_authorization_url_carries_an_s256_challenge() -> None:
+    client = OAuth2Client(_config(pkce="s256"))
+    url = client.build_authorization_url(state="s", code_challenge="the-challenge")
+    query = parse_qs(urlparse(url).query)
+
+    assert query["code_challenge"] == ["the-challenge"]
+    assert query["code_challenge_method"] == ["S256"]
+
+
+@pytest.mark.asyncio
+async def test_with_pkce_the_exchange_sends_the_verifier_and_still_authenticates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = _TokenEndpoint()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: endpoint)
+
+    await OAuth2Client(_config(pkce="s256")).exchange_code("code", code_verifier="v" * 43)
+
+    assert endpoint.posted["code_verifier"] == "v" * 43
+    assert endpoint.posted["client_secret"] == "client-secret"
+
+
+@pytest.mark.asyncio
+async def test_with_pkce_a_missing_challenge_or_verifier_is_a_bug_not_a_silent_downgrade() -> None:
+    client = OAuth2Client(_config(pkce="s256"))
+    with pytest.raises(ValueError):
+        client.build_authorization_url(state="s")
+    with pytest.raises(ValueError):
+        await client.exchange_code("code")

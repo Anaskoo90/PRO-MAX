@@ -133,11 +133,17 @@ class RecoveryCodesResponse(BaseModel):
 class OAuth2AuthorizationUrlResponse(BaseModel):
     authorization_url: str
     state: str
+    # API clients: send this back as `binding` with the callback. Browsers (cookie mode) get
+    # it in an HttpOnly cookie instead, so it is null here.
+    binding: str | None = None
 
 
 class OAuth2CallbackRequest(BaseModel):
     code: str
     state: str
+    # Required for API clients (the value returned by /authorize). Ignored in cookie mode,
+    # where only the cookie counts.
+    binding: str | None = Field(default=None, max_length=128)
 
 
 # --- Organization ---------------------------------------------------------

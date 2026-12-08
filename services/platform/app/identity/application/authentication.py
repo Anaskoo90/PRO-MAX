@@ -12,6 +12,7 @@ there's no reason to pay JWT's structure/overhead for them.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
@@ -563,6 +564,10 @@ class AuthenticationService:
             await self._dispatcher.dispatch(event)
 
 
+def _binding_hash(binding: str) -> str:
+    return hashlib.sha256(binding.encode("utf-8")).hexdigest()
+
+
 class OAuth2LoginService:
     """Find-or-create a local user from a verified external identity, then
     delegate to AuthenticationService for session/token issuance — external
@@ -584,13 +589,32 @@ class OAuth2LoginService:
         self._token_service = token_service
         self._state_replay_store = state_replay_store
 
-    def build_authorization_url(self, *, provider_key: str, org_id: OrgId) -> tuple[str, str]:
+    def build_authorization_url(
+        self, *, provider_key: str, org_id: OrgId
+    ) -> tuple[str, str, str]:
+        """Start a flow: (authorization URL, state, binding nonce).
+
+        The state is bound to the client that started the flow (review finding M3): it
+        carries only a hash of a fresh random nonce, and the callback must present the nonce
+        itself. The caller keeps the nonce where only that client has it - an HttpOnly cookie
+        for a browser, the response body for an API client. A state alone (in a URL, a log, a
+        link an attacker sends) therefore cannot finish a login in another browser.
+        """
         client = self._client_for(provider_key)
+        binding = secrets.token_urlsafe(32)
         state = self._token_service.issue_oauth_state_token(
             org_id=org_id,
             provider_key=provider_key,
+            binding_hash=_binding_hash(binding),
         )
-        return client.build_authorization_url(state=state), state
+        code_challenge = None
+        if client.uses_pkce:
+            state_id = self._token_service.verify_oauth_state_token(state).state_id
+            code_challenge = self._token_service.pkce_s256_challenge(
+                self._token_service.derive_pkce_verifier(state_id)
+            )
+        url = client.build_authorization_url(state=state, code_challenge=code_challenge)
+        return url, state, binding
 
     async def login_with_callback(
         self,
@@ -598,6 +622,7 @@ class OAuth2LoginService:
         provider_key: str,
         code: str,
         state: str,
+        binding: str | None,
         ip_address: str,
         device_info: dict | None,
     ) -> LoginResult:
@@ -608,6 +633,12 @@ class OAuth2LoginService:
             raise InvalidTokenError("oauth_state") from exc
         if state_claims.provider_key != provider_key:
             raise InvalidTokenError("oauth_state")
+        # Checked before the state is marked used, so a caller without the nonce cannot burn
+        # the rightful client's state; constant-time so the hash cannot be probed.
+        if not binding or not hmac.compare_digest(
+            _binding_hash(binding), state_claims.binding_hash
+        ):
+            raise InvalidTokenError("oauth_state")
         replay_ttl = max(1, state_claims.expires_at_epoch - int(utcnow().timestamp()))
         is_first_use = await self._state_replay_store.check_and_mark(
             f"oauth_state:{state_claims.state_id}",
@@ -616,7 +647,12 @@ class OAuth2LoginService:
         if not is_first_use:
             raise InvalidTokenError("oauth_state")
 
-        token_response = await client.exchange_code(code)
+        code_verifier = (
+            self._token_service.derive_pkce_verifier(state_claims.state_id)
+            if client.uses_pkce
+            else None
+        )
+        token_response = await client.exchange_code(code, code_verifier=code_verifier)
         identity = await client.fetch_external_identity(token_response)
         if not identity.email or not identity.email_verified:
             raise InvalidCredentialsError()

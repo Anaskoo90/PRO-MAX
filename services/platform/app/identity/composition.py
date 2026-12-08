@@ -242,6 +242,7 @@ class IdentityModule:
                     userinfo_endpoint="https://discord.com/api/users/@me",
                     redirect_uri=str(settings.oauth_discord_redirect_uri),
                     scopes=("identify", "email"),
+                    pkce=settings.oauth_discord_pkce,
                 )
             )
         self.oauth2_login_service = OAuth2LoginService(

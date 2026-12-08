@@ -9,7 +9,7 @@ well as providers that return a signed OIDC id_token.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import jwt
@@ -30,6 +30,10 @@ class OAuth2ProviderConfig:
     scopes: tuple[str, ...]
     jwks_uri: str | None = None  # required only if verifying an id_token
     issuer: str | None = None
+    # "s256": send an RFC 7636 S256 code_challenge and the code_verifier at the exchange, in
+    # addition to client authentication. Enable per provider only once a real integration
+    # test has shown that the provider refuses a wrong or missing verifier.
+    pkce: Literal["off", "s256"] = "off"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,30 +53,42 @@ class OAuth2Client:
     def __init__(self, config: OAuth2ProviderConfig) -> None:
         self._config = config
 
-    def build_authorization_url(self, *, state: str) -> str:
-        params = httpx.QueryParams(
-            {
-                "response_type": "code",
-                "client_id": self._config.client_id,
-                "redirect_uri": self._config.redirect_uri,
-                "scope": " ".join(self._config.scopes),
-                "state": state,
-            }
-        )
-        return f"{self._config.authorization_endpoint}?{params}"
+    @property
+    def uses_pkce(self) -> bool:
+        return self._config.pkce == "s256"
 
-    async def exchange_code(self, code: str) -> dict[str, Any]:
+    def build_authorization_url(self, *, state: str, code_challenge: str | None = None) -> str:
+        params: dict[str, str] = {
+            "response_type": "code",
+            "client_id": self._config.client_id,
+            "redirect_uri": self._config.redirect_uri,
+            "scope": " ".join(self._config.scopes),
+            "state": state,
+        }
+        if self.uses_pkce:
+            if not code_challenge:
+                raise ValueError("PKCE is enabled for this provider but no code_challenge given")
+            params["code_challenge"] = code_challenge
+            params["code_challenge_method"] = "S256"
+        return f"{self._config.authorization_endpoint}?{httpx.QueryParams(params)}"
+
+    async def exchange_code(self, code: str, *, code_verifier: str | None = None) -> dict[str, Any]:
+        data = {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": self._config.redirect_uri,
+            "client_id": self._config.client_id,
+            "client_secret": self._config.client_secret,
+        }
+        if self.uses_pkce:
+            if not code_verifier:
+                raise ValueError("PKCE is enabled for this provider but no code_verifier was given")
+            data["code_verifier"] = code_verifier
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT_EXTERNAL_SECONDS) as client:
                 response = await client.post(
                     self._config.token_endpoint,
-                    data={
-                        "grant_type": "authorization_code",
-                        "code": code,
-                        "redirect_uri": self._config.redirect_uri,
-                        "client_id": self._config.client_id,
-                        "client_secret": self._config.client_secret,
-                    },
+                    data=data,
                     headers={"Accept": "application/json"},
                 )
         except httpx.HTTPError as exc:

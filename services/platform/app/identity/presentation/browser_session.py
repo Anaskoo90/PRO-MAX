@@ -28,6 +28,13 @@ therefore requires, on every request that sets or reads the cookie:
 Plus SameSite=Strict on the cookie itself. Allowed origins are the web app's origin
 (WEB_APP_BASE_URL) and CORS_ALLOWED_ORIGINS; the web app and the API must be same-site.
 
+OAuth
+-----
+The OAuth state is bound to the browser that started the flow by a nonce in the HttpOnly
+cookie ``gd_oauth`` (SameSite=Lax, path ``/api/v1/auth/oauth2``, 10 minutes); the state
+carries only its hash. The web app has no OAuth sign-in yet: this binding is tested at the
+API level only, and no end-to-end browser OAuth flow exists or has been verified.
+
 Compatibility
 -------------
 Clients that do not send the header (mobile apps, scripts, the Discord bot, older web
@@ -52,6 +59,8 @@ from app.platform_core.shared_kernel.utils import utcnow
 AUTH_MODE_HEADER = "X-GuildDesk-Auth"
 COOKIE_MODE = "cookie"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
+OAUTH_COOKIE_PATH = "/api/v1/auth/oauth2"
+OAUTH_BINDING_MAX_AGE_SECONDS = 600  # the OAuth state's own lifetime
 _TRUSTED_FETCH_SITES = frozenset({"same-origin", "same-site"})
 
 
@@ -71,6 +80,10 @@ class BrowserSessionPolicy:
         # The __Secure- prefix makes browsers refuse the cookie unless it is Secure and set
         # over HTTPS, so it cannot be planted or overwritten from plain HTTP.
         return "__Secure-gd_refresh" if self.secure else "gd_refresh"
+
+    @property
+    def oauth_cookie_name(self) -> str:
+        return "__Secure-gd_oauth" if self.secure else "gd_oauth"
 
 
 def _origin(url: str) -> str:
@@ -148,4 +161,39 @@ def clear_refresh_cookie(response: Response) -> None:
         secure=policy.secure,
         httponly=True,
         samesite=policy.samesite,
+    )
+
+
+# --- OAuth flow binding (review finding M3) -------------------------------------------------
+# The nonce that binds an OAuth state to the browser that started the flow. HttpOnly (script
+# never sees it), Secure, path-scoped to the OAuth endpoints, and SameSite=Lax rather than
+# Strict: it must still be sent if a deployment lets the provider's redirect (a cross-site
+# top-level navigation) land on a page that posts the callback in the same navigation.
+
+
+def set_oauth_binding_cookie(response: Response, binding: str) -> None:
+    policy = get_policy()
+    response.set_cookie(
+        key=policy.oauth_cookie_name,
+        value=binding,
+        max_age=OAUTH_BINDING_MAX_AGE_SECONDS,
+        path=OAUTH_COOKIE_PATH,
+        secure=policy.secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def read_oauth_binding_cookie(request: Request) -> str | None:
+    return request.cookies.get(get_policy().oauth_cookie_name) or None
+
+
+def clear_oauth_binding_cookie(response: Response) -> None:
+    policy = get_policy()
+    response.delete_cookie(
+        key=policy.oauth_cookie_name,
+        path=OAUTH_COOKIE_PATH,
+        secure=policy.secure,
+        httponly=True,
+        samesite="lax",
     )

@@ -177,14 +177,31 @@ async def revoke_session(
     await service.revoke_session(user_id=claims.subject_user_id, session_id=UUID(session_id))
 
 
-@router.get("/auth/oauth2/{provider}/authorize", response_model=DataResponse[OAuth2AuthorizationUrlResponse])
+@router.get(
+    "/auth/oauth2/{provider}/authorize",
+    response_model=DataResponse[OAuth2AuthorizationUrlResponse],
+)
 async def oauth2_authorize(
     provider: str,
     org_id: UUID,
+    http_request: Request,
+    response: Response,
     service: OAuth2LoginService = Depends(deps.get_oauth2_login_service),
 ) -> DataResponse[OAuth2AuthorizationUrlResponse]:
-    url, state = service.build_authorization_url(provider_key=provider, org_id=org_id)
-    return DataResponse(data=OAuth2AuthorizationUrlResponse(authorization_url=url, state=state))
+    url, state, binding = service.build_authorization_url(provider_key=provider, org_id=org_id)
+    # Only the opt-in header is required here, not the Origin checks: this endpoint reads no
+    # credential, and the nonce it sets is fresh and server-generated, so even a cross-site
+    # request cannot plant a value an attacker knows. (A same-origin GET carries no Origin.)
+    if browser_session.is_cookie_mode(http_request):
+        browser_session.set_oauth_binding_cookie(response, binding)
+        binding_for_body = None
+    else:
+        binding_for_body = binding
+    return DataResponse(
+        data=OAuth2AuthorizationUrlResponse(
+            authorization_url=url, state=state, binding=binding_for_body
+        )
+    )
 
 
 @router.post(
@@ -201,10 +218,18 @@ async def oauth2_callback(
 ) -> DataResponse[TokenResponse | MfaChallengeResponse]:
     cookie = browser_session.cookie_mode(http_request)
     client_ip = get_client_ip(http_request)
+    if cookie:
+        # Only the cookie proves which browser started the flow; a body value is never used in
+        # cookie mode (an attacker knows the binding of a flow it started itself).
+        binding = browser_session.read_oauth_binding_cookie(http_request)
+        browser_session.clear_oauth_binding_cookie(response)  # applied when the login succeeds
+    else:
+        binding = request.binding
     result = await service.login_with_callback(
         provider_key=provider,
         code=request.code,
         state=request.state,
+        binding=binding,
         ip_address=client_ip,
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
     )

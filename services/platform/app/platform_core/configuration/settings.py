@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import hmac
 import ipaddress
 from functools import lru_cache
 from pathlib import Path
@@ -62,6 +64,23 @@ _IPV4_MAPPED = ipaddress.IPv6Network("::ffff:0:0/96")
 _INSECURE_FIELD_ENCRYPTION_KEYS = frozenset(
     {"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="}
 )
+# Keys known to be public but not documented as development keys, kept as SHA-256
+# fingerprints so the values themselves are not reintroduced into the tree:
+# - the dummy test value flagged by GitGuardian incident 42871909
+#   (docs/security/gitguardian-incident-42871909.md).
+_KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256 = frozenset(
+    {"b8a0d1a281da4f47be7766b472f5dc748d2461a6e86aa6dc3fa59e0db398f7ef"}
+)
+
+
+def _is_known_public_field_encryption_key(value: str) -> bool:
+    fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    # Check every entry (no early exit) with a constant-time comparison.
+    matches = [
+        hmac.compare_digest(fingerprint, known)
+        for known in _KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256
+    ]
+    return any(matches)
 
 
 class PlatformSettings(BaseSettings):
@@ -132,6 +151,9 @@ class PlatformSettings(BaseSettings):
     oauth_discord_client_id: str | None = None
     oauth_discord_client_secret: SecretStr | None = None
     oauth_discord_redirect_uri: AnyHttpUrl | None = None
+    # PKCE (S256) for Discord. Off until a real integration test against Discord shows that a
+    # wrong code_verifier is refused (see docs/api/oauth-flow-binding.md).
+    oauth_discord_pkce: Literal["off", "s256"] = "off"
 
     storage_backend: Literal["local", "s3"] = "local"
     local_storage_path: Path = Path("./.local-storage")
@@ -305,6 +327,12 @@ class PlatformSettings(BaseSettings):
             if field_encryption_key in _INSECURE_FIELD_ENCRYPTION_KEYS:
                 raise ValueError(
                     "field_encryption_key must not use the documented development key "
+                    "in staging/production"
+                )
+            if _is_known_public_field_encryption_key(field_encryption_key):
+                # The message never contains the value or its fingerprint.
+                raise ValueError(
+                    "field_encryption_key must not use a publicly known test key "
                     "in staging/production"
                 )
             if self.jwt_signing_key == token_pepper:

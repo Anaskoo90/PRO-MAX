@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import os
+
 import pytest
 from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.security.hashing import PasswordHashingService
@@ -299,3 +303,63 @@ def test_password_policy_rejects_short_password() -> None:
 
 def test_password_policy_accepts_strong_password() -> None:
     assert DEFAULT_PASSWORD_POLICY.is_valid("Correct-Horse-Battery-9")
+
+
+
+def _gitguardian_42871909_dummy_key() -> str:
+    # Built at runtime so the literal flagged by GitGuardian never re-enters the tree.
+    return base64.b64encode(b"foobar" * 5 + b"12").decode("ascii")
+
+
+def test_the_reconstructed_dummy_is_exactly_the_flagged_value() -> None:
+    fingerprint = hashlib.sha256(_gitguardian_42871909_dummy_key().encode()).hexdigest()
+    assert fingerprint == "b8a0d1a281da4f47be7766b472f5dc748d2461a6e86aa6dc3fa59e0db398f7ef"
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_production_like_configuration_rejects_the_known_dummy_encryption_key(
+    monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    dummy = _gitguardian_42871909_dummy_key()
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", dummy)
+
+    with pytest.raises(ValueError, match="publicly known test key") as raised:
+        PlatformSettings(_env_file=None)
+    assert dummy not in str(raised.value)  # the value is never echoed
+    assert "b8a0d1a2" not in str(raised.value)
+
+
+def test_the_known_dummy_is_still_accepted_outside_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same policy as the documented development key: refused only in staging/production."""
+    _set_required_configuration(monkeypatch)
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _gitguardian_42871909_dummy_key())
+
+    PlatformSettings(_env_file=None)
+
+
+@pytest.mark.parametrize("make_key", [
+    lambda: _PRODUCTION_FIELD_ENCRYPTION_KEY,
+    lambda: base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"),
+    lambda: base64.urlsafe_b64encode(b"foobar" * 5 + b"13").decode("ascii"),  # one byte off
+])
+def test_valid_production_keys_are_still_accepted(
+    monkeypatch: pytest.MonkeyPatch, make_key
+) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    key = make_key()
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", key)
+
+    settings = PlatformSettings(_env_file=None)
+    assert settings.field_encryption_key.get_secret_value() == key
+
+
+def test_the_documented_development_key_is_still_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _FIELD_ENCRYPTION_KEY)
+
+    with pytest.raises(ValueError, match="documented development key"):
+        PlatformSettings(_env_file=None)
