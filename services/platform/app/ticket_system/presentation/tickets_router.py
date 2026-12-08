@@ -294,6 +294,11 @@ async def download_ticket_attachment(
             "Content-Disposition": (
                 "attachment; filename*=UTF-8''" + quote(attachment.filename)
             ),
+            # User-supplied bytes on the API origin: never let a browser sniff them into
+            # HTML/script, and render nothing active even if opened directly.
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-store",
         },
     )
 
