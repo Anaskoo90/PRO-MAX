@@ -55,6 +55,10 @@ _INSECURE_TOKEN_PEPPERS = frozenset(
         "replace-with-at-least-32-random-characters",
     }
 )
+_TRUSTED_PROXY_MIN_PREFIX = {4: 16, 6: 48}
+_TRUSTED_PROXY_PRODUCTION_MIN_PREFIX = {4: 24, 6: 64}
+_IPV4_MAPPED = ipaddress.IPv6Network("::ffff:0:0/96")
+
 _INSECURE_FIELD_ENCRYPTION_KEYS = frozenset(
     {"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="}
 )
@@ -85,6 +89,10 @@ class PlatformSettings(BaseSettings):
     # addresses). Empty = trust no proxy: the TCP peer address is the client IP.
     # See app/platform_core/api/client_ip.py.
     trusted_proxy_cidrs: list[str] = Field(default_factory=list)
+    # Staging/production refuse trusted networks broader than /24 (IPv4) or /64 (IPv6)
+    # unless this is set: only for proxies whose addresses genuinely change within a
+    # network that no client can originate from.
+    trusted_proxy_allow_broad_networks: bool = False
     web_app_base_url: AnyHttpUrl = "http://localhost:5173"
     jwt_signing_key: str = Field(
         min_length=32,
@@ -163,16 +171,29 @@ class PlatformSettings(BaseSettings):
     @field_validator("trusted_proxy_cidrs")
     @classmethod
     def _trusted_proxy_cidrs_must_be_valid_networks(cls, value: list[str]) -> list[str]:
+        """Every entry must name actual proxy addresses: a host inside a trusted network can
+        set X-Forwarded-For to any address it likes (review findings C4/C7)."""
         for cidr in value:
             try:
-                network = ipaddress.ip_network(cidr.strip(), strict=False)
+                # strict: "10.0.0.5/8" is refused instead of silently trusting 10.0.0.0/8.
+                network = ipaddress.ip_network(cidr.strip(), strict=True)
             except ValueError as exc:
                 raise ValueError(
-                    f"trusted_proxy_cidrs contains an invalid network: {cidr!r}"
+                    f"trusted_proxy_cidrs contains an invalid network: {cidr!r} "
+                    "(a host address, or a network address without host bits)"
                 ) from exc
-            if network.prefixlen == 0:
-                # Trusting every peer lets any client choose its own IP address.
-                raise ValueError("trusted_proxy_cidrs must not trust every address (/0)")
+            if isinstance(network, ipaddress.IPv6Network) and network.subnet_of(_IPV4_MAPPED):
+                raise ValueError(
+                    f"trusted_proxy_cidrs: write {cidr!r} as an IPv4 address or network"
+                )
+            if network.is_multicast or network.network_address.is_unspecified:
+                raise ValueError(f"trusted_proxy_cidrs: {cidr!r} cannot be a proxy address")
+            floor = _TRUSTED_PROXY_MIN_PREFIX[network.version]
+            if network.prefixlen < floor:
+                raise ValueError(
+                    f"trusted_proxy_cidrs: {cidr!r} is broader than /{floor}; list the "
+                    "proxies' own addresses, never a whole network clients can reach"
+                )
         return value
 
     @field_validator("field_encryption_key")
@@ -240,6 +261,17 @@ class PlatformSettings(BaseSettings):
             raise ValueError("smtp_host must be configured in staging/production")
         if self.environment.is_production_like and self.storage_backend != "s3":
             raise ValueError("storage_backend must be 's3' in staging/production")
+        if self.environment.is_production_like and not self.trusted_proxy_allow_broad_networks:
+            for cidr in self.trusted_proxy_cidrs:
+                network = ipaddress.ip_network(cidr.strip(), strict=True)
+                floor = _TRUSTED_PROXY_PRODUCTION_MIN_PREFIX[network.version]
+                if network.prefixlen < floor:
+                    raise ValueError(
+                        f"trusted_proxy_cidrs: {cidr!r} is broader than /{floor} in "
+                        "staging/production; list the proxies' own addresses, or set "
+                        "trusted_proxy_allow_broad_networks if no client can reach the API "
+                        "from inside that network"
+                    )
         if self.environment.is_production_like:
             token_pepper = self.token_hash_pepper.get_secret_value()
             field_encryption_key = self.field_encryption_key.get_secret_value()
