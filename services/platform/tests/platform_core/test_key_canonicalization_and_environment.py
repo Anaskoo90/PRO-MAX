@@ -6,8 +6,11 @@ character, so one 32-byte key had four spellings in each alphabet. The refusals 
 text, so three spellings of the publicly known keys started in production. Here every
 equivalent spelling is generated and checked.
 
-No test prints a real secret. The only keys used are public (the documented development
-key, the dummy from GitGuardian incident 42871909, rebuilt at runtime) or generated per run.
+No test prints a real secret. The only keys used are the documented development key and keys
+generated per run. The test key from GitGuardian incident 42871909 is not in this file in any
+form: a random stand-in takes its place, and its fingerprint is added to the refused list for
+each test, so every refusal path is exercised exactly as for the real entry. A separate test
+pins the real list to the fingerprint recorded in the incident document.
 Assertion messages are fixed strings, so a failure never echoes a key.
 """
 
@@ -22,6 +25,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from app.platform_core.configuration import settings as settings_module
 from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.security.encryption import FieldEncryptionService
 from cryptography.fernet import Fernet
@@ -32,7 +36,12 @@ URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 STANDARD = URLSAFE[:62] + "+/"
 
 DEV_KEY_BYTES = base64.urlsafe_b64decode("MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
-DUMMY_KEY_BYTES = b"foobar" * 5 + b"12"  # GitGuardian 42871909, rebuilt at runtime
+# Stand-in for the GitGuardian 42871909 test key (see the module docstring).
+DUMMY_KEY_BYTES = os.urandom(32)
+INCIDENT_FINGERPRINT = "fd333ce2ab597292eb191c37f59910119d58d213a06e68d07820dafc3a50a640"
+INCIDENT_DOC = PLATFORM_ROOT.parents[1] / "docs" / "security" / "gitguardian-incident-42871909.md"
+# The application's real list, captured before any test adds the stand-in.
+REAL_REFUSED_FINGERPRINTS = settings_module._KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256
 # A key whose canonical text contains characters 62 and 63, so alphabet variants exist.
 ALPHABET_KEY_BYTES = bytes([0xFB, 0xFF, 0xBF] * 10 + [0xFB, 0xFF])
 
@@ -46,6 +55,27 @@ PRODUCTION_ENV = {
     "STORAGE_BACKEND": "s3",
     "S3_BUCKET": "guilddesk-production",
 }
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_is_refused_like_the_incident_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        settings_module,
+        "_KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256",
+        frozenset(
+            {
+                *settings_module._KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256,
+                hashlib.sha256(DUMMY_KEY_BYTES).hexdigest(),
+            }
+        ),
+    )
+
+
+def test_the_refused_test_key_is_the_one_recorded_in_the_incident_document() -> None:
+    """Pins the real refusal list to the incident's documented fingerprint (the stand-in
+    above only exercises the logic)."""
+    assert frozenset({INCIDENT_FINGERPRINT}) == REAL_REFUSED_FINGERPRINTS
+    assert INCIDENT_FINGERPRINT in INCIDENT_DOC.read_text()
 
 
 def _about_the_key(exc: BaseException) -> bool:
@@ -445,9 +475,10 @@ def test_every_entry_point_refuses_to_start_without_environment(entry_point: str
 
 
 @pytest.mark.parametrize("entry_point", list(ENTRY_POINTS))
-@pytest.mark.parametrize(
-    "raw", [DUMMY_KEY_BYTES, DEV_KEY_BYTES], ids=["test-dummy", "development-key"]
-)
+# Child processes cannot see the stand-in's injected fingerprint, so this runs with the
+# documented development key: same refusal path, in each real entry point. The incident key's
+# refusal is covered in-process above, in every spelling.
+@pytest.mark.parametrize("raw", [DEV_KEY_BYTES], ids=["development-key"])
 def test_every_entry_point_refuses_a_known_key_in_production_in_any_spelling(
     entry_point: str, raw: bytes
 ) -> None:
