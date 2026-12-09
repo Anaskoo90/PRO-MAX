@@ -90,6 +90,16 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen --all-packages --all-extras --dev
 
+      # Fails on any known advisory (PyPI/OSV) affecting a locked package.
+      # Hash-pinned export: pip-audit audits exactly what uv.lock installs.
+      - name: Audit locked Python dependencies
+        run: |
+          uv export --frozen --all-packages --all-extras --no-emit-workspace \
+            --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          uvx --from pip-audit==2.10.1 pip-audit \
+            --requirement "$RUNNER_TEMP/requirements-audit.txt" \
+            --require-hashes --disable-pip --progress-spinner off
+
       - name: Apply database migrations
         working-directory: services/platform
         run: uv run alembic upgrade head
