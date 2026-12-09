@@ -57,6 +57,8 @@ INVARIANTS: tuple[Invariant, ...] = (
         "workflow_approval_requests",
         "ck_workflow_approval_requests_no_self_approval",
     ),
+    # Username uniqueness per organization depends on this index alone (0020).
+    Invariant(20, "unique_index", "identity", "users", "ux_users_org_username"),
 )
 
 _INDEX_SQL = text(

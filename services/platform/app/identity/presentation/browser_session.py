@@ -52,6 +52,7 @@ from urllib.parse import urlsplit
 from fastapi import Request, Response
 
 from app.identity.application.dtos import AuthTokens
+from app.platform_core.api.cors import browser_origins
 from app.platform_core.configuration.settings import PlatformSettings, get_settings
 from app.platform_core.errors.api_exceptions import ForbiddenError
 from app.platform_core.shared_kernel.utils import utcnow
@@ -92,8 +93,13 @@ def _origin(url: str) -> str:
 
 
 def policy_from_settings(settings: PlatformSettings) -> BrowserSessionPolicy:
-    origins = {_origin(str(settings.web_app_base_url))}
-    origins.update(_origin(origin) for origin in settings.cors_allowed_origins)
+    # Same list as CORS (platform_core/api/cors.py), plus the web app's own origin.
+    origins = set(
+        browser_origins(
+            configured=[str(settings.web_app_base_url), *settings.cors_allowed_origins],
+            environment=settings.environment,
+        )
+    )
     return BrowserSessionPolicy(
         allowed_origins=frozenset(origins),
         secure=settings.auth_cookie_secure,

@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from app.platform_core.api.cors import cors_middleware_options
 from app.platform_core.configuration.settings import get_settings
 from app.platform_core.di.container import ServiceContainer
 from app.platform_core.di.lifecycle import LifecycleManager
@@ -147,22 +148,13 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
-    if settings.cors_allowed_origins:
-        # cors_allowed_origins was already declared on PlatformSettings (and
-        # required in staging/production by its validator above) but never
-        # actually wired to a middleware — the web dashboard is this
-        # setting's first real consumer, since it's the first browser-based
-        # client calling this API cross-origin.
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_allowed_origins,
-            # Credentials: the browser must send/receive the HttpOnly refresh cookie on the
-            # authentication endpoints (cookie mode, see identity/presentation/browser_session.py).
-            # Safe only with an explicit origin list - which this is, never "*".
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+    cors_options = cors_middleware_options(
+        configured=settings.cors_allowed_origins, environment=settings.environment
+    )
+    if cors_options is not None:
+        # Outermost middleware: answers OPTIONS preflights before logging,
+        # authentication or CSRF checks run. See platform_core/api/cors.py.
+        app.add_middleware(CORSMiddleware, **cors_options)
     register_exception_handlers(app)
 
     container.register_instance(MessageBus, messaging_runtime.message_bus)

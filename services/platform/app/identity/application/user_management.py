@@ -24,11 +24,13 @@ from app.identity.domain.exceptions import (
     AvatarNotFoundError,
     EmailAlreadyRegisteredError,
     InvalidAvatarError,
+    InvalidUsernameValueError,
     OrganizationOwnerProtectedError,
+    UsernameTakenError,
     UserNotFoundError,
     WeakPasswordError,
 )
-from app.identity.domain.value_objects import Email
+from app.identity.domain.value_objects import Email, InvalidUsernameError, Username
 from app.platform_core.errors.infrastructure_exceptions import StorageError
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.events.integration_event import append_domain_events_to_outbox
@@ -156,6 +158,27 @@ class UserManagementService:
                 raise UserNotFoundError(user_id)
             user.update_profile(display_name=display_name)
             await uow.users.update(user)
+            await uow.commit()
+            return user_to_profile_dto(user)
+
+    async def change_username(self, *, user_id: EntityId, username: str) -> UserProfileDTO:
+        """Self-service only: the caller changes their own handle, inside their own
+        organization (both come from the access token, never from the request)."""
+        try:
+            new_username = Username(username)
+        except InvalidUsernameError as exc:
+            raise InvalidUsernameValueError(str(exc)) from exc
+        async with self._uow_factory() as uow:
+            user = await uow.users.get_by_id(user_id)
+            if user is None:
+                raise UserNotFoundError(user_id)
+            if user.username == new_username:
+                return user_to_profile_dto(user)
+            holder = await uow.users.get_by_username(OrgId(user.org_id), new_username.value)
+            if holder is not None and holder.id != user.id:
+                raise UsernameTakenError()
+            user.change_username(new_username)
+            await uow.users.update_identity(user)  # the unique index decides races
             await uow.commit()
             return user_to_profile_dto(user)
 

@@ -192,3 +192,8 @@ class RoleRevokedFromUser(DomainEvent):
     event_type = "identity.role_revoked_from_user"
     user_id: UUID
     role_id: UUID
+
+
+class UserEmailChanged(DomainEvent):
+    event_type = "identity.user_email_changed"
+    email: str

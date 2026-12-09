@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from app.identity.domain.repositories import (
+    EmailChangeRequestRepository,
     AuditLogRepository,
     EmailVerificationTokenRepository,
     MfaFactorRepository,
@@ -42,6 +43,7 @@ class IdentityUnitOfWorkPort(Protocol):
     sessions: SessionRepository
     mfa_factors: MfaFactorRepository
     email_verification_tokens: EmailVerificationTokenRepository
+    email_change_requests: EmailChangeRequestRepository
     password_reset_tokens: PasswordResetTokenRepository
     password_history: PasswordHistoryRepository
     organizations: OrganizationRepository

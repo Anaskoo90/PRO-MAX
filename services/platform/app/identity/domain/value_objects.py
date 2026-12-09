@@ -37,3 +37,32 @@ class Email:
 
     def __str__(self) -> str:
         return self.value
+
+
+# 3-32 characters: lower-case letters, digits, ".", "_" and "-"; starts and ends
+# with a letter or digit, so a username can never look like a path, a flag or
+# whitespace-padded text. Stored and compared in lower case, so "Anas" and
+# "anas" collide on the (org_id, lower(username)) unique index as intended.
+_USERNAME_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{1,30})[a-z0-9]$")
+
+
+class InvalidUsernameError(ValueError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Username must be 3-32 characters: letters, digits, '.', '_' or '-', "
+            "starting and ending with a letter or digit"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Username:
+    value: str
+
+    def __post_init__(self) -> None:
+        normalized = self.value.strip().lower() if isinstance(self.value, str) else ""
+        if not _USERNAME_PATTERN.match(normalized):
+            raise InvalidUsernameError()
+        object.__setattr__(self, "value", normalized)
+
+    def __str__(self) -> str:
+        return self.value

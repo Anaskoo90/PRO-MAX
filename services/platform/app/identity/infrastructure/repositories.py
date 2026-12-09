@@ -6,9 +6,11 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.identity.domain.entities import (
+    EmailChangeRequest,
     EmailVerificationToken,
     MfaFactor,
     PasswordHistoryEntry,
@@ -16,8 +18,10 @@ from app.identity.domain.entities import (
     Session,
     User,
 )
+from app.identity.domain.exceptions import EmailAlreadyInUseError, UsernameTakenError
 from app.identity.infrastructure import mappers
 from app.identity.infrastructure.orm_models import (
+    EmailChangeRequestOrmModel,
     EmailVerificationTokenOrmModel,
     MfaFactorOrmModel,
     PasswordHistoryOrmModel,
@@ -117,6 +121,32 @@ class SqlAlchemyUserRepository:
 
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.user_to_domain(r) for r in rows], total
+
+    async def get_by_username(self, org_id: OrgId, username: str) -> User | None:
+        stmt = select(UserOrmModel).where(
+            UserOrmModel.org_id == org_id,
+            func.lower(UserOrmModel.username) == username.lower(),
+            UserOrmModel.deleted_at.is_(None),
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return mappers.user_to_domain(row) if row else None
+
+    async def update_identity(self, user: User) -> None:
+        """``update`` for a change to the user's email or username, flushed now so a
+        concurrent change that took the same value first surfaces as a domain error
+        instead of an IntegrityError (HTTP 500) at commit. The unique indexes, not the
+        service's pre-check, are what make the value unique."""
+        await self.update(user)
+        try:
+            async with self._session.begin_nested():
+                await self._session.flush()
+        except IntegrityError as exc:
+            constraint = _violated_constraint(exc)
+            if constraint == "ux_users_org_username":
+                raise UsernameTakenError() from exc
+            if constraint == "uq_users_org_email":
+                raise EmailAlreadyInUseError() from exc
+            raise
 
     async def add(self, user: User) -> None:
         self._session.add(mappers.user_to_orm(user))
@@ -402,6 +432,57 @@ class SqlAlchemyMfaFactorRepository:
         row = await self._session.get(MfaFactorOrmModel, factor_id)
         if row is not None:
             await self._session.delete(row)
+
+
+def _violated_constraint(exc: IntegrityError) -> str | None:
+    """Name of the violated constraint or index, from asyncpg's error detail."""
+    original = getattr(exc.orig, "__cause__", None) or exc.orig
+    return getattr(original, "constraint_name", None)
+
+
+class SqlAlchemyEmailChangeRequestRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, request: EmailChangeRequest) -> None:
+        self._session.add(mappers.email_change_request_to_orm(request))
+
+    async def get_by_token_hash(self, token_hash: str) -> EmailChangeRequest | None:
+        stmt = select(EmailChangeRequestOrmModel).where(
+            EmailChangeRequestOrmModel.token_hash == token_hash
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return mappers.email_change_request_to_domain(row) if row else None
+
+    async def invalidate_outstanding_for_user(self, user_id: EntityId) -> None:
+        """A new request supersedes every earlier one: only the newest link works."""
+        stmt = (
+            update(EmailChangeRequestOrmModel)
+            .where(
+                EmailChangeRequestOrmModel.user_id == user_id,
+                EmailChangeRequestOrmModel.consumed_at.is_(None),
+            )
+            .values(consumed_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.execute(stmt)
+
+    async def consume(self, request_id: EntityId) -> datetime | None:
+        """Atomic single use: one conditional UPDATE that matches only an unused,
+        unexpired request; of two concurrent confirmations exactly one gets a timestamp."""
+        now = utcnow()
+        stmt = (
+            update(EmailChangeRequestOrmModel)
+            .where(
+                EmailChangeRequestOrmModel.id == request_id,
+                EmailChangeRequestOrmModel.consumed_at.is_(None),
+                EmailChangeRequestOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(EmailChangeRequestOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
 
 class SqlAlchemyEmailVerificationTokenRepository:

@@ -9,6 +9,7 @@ from typing import Protocol
 
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import (
+    EmailChangeRequest,
     EmailVerificationToken,
     MfaFactor,
     PasswordHistoryEntry,
@@ -37,6 +38,11 @@ class UserRepository(Protocol):
         about to update it (avoids the deadlock of upgrading a shared lock)."""
         ...
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None: ...
+    async def get_by_username(self, org_id: OrgId, username: str) -> User | None: ...
+    async def update_identity(self, user: User) -> None:
+        """Optimistic update of a changed email or username, flushed at once: raises
+        UsernameTakenError / EmailAlreadyInUseError if a unique index rejects it."""
+        ...
     async def list_by_org(self, org_id: OrgId, *, offset: int = 0, limit: int = 50) -> list[User]: ...
     async def search(
         self,
@@ -115,6 +121,16 @@ class EmailVerificationTokenRepository(Protocol):
         """Atomically consume an unused, unexpired token; None if another request won."""
         ...
     async def invalidate_outstanding_for_user(self, user_id: EntityId) -> None: ...
+
+
+class EmailChangeRequestRepository(Protocol):
+    async def add(self, request: EmailChangeRequest) -> None: ...
+    async def get_by_token_hash(self, token_hash: str) -> EmailChangeRequest | None: ...
+    async def invalidate_outstanding_for_user(self, user_id: EntityId) -> None: ...
+    async def consume(self, request_id: EntityId) -> datetime | None:
+        """Atomically consume an unused, unexpired request; None if it was used, expired
+        or another request won."""
+        ...
 
 
 class PasswordResetTokenRepository(Protocol):

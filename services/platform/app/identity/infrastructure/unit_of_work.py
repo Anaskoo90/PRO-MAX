@@ -15,6 +15,7 @@ from app.identity.infrastructure.rbac_repositories import (
     SqlAlchemyUserRoleAssignmentRepository,
 )
 from app.identity.infrastructure.repositories import (
+    SqlAlchemyEmailChangeRequestRepository,
     SqlAlchemyEmailVerificationTokenRepository,
     SqlAlchemyMfaFactorRepository,
     SqlAlchemyPasswordHistoryRepository,
@@ -37,6 +38,7 @@ class IdentityUnitOfWork:
         self.sessions: SqlAlchemySessionRepository | None = None
         self.mfa_factors: SqlAlchemyMfaFactorRepository | None = None
         self.email_verification_tokens: SqlAlchemyEmailVerificationTokenRepository | None = None
+        self.email_change_requests: SqlAlchemyEmailChangeRequestRepository | None = None
         self.password_reset_tokens: SqlAlchemyPasswordResetTokenRepository | None = None
         self.password_history: SqlAlchemyPasswordHistoryRepository | None = None
         self.organizations: SqlAlchemyOrganizationRepository | None = None
@@ -56,6 +58,7 @@ class IdentityUnitOfWork:
         self.sessions = SqlAlchemySessionRepository(self.session)
         self.mfa_factors = SqlAlchemyMfaFactorRepository(self.session)
         self.email_verification_tokens = SqlAlchemyEmailVerificationTokenRepository(self.session)
+        self.email_change_requests = SqlAlchemyEmailChangeRequestRepository(self.session)
         self.password_reset_tokens = SqlAlchemyPasswordResetTokenRepository(self.session)
         self.password_history = SqlAlchemyPasswordHistoryRepository(self.session)
         self.organizations = SqlAlchemyOrganizationRepository(self.session)
