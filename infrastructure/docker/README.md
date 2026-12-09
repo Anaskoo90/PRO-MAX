@@ -11,8 +11,24 @@ The migration container must exit successfully before the API starts. Swagger
 is then available at <http://localhost:8000/docs>, and Mailpit at
 <http://localhost:8025>.
 
-The values in this Compose file are development-only. Deployed environments
-must provide independent secrets through their secret manager.
+## Local development only
+
+This Compose file is **not a production deployment configuration**.
+
+- Every published port (Postgres 5432, Redis 6379, RabbitMQ 5672 and 15672, MinIO,
+  Mailpit, the API) is bound to `127.0.0.1`, so none of them is reachable from other
+  machines. Do not remove the `127.0.0.1:` prefixes.
+- The credentials are well-known development values. They can be overridden with the
+  environment variables `POSTGRES_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`,
+  `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`. The defaults are unchanged so existing
+  local volumes and `services/platform/.env` files keep working. Changing
+  `POSTGRES_PASSWORD` or the MinIO credentials does not change them inside a volume
+  that already exists.
+- With `ENVIRONMENT=staging` or `production` the API refuses to start with these
+  values: it requires TLS and real credentials for Postgres, Redis and RabbitMQ
+  (see `docs/operations/security-hardening-rollout.md`).
+- A deployment needs its own definition: the database, Redis and RabbitMQ on a
+  private network with TLS, and independent secrets from a secret manager.
 
 The Discord bot is an optional profile because it requires credentials from
 the Discord Developer Portal:
