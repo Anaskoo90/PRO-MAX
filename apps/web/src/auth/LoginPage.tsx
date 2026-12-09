@@ -98,7 +98,12 @@ export function LoginPage() {
             required
           />
         </label>
-        <p className={styles.hint}>Your organization's slug — ask an admin if you don't know it.</p>
+        <p className={styles.hint}>
+          Your organization's slug.{" "}
+          <Link to="/find-organization" state={{ email: email.trim() }}>
+            Forgot your organization?
+          </Link>
+        </p>
         <label className={styles.field}>
           Email
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />

@@ -19,11 +19,13 @@ from app.identity.domain.entities import (
     User,
 )
 from app.identity.domain.exceptions import EmailAlreadyInUseError, UsernameTakenError
+from app.identity.domain.repositories import SignInOption
 from app.identity.infrastructure import mappers
 from app.identity.infrastructure.orm_models import (
     EmailChangeRequestOrmModel,
     EmailVerificationTokenOrmModel,
     MfaFactorOrmModel,
+    OrganizationOrmModel,
     PasswordHistoryOrmModel,
     PasswordResetTokenOrmModel,
     SessionOrmModel,
@@ -79,6 +81,30 @@ class SqlAlchemyUserRepository:
         )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return mappers.user_to_domain(row) if row else None
+
+    async def list_sign_in_options_for_email(self, email: str) -> list[SignInOption]:
+        """Every organization in which this email address has a (non-deleted) account.
+        Deliberately cross-tenant: used only to email that list to the address itself, never
+        to return it to the caller."""
+        stmt = (
+            select(UserOrmModel, OrganizationOrmModel.name, OrganizationOrmModel.slug,
+                   OrganizationOrmModel.status)
+            .join(OrganizationOrmModel, OrganizationOrmModel.id == UserOrmModel.org_id)
+            .where(
+                UserOrmModel.email == email,
+                UserOrmModel.deleted_at.is_(None),
+                OrganizationOrmModel.deleted_at.is_(None),
+            )
+            .order_by(OrganizationOrmModel.created_at)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            SignInOption(
+                user=mappers.user_to_domain(user), org_name=name, org_slug=slug,
+                org_status=str(status),
+            )
+            for user, name, slug, status in rows
+        ]
 
     async def list_by_org(self, org_id: OrgId, *, offset: int = 0, limit: int = 50) -> list[User]:
         stmt = (
