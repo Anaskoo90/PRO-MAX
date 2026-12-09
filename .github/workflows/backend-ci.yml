@@ -9,13 +9,9 @@ on:
       - "discord_bot/**"
       - "pyproject.toml"
       - "uv.lock"
+  # Every pull request runs this workflow, whatever it changes: its check is required by
+  # branch protection on main, and a filtered-out run would never report it.
   pull_request:
-    paths:
-      - ".github/workflows/backend-ci.yml"
-      - "services/platform/**"
-      - "discord_bot/**"
-      - "pyproject.toml"
-      - "uv.lock"
   workflow_dispatch:
 
 permissions:
