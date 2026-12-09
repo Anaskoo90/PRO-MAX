@@ -55,6 +55,14 @@ NON_PUBLIC_ADDRESSES = [
     "64:ff9b:1::a9fe:a9fe",
     "2002:a9fe:a9fe::1",  # 6to4
     "2001:0:4136:e378:8000:63bf:3fff:fdd2",  # Teredo
+    # found in the post-implementation review: is_global is True for these
+    "::ffff:0:7f00:1",  # IPv4-translated (SIIT) -> 127.0.0.1
+    "::ffff:0:a9fe:a9fe",  # IPv4-translated (SIIT) -> 169.254.169.254
+    "fec0::1",  # deprecated site-local
+    "2001:20::1",  # ORCHIDv2
+    "3fff::1",  # documentation (RFC 9637)
+    "5f00::1",  # SRv6 SIDs
+    "100::1",  # discard-only
 ]
 
 PUBLIC_ADDRESSES = [

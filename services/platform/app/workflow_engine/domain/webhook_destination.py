@@ -31,18 +31,24 @@ MAX_WEBHOOK_URL_LENGTH = 2048
 
 _BLOCKED_HOSTNAME_SUFFIXES = (".localhost", ".local", ".internal")
 
-# IPv6 ranges that embed or translate to an IPv4 destination. ``is_global``
-# alone is not enough: Python reports NAT64 (64:ff9b::/96) and the
-# deprecated IPv4-compatible range (::/96) as global, yet a NAT64 gateway
-# turns 64:ff9b::a9fe:a9fe into 169.254.169.254. They are refused outright.
-_IPV4_EMBEDDING_IPV6_NETWORKS = tuple(
+# IPv6 is an allowlist: only global unicast (2000::/3) can be a destination.
+# ``is_global`` alone is not enough - CPython reports, among others, NAT64
+# (64:ff9b::/96), IPv4-compatible (::/96), IPv4-translated (::ffff:0:0/96),
+# site-local (fec0::/10) and SRv6 (5f00::/16) as global, and a NAT64 or SIIT
+# translator turns 64:ff9b::a9fe:a9fe or ::ffff:0:a9fe:a9fe into
+# 169.254.169.254.
+_IPV6_GLOBAL_UNICAST = ip_network("2000::/3")
+
+# Inside 2000::/3, ranges that embed or translate to an IPv4 destination or
+# are not routable on the public internet. Refused outright.
+_REFUSED_IPV6_NETWORKS = tuple(
     ip_network(network)
     for network in (
-        "::/96",  # IPv4-compatible (deprecated)
-        "64:ff9b::/96",  # NAT64 well-known prefix (RFC 6052)
-        "64:ff9b:1::/48",  # NAT64 local-use prefix (RFC 8215)
-        "2002::/16",  # 6to4
-        "2001::/32",  # Teredo
+        "2002::/16",  # 6to4 (embeds an IPv4 address)
+        "2001::/32",  # Teredo (embeds an IPv4 address)
+        "2001:20::/28",  # ORCHIDv2
+        "2001:db8::/32",  # documentation
+        "3fff::/20",  # documentation (RFC 9637)
     )
 )
 
@@ -63,8 +69,10 @@ def is_permitted_webhook_address(address: IpAddress) -> bool:
     if isinstance(address, IPv6Address):
         mapped = address.ipv4_mapped
         if mapped is not None:
-            address = mapped
-        elif any(address in network for network in _IPV4_EMBEDDING_IPV6_NETWORKS):
+            address = mapped  # ::ffff:a.b.c.d is judged as a.b.c.d
+        elif address not in _IPV6_GLOBAL_UNICAST or any(
+            address in network for network in _REFUSED_IPV6_NETWORKS
+        ):
             return False
     return address.is_global and not address.is_multicast
 
