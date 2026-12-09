@@ -23,7 +23,7 @@ import jwt
 from app.identity.application.dtos import AuthTokens, LoginResult, SessionDTO
 from app.identity.application.organization_status import assert_organization_active
 from app.identity.application.ports import IdentityUnitOfWorkPort, OAuth2ClientPort
-from app.identity.application.security import SecurityService
+from app.identity.application.security import LoginThrottle, SecurityService
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import Session, User, UserStatus
 from app.identity.domain.events import (
@@ -34,7 +34,6 @@ from app.identity.domain.events import (
     UserLoggedOut,
 )
 from app.identity.domain.exceptions import (
-    AccountLockedError,
     InvalidCredentialsError,
     InvalidTokenError,
     OAuthProviderNotConfiguredError,
@@ -42,7 +41,6 @@ from app.identity.domain.exceptions import (
     SessionNotFoundError,
     UserNotFoundError,
 )
-from app.identity.domain.specifications import AccountLockoutSpecification
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.events.integration_event import append_domain_events_to_outbox
 from app.platform_core.logging.audit_logger import AuditLogger
@@ -80,6 +78,7 @@ class AuthenticationService:
         audit_logger: AuditLogger,
         security_service: SecurityService | None = None,
         policy: AuthPolicy = AuthPolicy(),
+        login_throttle: LoginThrottle | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._password_hasher = password_hasher
@@ -88,6 +87,10 @@ class AuthenticationService:
         self._audit_logger = audit_logger
         self._security_service = security_service
         self._policy = policy
+        self._login_throttle = login_throttle
+        # Verified against when no account matches, so an unknown email costs the same
+        # hashing time as a known one (no account discovery by timing).
+        self._dummy_password_hash = password_hasher.hash(secrets.token_urlsafe(32))
 
     @staticmethod
     async def _assert_organization_active(uow, org_id: OrgId, *, lock: bool) -> None:
@@ -116,24 +119,32 @@ class AuthenticationService:
 
         if self._security_service is not None:
             await self._security_service.check_login_allowed(org_id=resolved_org_id, ip_address=ip_address)
+        # Counted before the account is looked up or the password checked: same behaviour
+        # for every email, and exact under concurrent attempts (see LoginThrottle). This
+        # replaces the account-wide lock, which let anyone lock an owner out.
+        source = ip_address or "unknown"
+        if self._login_throttle is not None:
+            await self._login_throttle.register_attempt(
+                org_id=resolved_org_id, email=email, ip_address=source
+            )
 
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_email(resolved_org_id, email.strip().lower())
             if user is None:
+                self._password_hasher.verify(password, self._dummy_password_hash)
                 raise InvalidCredentialsError()
-
-            if AccountLockoutSpecification().is_satisfied_by(user):
-                retry_after = int((user.locked_until - utcnow()).total_seconds()) if user.locked_until else 0
-                raise AccountLockedError(retry_after_seconds=max(0, retry_after))
 
             if not self._password_hasher.verify(password, user.password_hash):
-                user.record_failed_login(
-                    lockout_threshold=self._policy.lockout_threshold,
-                    lockout_duration=self._policy.lockout_duration,
-                )
-                await uow.users.update(user)
-                await uow.commit()
+                # Nothing is written to the user row: failures are counted by LoginThrottle.
+                # (A row update here made concurrent guesses collide with 409s that only
+                # existing accounts produced.)
                 raise InvalidCredentialsError()
+
+            # The right password from this source: its counter starts over.
+            if self._login_throttle is not None:
+                await self._login_throttle.clear_after_success(
+                    org_id=resolved_org_id, email=email, ip_address=source
+                )
 
             await self._assert_organization_active(uow, user.org_id, lock=True)
             user.assert_can_authenticate()
