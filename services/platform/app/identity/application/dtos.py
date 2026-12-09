@@ -40,6 +40,7 @@ class UserProfileDTO:
     mfa_enabled: bool
     avatar_storage_key: str | None
     preferences: dict[str, Any]
+    username: str | None = None
 
 
 def user_to_profile_dto(user: User) -> UserProfileDTO:
@@ -57,6 +58,7 @@ def user_to_profile_dto(user: User) -> UserProfileDTO:
         mfa_enabled=user.mfa_enabled,
         avatar_storage_key=user.avatar_storage_key,
         preferences=user.preferences,
+        username=str(user.username) if user.username is not None else None,
     )
 
 

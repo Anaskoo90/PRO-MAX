@@ -2,6 +2,9 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { LoginPage } from "./auth/LoginPage";
+import { FindOrganizationPage } from "./auth/FindOrganizationPage";
+import { ResetPasswordPage } from "./auth/ResetPasswordPage";
+import { VerifyEmailPage } from "./auth/VerifyEmailPage";
 import { AppShell } from "./layout/AppShell";
 import { DashboardHomePage } from "./pages/DashboardHomePage";
 import { TicketsPage } from "./pages/TicketsPage";
@@ -17,6 +20,9 @@ export function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/find-organization" element={<FindOrganizationPage />} />
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
               <Route index element={<DashboardHomePage />} />

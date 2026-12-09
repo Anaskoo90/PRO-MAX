@@ -5,11 +5,15 @@ from __future__ import annotations
 from fastapi import Depends, File, UploadFile
 from fastapi.responses import StreamingResponse
 
+from app.identity.application.email_change import EmailChangeService
 from app.identity.application.user_management import MAX_AVATAR_BYTES, UserManagementService
 from app.identity.domain.exceptions import InvalidAvatarError
 from app.identity.presentation import deps
 from app.identity.presentation.authorization import require_permission
 from app.identity.presentation.schemas import (
+    ChangeUsernameRequest,
+    ConfirmEmailChangeRequest,
+    RequestEmailChangeRequest,
     UpdatePreferencesRequest,
     UpdateProfileRequest,
     UserProfileResponse,
@@ -32,6 +36,7 @@ def _to_response(dto) -> UserProfileResponse:
         mfa_enabled=dto.mfa_enabled,
         avatar_storage_key=dto.avatar_storage_key,
         preferences=dto.preferences,
+        username=dto.username,
     )
 
 
@@ -51,6 +56,54 @@ async def update_my_profile(
     service: UserManagementService = Depends(deps.get_user_management_service),
 ) -> DataResponse[UserProfileResponse]:
     profile = await service.update_profile(user_id=claims.subject_user_id, display_name=request.display_name)
+    return DataResponse(data=_to_response(profile))
+
+
+# --- Self-service account changes ------------------------------------------------------
+# Every route below acts on the caller's own account (user and organization from the
+# access token). Bearer-token authentication only: the refresh cookie is scoped to
+# /api/v1/auth and is never sent here, so these routes need no CSRF token of their own.
+
+
+@router.put("/users/me/username", response_model=DataResponse[UserProfileResponse])
+async def change_my_username(
+    request: ChangeUsernameRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: UserManagementService = Depends(deps.get_user_management_service),
+) -> DataResponse[UserProfileResponse]:
+    profile = await service.change_username(
+        user_id=claims.subject_user_id, username=request.username
+    )
+    return DataResponse(data=_to_response(profile))
+
+
+@router.post("/users/me/email/change", status_code=202)
+async def request_my_email_change(
+    request: RequestEmailChangeRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: EmailChangeService = Depends(deps.get_email_change_service),
+) -> None:
+    """Accepted, not done: the email changes only after confirmation from the new address."""
+    await service.request_change(
+        user_id=claims.subject_user_id,
+        current_password=request.current_password,
+        new_email=request.new_email,
+    )
+
+
+@router.post(
+    "/users/me/email/change/confirm", response_model=DataResponse[UserProfileResponse]
+)
+async def confirm_my_email_change(
+    request: ConfirmEmailChangeRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: EmailChangeService = Depends(deps.get_email_change_service),
+) -> DataResponse[UserProfileResponse]:
+    profile = await service.confirm_change(
+        user_id=claims.subject_user_id,
+        raw_token=request.token,
+        current_session_id=claims.session_id,
+    )
     return DataResponse(data=_to_response(profile))
 
 

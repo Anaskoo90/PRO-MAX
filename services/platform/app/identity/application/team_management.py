@@ -5,13 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from app.identity.application import audit_events
+from app.identity.domain.audit import AuditEventCategory
+from app.identity.domain.events import TeamMemberAdded, TeamMemberRemoved
 from app.identity.domain.exceptions import (
     TeamHierarchyCycleError,
     TeamMembershipNotFoundError,
     TeamNotFoundError,
     UserNotFoundError,
 )
-from app.identity.domain.events import TeamMemberAdded, TeamMemberRemoved
 from app.identity.domain.team import Team, TeamMembership, TeamRole
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.events.integration_event import append_domain_events_to_outbox
@@ -49,13 +51,28 @@ class TeamService:
         self._dispatcher = dispatcher
 
     async def create_team(
-        self, *, org_id: OrgId, name: str, description: str = "", parent_team_id: EntityId | None = None
+        self,
+        *,
+        org_id: OrgId,
+        name: str,
+        description: str = "",
+        parent_team_id: EntityId | None = None,
+        actor_user_id: UserId | None = None,
     ) -> TeamDTO:
         async with self._uow_factory() as uow:
             if parent_team_id is not None:
                 await self._get_team_for_org(uow, team_id=parent_team_id, org_id=org_id)
             team = Team.create(org_id=org_id, name=name, description=description, parent_team_id=parent_team_id)
             await uow.teams.add(team)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_created", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+                metadata={
+                    "name": name,
+                    "parent_team_id": str(parent_team_id) if parent_team_id else None,
+                },
+            )
             events = team.pull_domain_events()
             await append_domain_events_to_outbox(uow.outbox, events, org_id=team.org_id)
             await uow.commit()
@@ -63,19 +80,41 @@ class TeamService:
             return _to_dto(team)
 
     async def update_team(
-        self, *, org_id: OrgId, team_id: EntityId, name: str | None, description: str | None
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        name: str | None,
+        description: str | None,
+        actor_user_id: UserId | None = None,
     ) -> TeamDTO:
         async with self._uow_factory() as uow:
             team = await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
             team.update(name=name, description=description)
             await uow.teams.update(team)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_updated", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+                metadata={
+                    "name_changed": name is not None,
+                    "description_changed": description is not None,
+                },
+            )
             events = team.pull_domain_events()
             await append_domain_events_to_outbox(uow.outbox, events, org_id=team.org_id)
             await uow.commit()
             await self._dispatcher.dispatch_all(events)
             return _to_dto(team)
 
-    async def set_parent(self, *, org_id: OrgId, team_id: EntityId, parent_team_id: EntityId | None) -> TeamDTO:
+    async def set_parent(
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        parent_team_id: EntityId | None,
+        actor_user_id: UserId | None = None,
+    ) -> TeamDTO:
         async with self._uow_factory() as uow:
             team = await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
 
@@ -96,24 +135,49 @@ class TeamService:
 
             team.set_parent(parent_team_id)
             await uow.teams.update(team)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_parent_changed", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+                metadata={
+                    "parent_team_id": str(parent_team_id) if parent_team_id else None
+                },
+            )
             events = team.pull_domain_events()
             await append_domain_events_to_outbox(uow.outbox, events, org_id=team.org_id)
             await uow.commit()
             await self._dispatcher.dispatch_all(events)
             return _to_dto(team)
 
-    async def delete_team(self, *, org_id: OrgId, team_id: EntityId) -> None:
+    async def delete_team(
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        actor_user_id: UserId | None = None,
+    ) -> None:
         async with self._uow_factory() as uow:
             team = await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
             team.delete()
             await uow.teams.update(team)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_deleted", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+            )
             events = team.pull_domain_events()
             await append_domain_events_to_outbox(uow.outbox, events, org_id=team.org_id)
             await uow.commit()
             await self._dispatcher.dispatch_all(events)
 
     async def add_member(
-        self, *, org_id: OrgId, team_id: EntityId, user_id: UserId, team_role: TeamRole = TeamRole.MEMBER
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        user_id: UserId,
+        team_role: TeamRole = TeamRole.MEMBER,
+        actor_user_id: UserId | None = None,
     ) -> TeamMembershipDTO:
         async with self._uow_factory() as uow:
             team = await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
@@ -125,6 +189,12 @@ class TeamService:
                 return _membership_to_dto(existing)
             membership = TeamMembership.create(team_id=team_id, user_id=user_id, team_role=team_role)
             await uow.team_memberships.add(membership)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_member_added", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+                metadata={"user_id": str(user_id), "team_role": team_role.value},
+            )
             event = TeamMemberAdded(
                 aggregate_id=team.id,
                 user_id=user_id,
@@ -136,25 +206,55 @@ class TeamService:
             return _membership_to_dto(membership)
 
     async def update_member_role(
-        self, *, org_id: OrgId, team_id: EntityId, user_id: UserId, team_role: TeamRole
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        user_id: UserId,
+        team_role: TeamRole,
+        actor_user_id: UserId | None = None,
     ) -> TeamMembershipDTO:
         async with self._uow_factory() as uow:
             await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
             membership = await uow.team_memberships.get(team_id, user_id)
             if membership is None:
                 raise TeamMembershipNotFoundError(team_id, user_id)
+            previous_role = membership.team_role
             membership.team_role = team_role
             await uow.team_memberships.update(membership)
+            await audit_events.record(
+                uow, org_id=org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_member_role_changed", actor_user_id=actor_user_id,
+                resource_type="team", resource_id=team_id,
+                metadata={
+                    "user_id": str(user_id),
+                    "from": getattr(previous_role, "value", str(previous_role)),
+                    "to": team_role.value,
+                },
+            )
             await uow.commit()
             return _membership_to_dto(membership)
 
-    async def remove_member(self, *, org_id: OrgId, team_id: EntityId, user_id: UserId) -> None:
+    async def remove_member(
+        self,
+        *,
+        org_id: OrgId,
+        team_id: EntityId,
+        user_id: UserId,
+        actor_user_id: UserId | None = None,
+    ) -> None:
         async with self._uow_factory() as uow:
             team = await self._get_team_for_org(uow, team_id=team_id, org_id=org_id)
             membership = await uow.team_memberships.get(team_id, user_id)
             if membership is None:
                 raise TeamMembershipNotFoundError(team_id, user_id)
             await uow.team_memberships.delete(membership.id)
+            await audit_events.record(
+                uow, org_id=team.org_id, category=AuditEventCategory.TEAM_CHANGE,
+                action="team_member_removed", actor_user_id=actor_user_id, resource_type="team",
+                resource_id=team.id,
+                metadata={"user_id": str(user_id)},
+            )
             event = TeamMemberRemoved(aggregate_id=team.id, user_id=user_id)
             await append_domain_events_to_outbox(uow.outbox, [event], org_id=team.org_id)
             await uow.commit()

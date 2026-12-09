@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from dataclasses import dataclass
 from typing import Protocol
 
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import (
+    EmailChangeRequest,
     EmailVerificationToken,
     MfaFactor,
     PasswordHistoryEntry,
@@ -20,6 +22,16 @@ from app.identity.domain.invitation import OrganizationInvitation
 from app.identity.domain.organization import Organization
 from app.identity.domain.rbac import Permission, Role, UserRoleAssignment
 from app.identity.domain.security_entities import TrustedDevice
+
+
+@dataclass(frozen=True, slots=True)
+class SignInOption:
+    """One organization an email address can sign in to (see list_sign_in_options_for_email)."""
+
+    user: User
+    org_name: str
+    org_slug: str
+    org_status: str
 from app.identity.domain.team import Team, TeamMembership
 from app.platform_core.api.sorting import SortField
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
@@ -37,6 +49,14 @@ class UserRepository(Protocol):
         about to update it (avoids the deadlock of upgrading a shared lock)."""
         ...
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None: ...
+    async def list_sign_in_options_for_email(self, email: str) -> list[SignInOption]:
+        """Cross-tenant on purpose: only for emailing the list to that same address."""
+        ...
+    async def get_by_username(self, org_id: OrgId, username: str) -> User | None: ...
+    async def update_identity(self, user: User) -> None:
+        """Optimistic update of a changed email or username, flushed at once: raises
+        UsernameTakenError / EmailAlreadyInUseError if a unique index rejects it."""
+        ...
     async def list_by_org(self, org_id: OrgId, *, offset: int = 0, limit: int = 50) -> list[User]: ...
     async def search(
         self,
@@ -115,6 +135,16 @@ class EmailVerificationTokenRepository(Protocol):
         """Atomically consume an unused, unexpired token; None if another request won."""
         ...
     async def invalidate_outstanding_for_user(self, user_id: EntityId) -> None: ...
+
+
+class EmailChangeRequestRepository(Protocol):
+    async def add(self, request: EmailChangeRequest) -> None: ...
+    async def get_by_token_hash(self, token_hash: str) -> EmailChangeRequest | None: ...
+    async def invalidate_outstanding_for_user(self, user_id: EntityId) -> None: ...
+    async def consume(self, request_id: EntityId) -> datetime | None:
+        """Atomically consume an unused, unexpired request; None if it was used, expired
+        or another request won."""
+        ...
 
 
 class PasswordResetTokenRepository(Protocol):

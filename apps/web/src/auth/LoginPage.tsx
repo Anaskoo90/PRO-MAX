@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiRequestError } from "@guilddesk/api-client";
 import { useAuth } from "./AuthContext";
+import { returnPathFromState } from "./returnPath";
 import styles from "./LoginPage.module.css";
 
 type Step = { kind: "credentials" } | { kind: "mfa"; challengeToken: string };
@@ -13,6 +14,8 @@ function errorMessage(err: unknown, fallback: string): string {
 export function LoginPage() {
   const { login, completeMfaChallenge } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = returnPathFromState(location.state);
 
   const [step, setStep] = useState<Step>({ kind: "credentials" });
   const [orgSlug, setOrgSlug] = useState("");
@@ -31,7 +34,7 @@ export function LoginPage() {
       if (outcome.requiresMfa && outcome.mfaChallengeToken) {
         setStep({ kind: "mfa", challengeToken: outcome.mfaChallengeToken });
       } else {
-        navigate("/", { replace: true });
+        navigate(returnTo, { replace: true });
       }
     } catch (err) {
       setError(errorMessage(err, "Unable to sign in. Please check your details and try again."));
@@ -47,7 +50,7 @@ export function LoginPage() {
     setIsSubmitting(true);
     try {
       await completeMfaChallenge(step.challengeToken, code.trim());
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(errorMessage(err, "That code didn't work. Please try again."));
     } finally {
@@ -95,7 +98,12 @@ export function LoginPage() {
             required
           />
         </label>
-        <p className={styles.hint}>Your organization's slug — ask an admin if you don't know it.</p>
+        <p className={styles.hint}>
+          Your organization's slug.{" "}
+          <Link to="/find-organization" state={{ email: email.trim() }}>
+            Forgot your organization?
+          </Link>
+        </p>
         <label className={styles.field}>
           Email
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
@@ -105,9 +113,25 @@ export function LoginPage() {
           <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
         </label>
         {error && <p className={styles.error}>{error}</p>}
+        {error?.includes("pending_verification") && (
+          <p className={styles.hint}>
+            Your email address isn't verified yet.{" "}
+            <Link to="/verify-email" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
+              Send a new verification link
+            </Link>
+          </p>
+        )}
         <button type="submit" disabled={isSubmitting}>
           {isSubmitting ? "Signing in…" : "Sign in"}
         </button>
+        <div className={styles.links}>
+          <Link to="/reset-password" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
+            Forgot your password?
+          </Link>
+          <Link to="/verify-email" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
+            Didn't get the verification email?
+          </Link>
+        </div>
       </form>
     </div>
   );

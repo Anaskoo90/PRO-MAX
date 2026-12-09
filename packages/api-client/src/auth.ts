@@ -42,6 +42,8 @@ export interface UserProfile {
   display_name: string;
   status: string;
   mfa_enabled: boolean;
+  /** Optional handle, unique within the organization (lower case); absent on older API versions. */
+  username?: string | null;
 }
 
 export interface Session {
@@ -112,6 +114,63 @@ export function createAuthApi(client: ApiClient) {
     async getMyProfile(): Promise<UserProfile> {
       const response = await client.get<DataResponse<UserProfile>>("/api/v1/users/me");
       return response.data;
+    },
+
+    /** PUT /users/me/username - 409 if another account in the organization has it. */
+    async changeUsername(username: string): Promise<UserProfile> {
+      const response = await client.put<DataResponse<UserProfile>>("/api/v1/users/me/username", { username });
+      return response.data;
+    },
+
+    /** POST /users/me/email/change - sends a confirmation link to the NEW address; the email
+     *  does not change until confirmEmailChange succeeds. */
+    async requestEmailChange(newEmail: string, currentPassword: string): Promise<void> {
+      await client.post<void>("/api/v1/users/me/email/change", {
+        new_email: newEmail,
+        current_password: currentPassword,
+      });
+    },
+
+    async confirmEmailChange(token: string): Promise<UserProfile> {
+      const response = await client.post<DataResponse<UserProfile>>("/api/v1/users/me/email/change/confirm", {
+        token,
+      });
+      return response.data;
+    },
+
+    /** POST /auth/email/resend-verification - public, for someone who cannot sign in yet.
+     *  Always succeeds the same way; it never says whether the account exists. */
+    async requestVerificationEmail(orgSlug: string, email: string): Promise<void> {
+      await client.post<void>("/api/v1/auth/email/resend-verification", { org_slug: orgSlug, email });
+    },
+
+    /** POST /users/me/email/verify - the emailed token is the credential; no login needed. */
+    async verifyEmail(token: string): Promise<void> {
+      await client.post<void>("/api/v1/users/me/email/verify", { token });
+    },
+
+    /** POST /auth/organizations/find - public; emails the organizations of that address to the
+     *  address itself. Always succeeds the same way. */
+    async findMyOrganizations(email: string): Promise<void> {
+      await client.post<void>("/api/v1/auth/organizations/find", { email });
+    },
+
+    /** POST /auth/password/forgot - public; always succeeds the same way. */
+    async requestPasswordReset(orgSlug: string, email: string): Promise<void> {
+      await client.post<void>("/api/v1/auth/password/forgot", { org_slug: orgSlug, email });
+    },
+
+    /** POST /auth/password/reset - sets the new password and ends every login of the account. */
+    async resetPassword(token: string, newPassword: string): Promise<void> {
+      await client.post<void>("/api/v1/auth/password/reset", { token, new_password: newPassword });
+    },
+
+    /** POST /users/me/password/change - ends every other login of the account. */
+    async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+      await client.post<void>("/api/v1/users/me/password/change", {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
     },
 
     async startTotpEnrollment(): Promise<TotpEnrollment> {

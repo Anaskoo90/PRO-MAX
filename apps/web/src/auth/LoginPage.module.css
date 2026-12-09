@@ -46,7 +46,8 @@
   color: var(--color-danger);
 }
 
-.card button[type="submit"] {
+.card button[type="submit"],
+.primary {
   margin-top: 8px;
   padding: 10px;
   border: none;
@@ -57,7 +58,15 @@
   cursor: pointer;
 }
 
-.card button[type="submit"]:disabled {
+.card button[type="submit"]:disabled,
+.primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.links {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.875rem;
 }

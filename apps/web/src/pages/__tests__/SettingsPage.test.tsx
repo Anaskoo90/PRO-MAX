@@ -22,6 +22,10 @@ vi.mock("../../api/apiClient", () => ({
       disableMfa: vi.fn(),
       listSessions: vi.fn(),
       revokeSession: vi.fn(),
+      changeUsername: vi.fn(),
+      requestEmailChange: vi.fn(),
+      confirmEmailChange: vi.fn(),
+      changePassword: vi.fn(),
     },
   },
 }));
@@ -216,5 +220,19 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Security" }));
 
     expect(await screen.findByText("No active sessions.")).toBeInTheDocument();
+  });
+
+  it("opens the Account tab from an email-change link, with the code filled in and removed from the URL", async () => {
+    window.history.replaceState(null, "", "/settings?email_change_token=emailed-code-123456");
+    vi.mocked(api.organizations.get).mockResolvedValue(SAMPLE_ORG);
+    vi.mocked(api.auth.getMyProfile).mockResolvedValue({
+      id: "u1", org_id: "org-1", email: "a@b.com", display_name: "A", status: "active", mfa_enabled: false, username: null,
+    });
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByLabelText("Confirmation code from the email")).toHaveValue("emailed-code-123456");
+    expect(window.location.search).toBe("");
+    expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
   });
 });

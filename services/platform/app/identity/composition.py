@@ -30,6 +30,7 @@ from app.identity.application.email_verification import EmailVerificationService
 from app.identity.application.mfa import MfaService
 from app.identity.application.organization_invitations import OrganizationInvitationService
 from app.identity.application.organization_management import OrganizationManagementService
+from app.identity.application.email_change import EmailChangeService
 from app.identity.application.password_management import PasswordManagementService
 from app.identity.application.rbac_engine import (
     PermissionEvaluator,
@@ -43,7 +44,10 @@ from app.identity.application.security import (
     BruteForcePolicy,
     DeviceTrustService,
     IpRestrictionChecker,
+    LoginThrottle,
+    RecoveryRequestLimiter,
     RedisRateLimitStore,
+    RegistrationLimiter,
     SecurityService,
     SuspiciousLoginDetector,
     SuspiciousLoginNotifier,
@@ -206,6 +210,7 @@ class IdentityModule:
             audit_logger=self.audit_logger,
             security_service=self.security_service,
             policy=self.auth_policy,
+            login_throttle=LoginThrottle(store=rate_limit_store),
         )
         # --- Expired-session cleanup (review finding C13) ---
         self.session_cleanup_service = SessionCleanupService(
@@ -259,12 +264,21 @@ class IdentityModule:
             audit_logger=self.audit_logger,
             file_storage=self.file_storage,
         )
+        recovery_limiter = RecoveryRequestLimiter(store=rate_limit_store)
         self.email_verification_service = EmailVerificationService(
             uow_factory=uow_factory,
             notification_dispatcher=self.notification_dispatcher,
             dispatcher=self.dispatcher,
             token_pepper=token_hash_pepper,
             verification_link_base_url=f"{web_app_base_url}/verify-email",
+            recovery_limiter=recovery_limiter,
+            sign_in_url=f"{web_app_base_url}/login",
+        )
+        # Current-password checks for account changes (password, email): at most 10 per
+        # user per 15 minutes, shared across replicas through Redis.
+        reauth_guard = BruteForceGuard(
+            store=rate_limit_store,
+            policy=BruteForcePolicy(max_attempts_per_window=10, window_seconds=900),
         )
         self.password_management_service = PasswordManagementService(
             uow_factory=uow_factory,
@@ -273,6 +287,17 @@ class IdentityModule:
             dispatcher=self.dispatcher,
             token_pepper=token_hash_pepper,
             reset_link_base_url=f"{web_app_base_url}/reset-password",
+            reauth_guard=reauth_guard,
+            recovery_limiter=recovery_limiter,
+        )
+        self.email_change_service = EmailChangeService(
+            uow_factory=uow_factory,
+            password_hasher=self.password_hasher,
+            notification_dispatcher=self.notification_dispatcher,
+            dispatcher=self.dispatcher,
+            token_pepper=token_hash_pepper,
+            confirmation_link_base_url=f"{web_app_base_url}/settings",
+            reauth_guard=reauth_guard,
         )
         self.mfa_service = MfaService(
             uow_factory=uow_factory,
@@ -289,6 +314,7 @@ class IdentityModule:
         )
         self.organization_management_service = OrganizationManagementService(
             uow_factory=uow_factory, password_hasher=self.password_hasher, dispatcher=self.dispatcher,
+            registration_limiter=RegistrationLimiter(store=rate_limit_store),
         )
         self.organization_invitation_service = OrganizationInvitationService(
             uow_factory=uow_factory,
@@ -355,6 +381,7 @@ class IdentityModule:
         container.register_instance(UserManagementService, self.user_management_service)
         container.register_instance(EmailVerificationService, self.email_verification_service)
         container.register_instance(PasswordManagementService, self.password_management_service)
+        container.register_instance(EmailChangeService, self.email_change_service)
         container.register_instance(MfaService, self.mfa_service)
         container.register_instance(JwtTokenService, self.token_service)
         container.register_instance(OrganizationManagementService, self.organization_management_service)
@@ -384,6 +411,7 @@ class IdentityModule:
         app.dependency_overrides[deps.get_oauth2_login_service] = lambda: self.oauth2_login_service
         app.dependency_overrides[deps.get_user_management_service] = lambda: self.user_management_service
         app.dependency_overrides[deps.get_email_verification_service] = lambda: self.email_verification_service
+        app.dependency_overrides[deps.get_email_change_service] = lambda: self.email_change_service
         app.dependency_overrides[deps.get_password_management_service] = lambda: self.password_management_service
         app.dependency_overrides[deps.get_mfa_service] = lambda: self.mfa_service
         app.dependency_overrides[deps.get_organization_management_service] = lambda: self.organization_management_service

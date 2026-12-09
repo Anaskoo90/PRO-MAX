@@ -16,11 +16,14 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from app.identity.application import audit_events
+from app.identity.application.security import BruteForceGuard, RecoveryRequestLimiter
 from app.identity.application.session_invalidation import end_other_logins
+from app.identity.domain.audit import AuditEventCategory
 from app.identity.domain.entities import PasswordHistoryEntry, PasswordResetToken
 from app.identity.domain.events import PasswordResetRequested
 from app.identity.domain.exceptions import (
-    InvalidCredentialsError,
+    CurrentPasswordIncorrectError,
     InvalidTokenError,
     PasswordReuseError,
     TokenAlreadyUsedError,
@@ -44,6 +47,9 @@ from app.platform_core.security.password_policy import DEFAULT_PASSWORD_POLICY, 
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import utcnow
 
+# Rate-limit key scope shared by every "confirm your current password" check.
+REAUTH_SCOPE = "reauth"
+
 _logger = get_logger("identity.password_management")
 class PasswordManagementService:
     def __init__(
@@ -58,8 +64,14 @@ class PasswordManagementService:
         history_check_depth: int = 5,
         max_password_age: timedelta = timedelta(days=90),
         reset_link_base_url: str = "https://app.guilddesk.local/reset-password",
+        reauth_guard: BruteForceGuard | None = None,
+        recovery_limiter: RecoveryRequestLimiter | None = None,
     ) -> None:
         self._uow_factory = uow_factory
+        # Throttles current-password checks per user (a stolen access token must not
+        # become an unlimited password-guessing oracle).
+        self._reauth_guard = reauth_guard
+        self._recovery_limiter = recovery_limiter
         self._password_hasher = password_hasher
         self._notification_dispatcher = notification_dispatcher
         self._dispatcher = dispatcher
@@ -97,17 +109,28 @@ class PasswordManagementService:
         new_password: str,
         current_session_id: EntityId | None = None,
     ) -> None:
+        if self._reauth_guard is not None:
+            await self._reauth_guard.check(ip_address=str(user_id), scope=REAUTH_SCOPE)
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
             if not self._password_hasher.verify(current_password, user.password_hash):
-                raise InvalidCredentialsError()
+                raise CurrentPasswordIncorrectError()
+            # The history only holds earlier passwords once they were changed; an account
+            # that never changed its password has none, so check the current one directly.
+            if new_password == current_password:
+                raise PasswordReuseError()
 
             await self._apply_new_password(uow, user, new_password)
             # Same transaction, after the user row update (its lock serializes with refresh).
             await end_other_logins(
                 uow, user=user, current_session_id=current_session_id, reason="password_change"
+            )
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_changed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
             )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(
@@ -118,11 +141,31 @@ class PasswordManagementService:
             await uow.commit()
             await self._dispatcher.dispatch_all(events)
 
-    async def request_password_reset(self, *, org_id: OrgId, email: str) -> None:
+    async def request_password_reset(
+        self,
+        *,
+        email: str,
+        org_id: OrgId | None = None,
+        org_slug: str | None = None,
+        ip_address: str | None = None,
+    ) -> None:
         """Always completes without revealing whether the email is
         registered — the response is identical either way; only the side
-        effect (an email being sent) differs."""
+        effect (an email being sent) differs. The organization is given by id or,
+        from the sign-in page where people know only the slug, by slug."""
+        if self._recovery_limiter is not None and ip_address is not None:
+            await self._recovery_limiter.check(
+                scope="password_reset",
+                org_key=str(org_id) if org_id is not None else (org_slug or ""),
+                email=email,
+                ip_address=ip_address,
+            )
         async with self._uow_factory() as uow:
+            if org_id is None:
+                org = await uow.organizations.get_by_slug((org_slug or "").strip().lower())
+                if org is None:
+                    return
+                org_id = OrgId(org.id)
             user = await uow.users.get_by_email(org_id, email.strip().lower())
             if user is None:
                 return
@@ -134,6 +177,12 @@ class PasswordManagementService:
                 PasswordResetToken.create(user_id=user.id, token_hash=token_hash)
             )
             event = PasswordResetRequested(aggregate_id=user.id)
+            # Only for an existing account (the caller's response is the same either way).
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_reset_requested", actor_user_id=None, resource_type="user",
+                resource_id=user.id, ip_address=ip_address,
+            )
             await append_domain_events_to_outbox(
                 uow.outbox,
                 [event],
@@ -204,6 +253,11 @@ class PasswordManagementService:
             # password update above: a rotation either committed before that lock (its successor
             # is visible here and revoked) or is waiting for it (it then finds its token revoked).
             await uow.sessions.revoke_all_for_user(user.id)
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_reset_completed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id, metadata={"all_sessions_revoked": True},
+            )
 
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(

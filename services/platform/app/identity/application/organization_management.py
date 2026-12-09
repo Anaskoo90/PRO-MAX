@@ -20,6 +20,7 @@ from typing import Any
 from uuid import UUID
 
 from app.identity.application.dtos import UserProfileDTO, user_to_profile_dto
+from app.identity.application.security import RegistrationLimiter
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import PasswordHistoryEntry, User, UserStatus
 from app.identity.domain.exceptions import (
@@ -72,16 +73,30 @@ class OrganizationManagementService:
         dispatcher: EventDispatcher,
         password_policy: PasswordPolicy = DEFAULT_PASSWORD_POLICY,
         owner_system_role_name: str = "org_owner",
+        registration_limiter: RegistrationLimiter | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._password_hasher = password_hasher
         self._dispatcher = dispatcher
         self._password_policy = password_policy
         self._owner_system_role_name = owner_system_role_name
+        self._registration_limiter = registration_limiter
 
     async def register_organization_with_owner(
-        self, *, org_name: str, slug: str, owner_email: str, owner_password: str, owner_display_name: str
+        self,
+        *,
+        org_name: str,
+        slug: str,
+        owner_email: str,
+        owner_password: str,
+        owner_display_name: str,
+        ip_address: str | None = None,
     ) -> tuple[OrganizationDTO, UUID]:
+        # First, before any validation or database work (see RegistrationLimiter).
+        if self._registration_limiter is not None:
+            await self._registration_limiter.check(
+                owner_email=owner_email, ip_address=ip_address or "unknown"
+            )
         violations = self._password_policy.violations(owner_password)
         if violations:
             raise WeakPasswordError(violations)

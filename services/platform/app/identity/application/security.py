@@ -24,6 +24,7 @@ from app.identity.domain.events import SuspiciousLoginDetected
 from app.identity.domain.exceptions import (
     BruteForceProtectionTriggeredError,
     IpAddressRestrictedError,
+    SignInThrottledError,
 )
 from app.identity.domain.security_entities import TrustedDevice
 from app.platform_core.logging.logger import get_logger
@@ -49,6 +50,8 @@ class RateLimitStore(Protocol):
 
     async def increment_and_get(self, key: str, *, window_seconds: int) -> int: ...
 
+    async def reset(self, key: str) -> None: ...
+
 
 class InMemoryRateLimitStore:
     def __init__(self) -> None:
@@ -61,6 +64,9 @@ class InMemoryRateLimitStore:
         hits.append(now)
         self._hits[key] = hits
         return len(hits)
+
+    async def reset(self, key: str) -> None:
+        self._hits.pop(key, None)
 
 
 class RedisRateLimitStore:
@@ -90,6 +96,9 @@ return current
         )
         return int(result)
 
+    async def reset(self, key: str) -> None:
+        await self._redis.delete(f"rate_limit:{key}")
+
 
 @dataclass(frozen=True, slots=True)
 class BruteForcePolicy:
@@ -112,6 +121,117 @@ class BruteForceGuard:
             raise BruteForceProtectionTriggeredError(
                 retry_after_seconds=self._policy.window_seconds
             )
+
+
+_RECOVERY_PER_TARGET = BruteForcePolicy(max_attempts_per_window=5, window_seconds=3600)
+_RECOVERY_PER_IP = BruteForcePolicy(max_attempts_per_window=30, window_seconds=3600)
+
+
+_LOGIN_PER_ACCOUNT_AND_IP = BruteForcePolicy(max_attempts_per_window=5, window_seconds=900)
+_LOGIN_PER_ACCOUNT = BruteForcePolicy(max_attempts_per_window=50, window_seconds=3600)
+
+
+class LoginThrottle:
+    """Sign-in limits per account, replacing the account-wide lock.
+
+    The old lock (5 wrong passwords from anywhere -> the account refused for 15 minutes,
+    checked before the password) let anyone who knew an organization and email lock its
+    owner out, and told them the account existed. Here every attempt is counted, atomically,
+    *before* the password is checked, under two keys:
+
+    - account + client IP: 5 attempts per 15 minutes. One source cannot keep guessing, and
+      other sources (the real owner) are unaffected.
+    - account, all sources: 50 attempts per hour, against distributed guessing.
+
+    The account key is a hash of (organization, email) as typed, computed whether or not
+    such an account exists, so refusals look the same for every email. A successful sign-in
+    clears that source's counter. Counting before the check (not after a failure) keeps the
+    limits exact under concurrent requests."""
+
+    def __init__(
+        self,
+        *,
+        store: RateLimitStore,
+        per_account_and_ip: BruteForcePolicy = _LOGIN_PER_ACCOUNT_AND_IP,
+        per_account: BruteForcePolicy = _LOGIN_PER_ACCOUNT,
+    ) -> None:
+        self._store = store
+        self._per_account_and_ip = per_account_and_ip
+        self._per_account = per_account
+
+    @staticmethod
+    def _account(org_id: object, email: str) -> str:
+        return hashlib.sha256(f"{org_id}|{email.strip().lower()}".encode()).hexdigest()
+
+    def _keys(self, org_id: object, email: str, ip_address: str) -> tuple[str, str]:
+        account = self._account(org_id, email)
+        return f"login_account_ip:{account}:{ip_address}", f"login_account:{account}"
+
+    async def register_attempt(self, *, org_id: object, email: str, ip_address: str) -> None:
+        source_key, account_key = self._keys(org_id, email, ip_address)
+        from_source = await self._store.increment_and_get(
+            source_key, window_seconds=self._per_account_and_ip.window_seconds
+        )
+        overall = await self._store.increment_and_get(
+            account_key, window_seconds=self._per_account.window_seconds
+        )
+        if from_source > self._per_account_and_ip.max_attempts_per_window:
+            raise SignInThrottledError(retry_after_seconds=self._per_account_and_ip.window_seconds)
+        if overall > self._per_account.max_attempts_per_window:
+            raise SignInThrottledError(retry_after_seconds=self._per_account.window_seconds)
+
+    async def clear_after_success(self, *, org_id: object, email: str, ip_address: str) -> None:
+        source_key, _ = self._keys(org_id, email, ip_address)
+        await self._store.reset(source_key)
+
+
+_REGISTRATION_PER_IP = BruteForcePolicy(max_attempts_per_window=5, window_seconds=3600)
+_REGISTRATION_PER_EMAIL = BruteForcePolicy(max_attempts_per_window=3, window_seconds=86400)
+
+
+class RegistrationLimiter:
+    """Limits for the public organization registration: per client IP and per owner email
+    (a hash of it, never the address itself). Every attempt counts, before any check or
+    database work, so the refusal says nothing about which slugs or emails exist."""
+
+    def __init__(
+        self,
+        *,
+        store: RateLimitStore,
+        per_ip: BruteForcePolicy = _REGISTRATION_PER_IP,
+        per_email: BruteForcePolicy = _REGISTRATION_PER_EMAIL,
+    ) -> None:
+        self._per_ip = BruteForceGuard(store=store, policy=per_ip)
+        self._per_email = BruteForceGuard(store=store, policy=per_email)
+
+    async def check(self, *, owner_email: str, ip_address: str) -> None:
+        email_key = hashlib.sha256(owner_email.strip().lower().encode()).hexdigest()
+        await self._per_ip.check(ip_address=ip_address, scope="register_ip")
+        await self._per_email.check(ip_address=email_key, scope="register_email")
+
+
+class RecoveryRequestLimiter:
+    """Limits for the public account-recovery endpoints (resend verification, forgot
+    password). Two independent limits: per client IP, and per target account (organization
+    + email) so one mailbox cannot be flooded from many IPs. The target key is a hash, so no
+    email address is stored in Redis keys. Exceeding either raises the same error whether
+    or not the account exists, so the limit reveals nothing about which accounts exist."""
+
+    def __init__(
+        self,
+        *,
+        store: RateLimitStore,
+        per_target: BruteForcePolicy = _RECOVERY_PER_TARGET,
+        per_ip: BruteForcePolicy = _RECOVERY_PER_IP,
+    ) -> None:
+        self._per_target = BruteForceGuard(store=store, policy=per_target)
+        self._per_ip = BruteForceGuard(store=store, policy=per_ip)
+
+    async def check(self, *, scope: str, org_key: str, email: str, ip_address: str) -> None:
+        normalized = f"{org_key.strip().lower()}|{email.strip().lower()}"
+        target = hashlib.sha256(normalized.encode()).hexdigest()
+        await self._per_ip.check(ip_address=ip_address, scope=f"{scope}_ip")
+        await self._per_target.check(ip_address=target, scope=f"{scope}_target")
 
 
 class IpRestrictionChecker:
