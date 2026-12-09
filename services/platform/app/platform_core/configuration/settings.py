@@ -274,6 +274,13 @@ class PlatformSettings(BaseSettings):
                     f"trusted_proxy_cidrs contains an invalid network: {cidr!r} "
                     "(a host address, or a network address without host bits)"
                 ) from exc
+            if isinstance(network, ipaddress.IPv6Network) and network.network_address.scope_id:
+                # The zone ("%eth0") is ignored when addresses are compared, so the entry would
+                # trust that address on every interface: refuse it instead (review L2).
+                raise ValueError(
+                    f"trusted_proxy_cidrs: {cidr!r} has an IPv6 zone index; list the "
+                    "address without it"
+                )
             if isinstance(network, ipaddress.IPv6Network) and network.subnet_of(_IPV4_MAPPED):
                 raise ValueError(
                     f"trusted_proxy_cidrs: write {cidr!r} as an IPv4 address or network"

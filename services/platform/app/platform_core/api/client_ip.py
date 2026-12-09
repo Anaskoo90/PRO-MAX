@@ -48,8 +48,13 @@ UNKNOWN_CLIENT_IP = "unknown"
 
 
 def parse_trusted_proxies(cidrs: Iterable[str]) -> tuple[IpNetwork, ...]:
-    """Parse CIDRs (or bare addresses). Raises ValueError on anything invalid."""
-    return tuple(ipaddress.ip_network(cidr.strip(), strict=False) for cidr in cidrs)
+    """Parse CIDRs (or bare addresses). Raises ValueError on anything invalid, including an
+    IPv6 zone index, which membership checks would silently ignore."""
+    networks = tuple(ipaddress.ip_network(cidr.strip(), strict=False) for cidr in cidrs)
+    for network in networks:
+        if isinstance(network, ipaddress.IPv6Network) and network.network_address.scope_id:
+            raise ValueError(f"a trusted proxy cannot have an IPv6 zone index: {network}")
+    return networks
 
 
 def _normalise(address: IpAddress) -> IpAddress:

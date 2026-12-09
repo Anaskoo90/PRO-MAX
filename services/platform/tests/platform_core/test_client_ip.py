@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import pathlib
+import re
+import shlex
+
 import pytest
 from app.platform_core.api.client_ip import (
     UNKNOWN_CLIENT_IP,
@@ -114,6 +119,20 @@ def test_a_very_long_header_is_handled_in_linear_time() -> None:
     assert resolve_client_ip(LB4, [", ".join(["203.0.113.11"] * 5000)], PROXIES) == "203.0.113.11"
 
 
+@pytest.mark.parametrize("bad", ["unknown", "", "_hidden", "garbage"])
+def test_a_bad_entry_written_by_a_trusted_proxy_resolves_to_that_proxy_never_to_a_client_value(
+    bad: str,
+) -> None:
+    # Review L3: the proxy itself wrote a non-address (nginx "unknown", an obfuscated
+    # identifier). The walk stops there and the request is counted under that proxy. It never
+    # falls through to the client-written values on the left, which could be anything.
+    header = f"6.6.6.6, 198.51.100.7, {bad}"
+    assert resolve_client_ip(LB4, [header], PROXIES) == LB4
+    assert resolve_client_ip(LB4, ["6.6.6.6, 198.51.100.7", bad], PROXIES) == LB4
+    # A bad entry the client wrote (left of the address the proxy appended) changes nothing.
+    assert resolve_client_ip(LB4, [f"{bad}, 198.51.100.7"], PROXIES) == "198.51.100.7"
+
+
 # --- settings validation ------------------------------------------------------------------------
 
 
@@ -191,3 +210,64 @@ def test_production_requires_secure_auth_cookies() -> None:
         _production(auth_cookie_secure=False)
     assert _production().auth_cookie_secure
     assert _production().auth_cookie_samesite == "strict"
+
+
+@pytest.mark.parametrize(
+    ("scoped", "plain"),
+    [
+        ("fe80::1%eth0", "fe80::1"),
+        ("fe80::1%eth0/128", "fe80::1/128"),
+        ("fe80::%1/64", "fe80::/64"),
+        ("2001:db8:ffff::10%lo", "2001:db8:ffff::10"),
+    ],
+)
+def test_settings_refuse_ipv6_zone_indexes_instead_of_ignoring_them(
+    scoped: str, plain: str
+) -> None:
+    # Review L2: membership checks ignore the zone, so "fe80::1%eth0" would trust fe80::1 on
+    # every interface. The same address without the zone is still accepted.
+    with pytest.raises(ValidationError, match="zone index"):
+        _settings(trusted_proxy_cidrs=[scoped])
+    with pytest.raises(ValueError, match="zone index"):
+        parse_trusted_proxies([scoped])
+    assert _settings(trusted_proxy_cidrs=[plain]).trusted_proxy_cidrs == [plain]
+
+
+# --- how uvicorn is started (review L1) -----------------------------------------------------------
+
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+
+
+def _uvicorn_args(command: str) -> list[str]:
+    args = shlex.split(command)
+    return args[args.index("uvicorn") + 1 :]
+
+
+def _task_commands(task: str) -> list[str]:
+    text = (_REPO_ROOT / "Taskfile.yml").read_text(encoding="utf-8")
+    block = re.search(rf"^  {re.escape(task)}:\n((?:    .*\n|\s*\n)+)", text, re.M)
+    assert block, f"task {task} not found in Taskfile.yml"
+    return [m.group(1) for m in re.finditer(r"^\s+- (.+)$", block.group(1), re.M)]
+
+
+def _assert_uvicorn_ignores_proxy_headers(args: list[str]) -> None:
+    # uvicorn trusts X-Forwarded-For from 127.0.0.1 by default and rewrites the peer before
+    # client_ip.py sees it, so every way the API is started must switch that off.
+    assert "--no-proxy-headers" in args
+    assert "--proxy-headers" not in args
+    assert not any(a.startswith("--forwarded-allow-ips") for a in args)
+
+
+def test_the_local_dev_api_task_disables_uvicorn_proxy_headers() -> None:
+    commands = [c for c in _task_commands("dev:api") if "uvicorn" in c]
+    assert commands, "dev:api no longer starts uvicorn"
+    for command in commands:
+        _assert_uvicorn_ignores_proxy_headers(_uvicorn_args(command))
+
+
+def test_the_container_image_disables_uvicorn_proxy_headers() -> None:
+    dockerfile = (_REPO_ROOT / "services/platform/Dockerfile").read_text(encoding="utf-8")
+    cmd = re.search(r"^CMD (\[.*\])$", dockerfile, re.M)
+    assert cmd, "Dockerfile CMD not found"
+    args = json.loads(cmd.group(1))
+    _assert_uvicorn_ignores_proxy_headers(args[args.index("uvicorn") + 1 :])
