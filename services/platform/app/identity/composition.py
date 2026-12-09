@@ -44,6 +44,7 @@ from app.identity.application.security import (
     BruteForcePolicy,
     DeviceTrustService,
     IpRestrictionChecker,
+    LoginThrottle,
     RecoveryRequestLimiter,
     RedisRateLimitStore,
     SecurityService,
@@ -208,6 +209,7 @@ class IdentityModule:
             audit_logger=self.audit_logger,
             security_service=self.security_service,
             policy=self.auth_policy,
+            login_throttle=LoginThrottle(store=rate_limit_store),
         )
         # --- Expired-session cleanup (review finding C13) ---
         self.session_cleanup_service = SessionCleanupService(

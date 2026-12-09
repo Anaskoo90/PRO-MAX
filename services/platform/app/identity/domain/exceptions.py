@@ -325,6 +325,19 @@ class IpAddressRestrictedError(BusinessRuleViolationError):
         super().__init__("ip_address_restricted", f"Access from '{ip_address}' is not permitted for this organization")
 
 
+class SignInThrottledError(BusinessRuleViolationError):
+    """Too many sign-in attempts for one account (see LoginThrottle). The same message for
+    every email, existing or not."""
+
+    code = ErrorCode.FORBIDDEN
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__(
+            "sign_in_throttled", "Too many sign-in attempts. Please try again later."
+        )
+        self.retry_after_seconds = retry_after_seconds
+
+
 class BruteForceProtectionTriggeredError(BusinessRuleViolationError):
     code = ErrorCode.FORBIDDEN
 
