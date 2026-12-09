@@ -87,6 +87,8 @@ def session_to_domain(row: SessionOrmModel) -> Session:
         created_at=row.created_at,
         expires_at=row.expires_at,
         revoked_at=row.revoked_at,
+        family_id=EntityId(row.family_id),
+        rotated_at=row.rotated_at,
     )
 
 
@@ -99,6 +101,8 @@ def session_to_orm(entity: Session, row: SessionOrmModel | None = None) -> Sessi
     row.remember_me = entity.remember_me
     row.expires_at = entity.expires_at
     row.revoked_at = entity.revoked_at
+    row.family_id = entity.family_id
+    row.rotated_at = entity.rotated_at
     return row
 
 

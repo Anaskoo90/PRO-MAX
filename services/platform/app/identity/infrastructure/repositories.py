@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, or_, select, update
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.identity.domain.entities import (
@@ -23,7 +26,7 @@ from app.identity.infrastructure.orm_models import (
     UserOrmModel,
 )
 from app.platform_core.api.sorting import SortField
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import utcnow
 
@@ -42,6 +45,26 @@ class SqlAlchemyUserRepository:
 
     async def get_by_id(self, user_id: EntityId) -> User | None:
         row = await self._session.get(UserOrmModel, user_id)
+        return mappers.user_to_domain(row) if row and row.deleted_at is None else None
+
+    async def get_by_id_for_share(self, user_id: EntityId) -> User | None:
+        stmt = (
+            select(UserOrmModel)
+            .where(UserOrmModel.id == user_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return mappers.user_to_domain(row) if row and row.deleted_at is None else None
+
+    async def get_by_id_for_update(self, user_id: EntityId) -> User | None:
+        stmt = (
+            select(UserOrmModel)
+            .where(UserOrmModel.id == user_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
         return mappers.user_to_domain(row) if row and row.deleted_at is None else None
 
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None:
@@ -102,11 +125,9 @@ class SqlAlchemyUserRepository:
         """Optimistic-lock update: `user.version` is the version the
         aggregate was loaded with. If the stored row has since moved past
         it, this is a concurrent modification — raise rather than overwrite."""
-        row = await self._session.get(UserOrmModel, user.id)
-        if row is None:
-            raise ValueError(f"User {user.id} not found for update")
-        if row.version != user.version:
-            raise ConcurrencyConflictError("User", user.id)
+        row = await claim_version(
+            self._session, UserOrmModel, user.id, user.version, entity_name="User"
+        )
         mappers.user_to_orm(user, row)
         row.version = user.version + 1
         user.version += 1
@@ -121,7 +142,13 @@ class SqlAlchemySessionRepository:
         return mappers.session_to_domain(row) if row else None
 
     async def get_by_refresh_token_hash(self, refresh_token_hash: str) -> Session | None:
-        stmt = select(SessionOrmModel).where(SessionOrmModel.refresh_token_hash == refresh_token_hash)
+        # populate_existing: a diagnostic re-read inside one transaction (e.g. after losing a
+        # rotation race) must see the committed state, not a row the identity map cached earlier.
+        stmt = (
+            select(SessionOrmModel)
+            .where(SessionOrmModel.refresh_token_hash == refresh_token_hash)
+            .execution_options(populate_existing=True)
+        )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return mappers.session_to_domain(row) if row else None
 
@@ -148,6 +175,196 @@ class SqlAlchemySessionRepository:
             .execution_options(synchronize_session=False)
         )
         return len((await self._session.execute(stmt)).all())
+
+    async def claim_for_rotation(self, refresh_token_hash: str) -> Session | None:
+        """The single arbiter of "who spends this refresh token": one conditional UPDATE that ends
+        the live session and marks it rotated. It takes the row lock, so a concurrent request with
+        the same token waits for this transaction and then matches nothing (READ COMMITTED
+        re-evaluates the predicate) - a token can be claimed exactly once."""
+        now = utcnow()
+        stmt = (
+            update(SessionOrmModel)
+            .where(
+                SessionOrmModel.refresh_token_hash == refresh_token_hash,
+                SessionOrmModel.revoked_at.is_(None),
+                SessionOrmModel.expires_at > now,
+            )
+            .values(revoked_at=now, rotated_at=now)
+            .returning(SessionOrmModel)
+            .execution_options(synchronize_session=False, populate_existing=True)
+        )
+        row = (await self._session.execute(stmt)).scalars().first()
+        return mappers.session_to_domain(row) if row else None
+
+    async def revoke_family(self, family_id: EntityId) -> int:
+        """Revoke every live session of a family (at most one, by DB constraint); not a rotation."""
+        stmt = (
+            update(SessionOrmModel)
+            .where(SessionOrmModel.family_id == family_id, SessionOrmModel.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
+
+    async def lock_family(self, family_id: EntityId) -> None:
+        # Transaction-scoped advisory lock keyed on the family id: it exists independently of
+        # any row, so it also covers the successor a concurrent rotation has not inserted yet
+        # (a row lock on a live session cannot: a revocation that runs on a snapshot taken
+        # before that insert never sees the new row).
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"identity.session_family:{family_id}"},
+        )
+
+    async def revoke_all_for_user_except_family(
+        self, user_id: EntityId, keep_family_id: EntityId | None
+    ) -> int:
+        """Revoke every live session of the user except those of ``keep_family_id`` (None:
+        revoke all), in one statement."""
+        conditions = [SessionOrmModel.user_id == user_id, SessionOrmModel.revoked_at.is_(None)]
+        if keep_family_id is not None:
+            conditions.append(SessionOrmModel.family_id != keep_family_id)
+        stmt = (
+            update(SessionOrmModel)
+            .where(*conditions)
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
+
+    async def revoke_all_for_user(self, user_id: EntityId) -> int:
+        stmt = (
+            update(SessionOrmModel)
+            .where(SessionOrmModel.user_id == user_id, SessionOrmModel.revoked_at.is_(None))
+            .values(revoked_at=utcnow())
+            .returning(SessionOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len((await self._session.execute(stmt)).all())
+
+    async def delete_dead_families(
+        self,
+        *,
+        now: datetime,
+        keep_normal: timedelta,
+        keep_remember_me: timedelta,
+        limit: int,
+        lock_timeout_ms: int,
+        exclude_family_ids: Sequence[EntityId] = (),
+    ) -> tuple[int, int, list[EntityId]] | None:
+        """Delete up to ``limit`` whole token families that can never be used again.
+
+        A family qualifies only if (a) its root - the login's first session - was created
+        longer ago than the absolute lifetime plus retention (``keep_*``), and (b) none of its
+        sessions is live (unrevoked and unexpired), re-checked inside the DELETE itself. Live
+        sessions are never deleted, a family's root is never deleted before the family's
+        absolute deadline, and rotated rows of a living family stay (replay detection needs
+        them).
+
+        Locking (review finding L1): every row of a candidate family is locked with
+        FOR UPDATE SKIP LOCKED, and only families whose rows were ALL obtained are deleted.
+        A family with any row locked by another transaction is skipped - returned so the
+        caller excludes it for the rest of the run - instead of making the batch wait and
+        time out, which used to stop the whole cleanup behind one lock.
+
+        Returns (families deleted, rows deleted, families skipped because locked), or None if
+        another cleanup holds the cluster-wide cleanup lock.
+        """
+        acquired = (
+            await self._session.execute(
+                text("SELECT pg_try_advisory_xact_lock(hashtextextended('identity.session_cleanup', 0))")
+            )
+        ).scalar_one()
+        if not acquired:
+            return None
+        await self._session.execute(text(f"SET LOCAL lock_timeout = '{int(lock_timeout_ms)}ms'"))
+        params = {
+            "now": now,
+            "keep_normal": keep_normal,
+            "keep_remember_me": keep_remember_me,
+            "limit": limit,
+            "exclude": [str(family_id) for family_id in exclude_family_ids],
+        }
+        candidates = [
+            row.family_id
+            for row in (
+                await self._session.execute(
+                    text(
+                        """
+                        SELECT root.family_id
+                        FROM identity.sessions AS root
+                        WHERE root.id = root.family_id
+                          AND root.family_id <> ALL(CAST(:exclude AS uuid[]))
+                          AND root.created_at < CAST(:now AS timestamptz)
+                              - CASE WHEN root.remember_me THEN CAST(:keep_remember_me AS interval)
+                                     ELSE CAST(:keep_normal AS interval) END
+                          AND NOT EXISTS (
+                              SELECT 1 FROM identity.sessions AS live
+                              WHERE live.family_id = root.family_id
+                                AND live.revoked_at IS NULL
+                                AND live.expires_at > CAST(:now AS timestamptz))
+                        ORDER BY root.created_at
+                        LIMIT :limit
+                        FOR UPDATE OF root SKIP LOCKED
+                        """
+                    ),
+                    params,
+                )
+            ).all()
+        ]
+        if not candidates:
+            return 0, 0, []
+        family_ids = [str(family_id) for family_id in candidates]
+        totals = {
+            row.family_id: row.total
+            for row in (
+                await self._session.execute(
+                    text(
+                        "SELECT family_id, count(*) AS total FROM identity.sessions "
+                        "WHERE family_id = ANY(CAST(:families AS uuid[])) GROUP BY family_id"
+                    ),
+                    {"families": family_ids},
+                )
+            ).all()
+        }
+        obtained = {
+            row.family_id: row.locked
+            for row in (
+                await self._session.execute(
+                    text(
+                        "SELECT family_id, count(*) AS locked FROM ("
+                        "  SELECT family_id FROM identity.sessions "
+                        "  WHERE family_id = ANY(CAST(:families AS uuid[])) "
+                        "  FOR UPDATE SKIP LOCKED) AS l GROUP BY family_id"
+                    ),
+                    {"families": family_ids},
+                )
+            ).all()
+        }
+        complete = [f for f in candidates if obtained.get(f, 0) == totals.get(f, 0)]
+        skipped = [f for f in candidates if f not in complete]
+        rows = []
+        if complete:
+            rows = (
+                await self._session.execute(
+                    text(
+                        """
+                        DELETE FROM identity.sessions AS s
+                        WHERE s.family_id = ANY(CAST(:families AS uuid[]))
+                          AND NOT EXISTS (
+                              SELECT 1 FROM identity.sessions AS live
+                              WHERE live.family_id = s.family_id
+                                AND live.revoked_at IS NULL
+                                AND live.expires_at > CAST(:now AS timestamptz))
+                        RETURNING s.family_id
+                        """
+                    ),
+                    {"families": [str(f) for f in complete], "now": now},
+                )
+            ).all()
+        return len({row.family_id for row in rows}), len(rows), skipped
 
     async def add(self, session: Session) -> None:
         self._session.add(mappers.session_to_orm(session))
@@ -201,6 +418,24 @@ class SqlAlchemyEmailVerificationTokenRepository:
     async def add(self, token: EmailVerificationToken) -> None:
         self._session.add(mappers.email_verification_token_to_orm(token))
 
+    async def consume(self, token_id: EntityId) -> datetime | None:
+        """Atomically consume the token: one conditional UPDATE that matches only an unused,
+        unexpired token and takes its row lock, so of two concurrent requests exactly one gets
+        a timestamp back; the other waits, re-evaluates the predicate and gets None."""
+        now = utcnow()
+        stmt = (
+            update(EmailVerificationTokenOrmModel)
+            .where(
+                EmailVerificationTokenOrmModel.id == token_id,
+                EmailVerificationTokenOrmModel.consumed_at.is_(None),
+                EmailVerificationTokenOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(EmailVerificationTokenOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def update(self, token: EmailVerificationToken) -> None:
         row = await self._session.get(EmailVerificationTokenOrmModel, token.id)
         if row is None:
@@ -232,6 +467,24 @@ class SqlAlchemyPasswordResetTokenRepository:
 
     async def add(self, token: PasswordResetToken) -> None:
         self._session.add(mappers.password_reset_token_to_orm(token))
+
+    async def consume(self, token_id: EntityId) -> datetime | None:
+        """Atomically consume the token: one conditional UPDATE that matches only an unused,
+        unexpired token and takes its row lock, so of two concurrent requests exactly one gets
+        a timestamp back; the other waits, re-evaluates the predicate and gets None."""
+        now = utcnow()
+        stmt = (
+            update(PasswordResetTokenOrmModel)
+            .where(
+                PasswordResetTokenOrmModel.id == token_id,
+                PasswordResetTokenOrmModel.consumed_at.is_(None),
+                PasswordResetTokenOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(PasswordResetTokenOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def update(self, token: PasswordResetToken) -> None:
         row = await self._session.get(PasswordResetTokenOrmModel, token.id)

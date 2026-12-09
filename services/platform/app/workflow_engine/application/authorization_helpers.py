@@ -40,6 +40,12 @@ class WorkflowAuthorization:
         member = await self._project_context.get_member(project_id=project_id, user_id=user_id)
         return member is not None and member.status == "active" and member.role in _MANAGING_ROLES
 
+    async def list_managing_member_ids(self, *, project_id: EntityId) -> list[UserId]:
+        members = await self._project_context.list_members(project_id=project_id)
+        return [
+            m.user_id for m in members if m.status == "active" and m.role in _MANAGING_ROLES
+        ]
+
     async def can_view(self, *, project_id: EntityId, org_id: OrgId, user_id: UserId) -> bool:
         project = await self.assert_project_accessible(project_id=project_id, org_id=org_id)
         if await self._permission_checker.has_permission(

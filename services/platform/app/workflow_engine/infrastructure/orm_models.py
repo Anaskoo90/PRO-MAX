@@ -6,8 +6,19 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 _WORKFLOW_STATUS_CHECK = "status IN ('active','archived')"
@@ -24,6 +35,11 @@ _CONDITION_TYPE_CHECK = "condition_type IN ('status','priority','label','assigne
 _CONDITION_OPERATOR_CHECK = "operator IN ('equals','not_equals','in','contains')"
 _PENDING_STATUS_CHECK = "status IN ('pending','executed','failed','cancelled')"
 _APPROVAL_STATUS_CHECK = "status IN ('pending','approved','rejected')"
+# A pending request has no decider; a decided one always records who decided and when.
+_APPROVAL_DECISION_CONSISTENT_CHECK = (
+    "(status = 'pending' AND decided_by IS NULL AND decided_at IS NULL) OR "
+    "(status <> 'pending' AND decided_by IS NOT NULL AND decided_at IS NOT NULL)"
+)
 _ACTIVITY_ENTRY_TYPE_CHECK = "entry_type IN ('comment','activity_log')"
 
 
@@ -211,6 +227,15 @@ class WorkflowApprovalRequestOrmModel(WorkflowEngineBase):
     __table_args__ = (
         Index("ix_workflow_approval_requests_transition_task", "transition_id", "task_id"),
         CheckConstraint(_APPROVAL_STATUS_CHECK, name="ck_workflow_approval_requests_status"),
+        CheckConstraint(
+            _APPROVAL_DECISION_CONSISTENT_CHECK,
+            name="ck_workflow_approval_requests_decision_consistent",
+        ),
+        # Migration 0019: the requester can never be the approver.
+        CheckConstraint(
+            "status <> 'approved' OR decided_by IS DISTINCT FROM requested_by",
+            name="ck_workflow_approval_requests_no_self_approval",
+        ),
         {"schema": "workflow_engine"},
     )
 

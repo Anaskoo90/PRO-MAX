@@ -26,7 +26,9 @@ from app.workflow_engine.domain.exceptions import (
     ConditionsNotMetError,
     InsufficientWorkflowPermissionError,
     InvalidTransitionError,
+    NoIndependentApproverError,
     ProjectNotAccessibleError,
+    SelfApprovalNotAllowedError,
     TaskAlreadyEnrolledError,
     TaskNotAccessibleError,
     TaskNotEnrolledError,
@@ -37,6 +39,7 @@ from app.workflow_engine.domain.exceptions import (
 
 from tests.workflow_engine.unit.fakes import (
     DenyAllPermissionChecker,
+    FakeApproverDirectory,
     FakeBoardsContext,
     FakeProjectContext,
     FakeTasksContext,
@@ -51,11 +54,15 @@ def context():
     org_id = OrgId(new_uuid7())
     project_id = EntityId(new_uuid7())
     actor_id = UserId(new_uuid7())
+    approver_id = UserId(new_uuid7())  # a second member, for approval rules (no self-approval)
     task_id = EntityId(new_uuid7())
     uow = FakeWorkflowEngineUnitOfWork()
     project_context = FakeProjectContext(
         project=ProjectSummary(id=project_id, org_id=org_id, workspace_id=new_uuid7(), status="active"),
-        members=[ProjectMemberSummary(user_id=actor_id, role="owner", status="active")],
+        members=[
+            ProjectMemberSummary(user_id=actor_id, role="owner", status="active"),
+            ProjectMemberSummary(user_id=approver_id, role="owner", status="active"),
+        ],
     )
     tasks_context = FakeTasksContext(
         tasks=[TaskSummary(id=task_id, project_id=project_id, org_id=org_id, title="Demo", status="todo", priority="high", assignee_ids=(), label_ids=())]
@@ -73,14 +80,18 @@ def context():
         tasks_context=tasks_context, notification_dispatcher=None, user_directory=FakeUserDirectory(),
         webhook_executor=FakeWebhookExecutor(),
     )
+    approver_directory = FakeApproverDirectory([actor_id, approver_id])
     execution_service = WorkflowExecutionService(
         uow_factory=lambda: uow, dispatcher=dispatcher, permission_checker=permission_checker, project_context=project_context,
         tasks_context=tasks_context, boards_context=boards_context, rule_evaluator=rule_evaluator, action_executor=action_executor,
+        approver_directory=approver_directory,
     )
     return {
         "uow": uow, "workflow_service": workflow_service, "state_service": state_service,
         "transition_service": transition_service, "execution_service": execution_service, "tasks_context": tasks_context,
         "project_id": project_id, "org_id": org_id, "actor_id": actor_id, "task_id": task_id,
+        "approver_id": approver_id, "approver_directory": approver_directory,
+        "project_context": project_context,
     }
 
 
@@ -220,7 +231,13 @@ async def test_required_approval_rule_blocks_until_approved(context) -> None:
         await context["execution_service"].execute_transition(workflow_id=workflow.id, task_id=context["task_id"], transition_id=transition.id, actor_user_id=context["actor_id"])
 
     approval = await context["execution_service"].request_approval(transition_id=transition.id, task_id=context["task_id"], actor_user_id=context["actor_id"])
-    await context["execution_service"].decide_approval(approval_id=approval.id, actor_user_id=context["actor_id"], approved=True)
+    with pytest.raises(SelfApprovalNotAllowedError):  # the requester cannot satisfy the gate
+        await context["execution_service"].decide_approval(
+            approval_id=approval.id, actor_user_id=context["actor_id"], approved=True
+        )
+    await context["execution_service"].decide_approval(
+        approval_id=approval.id, actor_user_id=context["approver_id"], approved=True
+    )
 
     result = await context["execution_service"].execute_transition(workflow_id=workflow.id, task_id=context["task_id"], transition_id=transition.id, actor_user_id=context["actor_id"])
     assert result.current_state_id == done.id
@@ -420,3 +437,87 @@ async def test_delayed_action_is_scheduled_not_executed_immediately(context) -> 
     assert len(pending) == 1
     assert pending[0].status.value == "pending"
     assert pending[0].actor_user_id == context["actor_id"]
+
+
+# --- approvals need someone other than the requester (follow-up to M4) ----------------------
+
+
+def _only_the_requester(context) -> list:
+    return [m for m in context["project_context"].members if m.user_id == context["actor_id"]]
+
+
+async def _request(context):
+    workflow, _todo, _done, transition = await _make_simple_workflow(context)
+    return transition, lambda: context["execution_service"].request_approval(
+        transition_id=transition.id, task_id=context["task_id"], actor_user_id=context["actor_id"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_single_member_organization_cannot_open_an_approval_request(context) -> None:
+    context["project_context"].members = _only_the_requester(context)
+    context["approver_directory"].active_user_ids = [context["actor_id"]]
+    _transition, request = await _request(context)
+
+    with pytest.raises(NoIndependentApproverError):
+        await request()
+    assert context["uow"].approvals.approvals == {}  # nothing created that nobody could approve
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_second_member_does_not_count_as_an_approver(context) -> None:
+    context["approver_directory"].active_user_ids = [context["actor_id"]]  # approver is not active
+    _transition, request = await _request(context)
+
+    with pytest.raises(NoIndependentApproverError):
+        await request()
+
+
+@pytest.mark.asyncio
+async def test_a_second_member_without_a_deciding_role_does_not_count(context) -> None:
+    context["project_context"].members = [
+        ProjectMemberSummary(user_id=context["actor_id"], role="owner", status="active"),
+        ProjectMemberSummary(user_id=context["approver_id"], role="viewer", status="active"),
+    ]
+    _transition, request = await _request(context)
+
+    with pytest.raises(NoIndependentApproverError):
+        await request()
+
+
+@pytest.mark.asyncio
+async def test_an_org_wide_approver_outside_the_project_counts(context) -> None:
+    org_approver = UserId(new_uuid7())
+    context["project_context"].members = _only_the_requester(context)
+    context["approver_directory"].active_user_ids = [context["actor_id"], org_approver]
+
+    class _GrantsOne:
+        async def has_permission(self, *, user_id, org_id, resource, action) -> bool:
+            return user_id == org_approver and (resource, action) == ("workflow", "execute")
+
+    context["execution_service"]._authorization._permission_checker = _GrantsOne()
+    _transition, request = await _request(context)
+
+    approval = await request()
+    decided = await context["execution_service"].decide_approval(
+        approval_id=approval.id, actor_user_id=org_approver, approved=True
+    )
+    assert decided.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_the_approver_search_reads_every_page(context) -> None:
+    filler = [UserId(new_uuid7()) for _ in range(450)]  # active, but no role and no permission
+    directory = context["approver_directory"]
+    directory.active_user_ids = [context["actor_id"], *filler, context["approver_id"]]
+    context["project_context"].members = [
+        ProjectMemberSummary(user_id=context["actor_id"], role="owner", status="active"),
+    ]
+
+    class _GrantsApprover:
+        async def has_permission(self, *, user_id, org_id, resource, action) -> bool:
+            return user_id == context["approver_id"] and action == "execute"
+
+    context["execution_service"]._authorization._permission_checker = _GrantsApprover()
+    _transition, request = await _request(context)
+    assert (await request()).status == "pending"

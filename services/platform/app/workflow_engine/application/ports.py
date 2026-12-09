@@ -154,5 +154,14 @@ class UserDirectoryPort(Protocol):
     async def get_by_id(self, *, user_id: UUID) -> UserSummary | None: ...
 
 
+class ApproverDirectoryPort(Protocol):
+    """Active users of an organization, for finding someone other than the requester who
+    could decide an approval (review follow-up to M4). One page, oldest first."""
+
+    async def list_active_user_ids(
+        self, *, org_id: UUID, offset: int, limit: int
+    ) -> list[UUID]: ...
+
+
 class WebhookExecutorPort(Protocol):
     async def execute(self, *, url: str, payload: dict[str, Any]) -> None: ...

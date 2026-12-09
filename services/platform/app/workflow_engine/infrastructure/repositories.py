@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.workflow_engine.domain.audit import WorkflowAuditEventCategory, WorkflowAuditLogRecord
@@ -41,7 +41,7 @@ from app.workflow_engine.infrastructure.orm_models import (
     WorkflowTaskStateOrmModel,
     WorkflowTransitionOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 
 
@@ -64,11 +64,13 @@ class SqlAlchemyWorkflowRepository:
         self._session.add(mappers.workflow_to_orm(workflow))
 
     async def update(self, workflow: WorkflowDefinition) -> None:
-        row = await self._session.get(WorkflowOrmModel, workflow.id)
-        if row is None:
-            raise ValueError(f"WorkflowDefinition {workflow.id} not found for update")
-        if row.version != workflow.version:
-            raise ConcurrencyConflictError("WorkflowDefinition", workflow.id)
+        row = await claim_version(
+            self._session,
+            WorkflowOrmModel,
+            workflow.id,
+            workflow.version,
+            entity_name="WorkflowDefinition",
+        )
         mappers.workflow_to_orm(workflow, row)
         row.version = workflow.version + 1
         workflow.version += 1
@@ -101,11 +103,13 @@ class SqlAlchemyWorkflowStateRepository:
         self._session.add(mappers.state_to_orm(state))
 
     async def update(self, state: WorkflowState) -> None:
-        row = await self._session.get(WorkflowStateOrmModel, state.id)
-        if row is None:
-            raise ValueError(f"WorkflowState {state.id} not found for update")
-        if row.version != state.version:
-            raise ConcurrencyConflictError("WorkflowState", state.id)
+        row = await claim_version(
+            self._session,
+            WorkflowStateOrmModel,
+            state.id,
+            state.version,
+            entity_name="WorkflowState",
+        )
         mappers.state_to_orm(state, row)
         row.version = state.version + 1
         state.version += 1
@@ -144,11 +148,13 @@ class SqlAlchemyWorkflowTransitionRepository:
         self._session.add(mappers.transition_to_orm(transition))
 
     async def update(self, transition: WorkflowTransition) -> None:
-        row = await self._session.get(WorkflowTransitionOrmModel, transition.id)
-        if row is None:
-            raise ValueError(f"WorkflowTransition {transition.id} not found for update")
-        if row.version != transition.version:
-            raise ConcurrencyConflictError("WorkflowTransition", transition.id)
+        row = await claim_version(
+            self._session,
+            WorkflowTransitionOrmModel,
+            transition.id,
+            transition.version,
+            entity_name="WorkflowTransition",
+        )
         mappers.transition_to_orm(transition, row)
         row.version = transition.version + 1
         transition.version += 1
@@ -243,11 +249,13 @@ class SqlAlchemyWorkflowTaskStateRepository:
         self._session.add(mappers.task_state_to_orm(task_state))
 
     async def update(self, task_state: WorkflowTaskState) -> None:
-        row = await self._session.get(WorkflowTaskStateOrmModel, task_state.id)
-        if row is None:
-            raise ValueError(f"WorkflowTaskState {task_state.id} not found for update")
-        if row.version != task_state.version:
-            raise ConcurrencyConflictError("WorkflowTaskState", task_state.id)
+        row = await claim_version(
+            self._session,
+            WorkflowTaskStateOrmModel,
+            task_state.id,
+            task_state.version,
+            entity_name="WorkflowTaskState",
+        )
         mappers.task_state_to_orm(task_state, row)
         row.version = task_state.version + 1
         task_state.version += 1
@@ -322,6 +330,30 @@ class SqlAlchemyWorkflowApprovalRequestRepository:
     async def add(self, approval: WorkflowApprovalRequest) -> None:
         self._session.add(mappers.approval_to_orm(approval))
 
+    async def record_decision(self, approval: WorkflowApprovalRequest) -> bool:
+        """Atomically move a PENDING request to the decision carried by ``approval``.
+
+        One conditional UPDATE (``WHERE status = 'pending'``): it takes the row lock, so a
+        concurrent decision waits, then re-evaluates the predicate and matches nothing.
+        Returns False when the request was no longer pending (or does not exist).
+        """
+        stmt = (
+            update(WorkflowApprovalRequestOrmModel)
+            .where(
+                WorkflowApprovalRequestOrmModel.id == approval.id,
+                WorkflowApprovalRequestOrmModel.status == "pending",
+            )
+            .values(
+                status=approval.status.value,
+                decided_by=approval.decided_by,
+                decided_at=approval.decided_at,
+                reason=approval.reason,
+            )
+            .returning(WorkflowApprovalRequestOrmModel.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).first() is not None
+
     async def update(self, approval: WorkflowApprovalRequest) -> None:
         row = await self._session.get(WorkflowApprovalRequestOrmModel, approval.id)
         if row is None:
@@ -346,10 +378,16 @@ class SqlAlchemyWorkflowChecklistItemRepository:
         self._session.add(mappers.checklist_item_to_orm(item))
 
     async def update(self, item: WorkflowChecklistItem) -> None:
-        row = await self._session.get(WorkflowChecklistItemOrmModel, item.id)
-        if row is None:
-            raise ValueError(f"WorkflowChecklistItem {item.id} not found for update")
+        row = await claim_version(
+            self._session,
+            WorkflowChecklistItemOrmModel,
+            item.id,
+            item.version,
+            entity_name="WorkflowChecklistItem",
+        )
         mappers.checklist_item_to_orm(item, row)
+        row.version = item.version + 1
+        item.version += 1
 
     async def delete(self, item_id: EntityId) -> None:
         row = await self._session.get(WorkflowChecklistItemOrmModel, item_id)

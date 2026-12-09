@@ -388,3 +388,37 @@ def test_openapi_schema_includes_ticket_system_routes() -> None:
     assert "/api/v1/discord/tickets/by-channel/{discord_channel_id}/messages" in paths
     assert "/api/v1/discord/tickets/by-channel/{discord_channel_id}/attachments" in paths
     assert "/api/v1/discord/guilds/{discord_guild_id}/ticket-categories" in paths
+
+
+class _AttachmentServiceStub:
+    async def get_content(self, **kwargs):
+        from types import SimpleNamespace
+
+        async def _chunks():
+            yield b"<html><script>alert(1)</script></html>"
+
+        return SimpleNamespace(
+            chunks=_chunks(), content_type="text/plain", size_bytes=38, filename="x.html"
+        )
+
+
+def test_attachment_download_is_served_inert() -> None:
+    key = deps.get_ticket_attachment_service
+    real = app.dependency_overrides.get(key)
+    app.dependency_overrides[key] = lambda: _AttachmentServiceStub()
+    try:
+        attachment_id = "00000000-0000-7000-8000-000000000002"
+        response = client.get(
+            f"/api/v1/organizations/{_ORG_ID}/tickets/{_TICKET_ID}/attachments/{attachment_id}/content",
+            headers=_headers(UUID(_ORG_ID)),
+        )
+    finally:
+        if real is None:
+            app.dependency_overrides.pop(key, None)
+        else:  # keep the app's real wiring for later tests
+            app.dependency_overrides[key] = real
+    assert response.status_code == 200, response.text
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert "sandbox" in response.headers["content-security-policy"]
+    assert response.headers["cache-control"] == "private, no-store"

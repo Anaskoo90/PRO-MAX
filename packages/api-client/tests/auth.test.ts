@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiClient } from "../src/client";
+import { ApiClient, ApiRequestError } from "../src/client";
 import { createAuthApi } from "../src/auth";
 
 function mockFetchOnce(body: unknown, status = 200) {
@@ -162,5 +162,43 @@ describe("auth api", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://api.test/api/v1/auth/sessions/s1");
     expect(init.method).toBe("DELETE");
+  });
+});
+
+describe("auth api in cookie mode", () => {
+  it("refresh() sends no token (the cookie carries it) and never triggers the 401 retry", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 404,
+      ok: false,
+      json: async () => ({ code: "NOT_FOUND", message: "Session was not found", details: [] }),
+    } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const onUnauthorized = vi.fn(async () => true);
+    const auth = createAuthApi(new ApiClient({ baseUrl: "http://api.test", authMode: "cookie", onUnauthorized }));
+
+    await expect(auth.refresh()).rejects.toBeInstanceOf(ApiRequestError);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/v1/auth/refresh");
+    expect(JSON.parse(init.body as string)).toEqual({});
+    expect(init.credentials).toBe("include");
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("refresh(token) migrates a stored token; logout() sends no token", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, ok: true, json: async () => ({ data: { access_token: "a", refresh_token: null } }) } as Response)
+      .mockResolvedValueOnce({ status: 204, ok: true, json: async () => undefined } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const auth = createAuthApi(new ApiClient({ baseUrl: "http://api.test", authMode: "cookie" }));
+
+    await expect(auth.refresh("legacy")).resolves.toEqual({ access_token: "a", refresh_token: null });
+    await auth.logout();
+
+    expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string)).toEqual({ refresh_token: "legacy" });
+    expect(JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({});
+    vi.unstubAllGlobals();
   });
 });

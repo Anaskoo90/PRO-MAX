@@ -16,6 +16,7 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from app.identity.application.session_invalidation import end_other_logins
 from app.identity.domain.entities import PasswordHistoryEntry, PasswordResetToken
 from app.identity.domain.events import PasswordResetRequested
 from app.identity.domain.exceptions import (
@@ -89,7 +90,12 @@ class PasswordManagementService:
         )
 
     async def change_password(
-        self, *, user_id: EntityId, current_password: str, new_password: str
+        self,
+        *,
+        user_id: EntityId,
+        current_password: str,
+        new_password: str,
+        current_session_id: EntityId | None = None,
     ) -> None:
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_id(user_id)
@@ -99,6 +105,10 @@ class PasswordManagementService:
                 raise InvalidCredentialsError()
 
             await self._apply_new_password(uow, user, new_password)
+            # Same transaction, after the user row update (its lock serializes with refresh).
+            await end_other_logins(
+                uow, user=user, current_session_id=current_session_id, reason="password_change"
+            )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(
                 uow.outbox,
@@ -172,21 +182,28 @@ class PasswordManagementService:
                 raise TokenAlreadyUsedError("password_reset")
             if token.is_expired():
                 raise TokenExpiredError("password_reset")
+            # Atomic consumption (review finding C11): the read above may be stale; only the
+            # request whose conditional UPDATE matches may go on.
+            consumed_at = await uow.password_reset_tokens.consume(token.id)
+            if consumed_at is None:
+                if token.is_expired():
+                    raise TokenExpiredError("password_reset")
+                raise TokenAlreadyUsedError("password_reset")
+            token.consumed_at = consumed_at
 
             user = await uow.users.get_by_id(token.user_id)
             if user is None:
                 raise UserNotFoundError(token.user_id)
 
             await self._apply_new_password(uow, user, new_password)
-            token.consume()
-            await uow.password_reset_tokens.update(token)
 
             # Reset implies compromise-or-forgotten-credential recovery —
             # revoke every existing session so a leaked prior credential
             # can't keep an active session alive past the reset.
-            for session in await uow.sessions.list_active_for_user(user.id):
-                session.revoke()
-                await uow.sessions.update(session)
+            # One statement, run while this transaction holds the user row lock taken by the
+            # password update above: a rotation either committed before that lock (its successor
+            # is visible here and revoked) or is waiting for it (it then finds its token revoked).
+            await uow.sessions.revoke_all_for_user(user.id)
 
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(

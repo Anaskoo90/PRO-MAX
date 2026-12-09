@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 import pytest
@@ -37,11 +38,13 @@ class _OAuthClient:
         self.received_state: str | None = None
         self.exchange_count = 0
 
-    def build_authorization_url(self, *, state: str) -> str:
+    uses_pkce = False
+
+    def build_authorization_url(self, *, state: str, code_challenge: str | None = None) -> str:
         self.received_state = state
         return f"https://provider.example/authorize?state={state}"
 
-    async def exchange_code(self, code: str) -> dict[str, str]:
+    async def exchange_code(self, code: str, *, code_verifier: str | None = None) -> dict[str, str]:
         self.exchange_count += 1
         return {"access_token": f"token-for-{code}"}
 
@@ -98,13 +101,16 @@ async def test_authorization_state_is_signed_and_bound_to_provider_and_org() -> 
     service, client, _ = _service(FakeUnitOfWork())
     org_id = OrgId(new_uuid7())
 
-    url, state = service.build_authorization_url(provider_key="discord", org_id=org_id)
+    url, state, binding = service.build_authorization_url(provider_key="discord", org_id=org_id)
 
     assert client.received_state == state
     assert state in url
     claims = JwtTokenService(signing_key="a" * 32).verify_oauth_state_token(state)
     assert claims.org_id == org_id
     assert claims.provider_key == "discord"
+    # The state carries only a hash of the binding nonce, never the nonce itself.
+    assert binding not in state and binding not in url
+    assert claims.binding_hash == hashlib.sha256(binding.encode()).hexdigest()
 
 
 async def test_callback_authenticates_existing_member_and_state_is_single_use() -> None:
@@ -112,12 +118,13 @@ async def test_callback_authenticates_existing_member_and_state_is_single_use() 
     org_id = OrgId(new_uuid7())
     user = await _existing_user(uow, org_id)
     service, client, auth = _service(uow)
-    _, state = service.build_authorization_url(provider_key="discord", org_id=org_id)
+    _, state, binding = service.build_authorization_url(provider_key="discord", org_id=org_id)
 
     result = await service.login_with_callback(
         provider_key="discord",
         code="valid-code",
         state=state,
+        binding=binding,
         ip_address="203.0.113.4",
         device_info=None,
     )
@@ -129,6 +136,7 @@ async def test_callback_authenticates_existing_member_and_state_is_single_use() 
             provider_key="discord",
             code="valid-code",
             state=state,
+            binding=binding,
             ip_address="203.0.113.4",
             device_info=None,
         )
@@ -144,12 +152,13 @@ async def test_callback_preserves_local_mfa_challenge_result() -> None:
         mfa_available_factors=("totp",),
     )
     service, _, _ = _service(uow, auth=_AuthenticationService(expected))
-    _, state = service.build_authorization_url(provider_key="discord", org_id=org_id)
+    _, state, binding = service.build_authorization_url(provider_key="discord", org_id=org_id)
 
     result = await service.login_with_callback(
         provider_key="discord",
         code="valid-code",
         state=state,
+        binding=binding,
         ip_address="203.0.113.4",
         device_info=None,
     )
@@ -170,13 +179,14 @@ async def test_callback_rejects_identity_without_verified_email(
     uow = FakeUnitOfWork()
     org_id = OrgId(new_uuid7())
     service, _, _ = _service(uow, client=_OAuthClient(identity))
-    _, state = service.build_authorization_url(provider_key="discord", org_id=org_id)
+    _, state, binding = service.build_authorization_url(provider_key="discord", org_id=org_id)
 
     with pytest.raises(InvalidCredentialsError):
         await service.login_with_callback(
             provider_key="discord",
             code="code",
             state=state,
+            binding=binding,
             ip_address="127.0.0.1",
             device_info=None,
         )
@@ -185,7 +195,7 @@ async def test_callback_rejects_identity_without_verified_email(
 async def test_callback_cannot_provision_uninvited_organization_member() -> None:
     uow = FakeUnitOfWork()
     service, _, _ = _service(uow)
-    _, state = service.build_authorization_url(
+    _, state, binding = service.build_authorization_url(
         provider_key="discord", org_id=OrgId(new_uuid7())
     )
 
@@ -194,6 +204,7 @@ async def test_callback_cannot_provision_uninvited_organization_member() -> None
             provider_key="discord",
             code="code",
             state=state,
+            binding=binding,
             ip_address="127.0.0.1",
             device_info=None,
         )
@@ -202,8 +213,11 @@ async def test_callback_cannot_provision_uninvited_organization_member() -> None
 
 async def test_callback_rejects_state_issued_for_another_provider() -> None:
     service, _, _ = _service(FakeUnitOfWork())
+    binding = "nonce-held-by-the-browser"
     state = JwtTokenService(signing_key="a" * 32).issue_oauth_state_token(
-        provider_key="google", org_id=OrgId(new_uuid7())
+        provider_key="google",
+        org_id=OrgId(new_uuid7()),
+        binding_hash=hashlib.sha256(binding.encode()).hexdigest(),
     )
 
     with pytest.raises(InvalidTokenError):
@@ -211,6 +225,7 @@ async def test_callback_rejects_state_issued_for_another_provider() -> None:
             provider_key="discord",
             code="code",
             state=state,
+            binding=binding,
             ip_address="127.0.0.1",
             device_info=None,
         )
@@ -223,3 +238,68 @@ async def test_unknown_provider_returns_controlled_not_found_error() -> None:
         service.build_authorization_url(
             provider_key="unknown", org_id=OrgId(new_uuid7())
         )
+
+
+@pytest.mark.parametrize("presented", [None, "", "another-flows-nonce"])
+async def test_callback_requires_the_binding_of_the_flow_and_keeps_the_state_usable(
+    presented: str | None,
+) -> None:
+    """M3: a state presented without its own binding nonce is refused before the provider is
+    contacted and without consuming the state, so the rightful client can still finish."""
+    uow = FakeUnitOfWork()
+    org_id = OrgId(new_uuid7())
+    await _existing_user(uow, org_id)
+    service, client, _ = _service(uow)
+    _, state, binding = service.build_authorization_url(provider_key="discord", org_id=org_id)
+
+    with pytest.raises(InvalidTokenError):
+        await service.login_with_callback(
+            provider_key="discord",
+            code="code",
+            state=state,
+            binding=presented,
+            ip_address="127.0.0.1",
+            device_info=None,
+        )
+    assert client.exchange_count == 0
+
+    result = await service.login_with_callback(
+        provider_key="discord",
+        code="code",
+        state=state,
+        binding=binding,
+        ip_address="127.0.0.1",
+        device_info=None,
+    )
+    assert result.tokens is not None
+
+
+async def test_a_state_issued_without_a_binding_is_refused() -> None:
+    """States minted before M3 (no `bnd` claim) must not be accepted."""
+    import jwt as pyjwt
+
+    service, client, _ = _service(FakeUnitOfWork())
+    now = 1_900_000_000
+    legacy = pyjwt.encode(
+        {
+            "sub": "oauth_authorization",
+            "org_id": str(new_uuid7()),
+            "provider": "discord",
+            "jti": str(new_uuid7()),
+            "token_use": "oauth_state",
+            "iat": now - 10,
+            "exp": now + 10_000_000_000,
+        },
+        "a" * 32,
+        algorithm="HS256",
+    )
+    with pytest.raises(InvalidTokenError):
+        await service.login_with_callback(
+            provider_key="discord",
+            code="code",
+            state=legacy,
+            binding="anything",
+            ip_address="127.0.0.1",
+            device_info=None,
+        )
+    assert client.exchange_count == 0

@@ -10,9 +10,12 @@ vi.mock("../../api/apiClient", () => ({
       verifyMfaChallenge: vi.fn(),
       getMyProfile: vi.fn(),
       logout: vi.fn(),
+      // Page load: no session cookie yet.
+      refresh: vi.fn().mockRejectedValue(new Error("404")),
     },
   },
   setAccessToken: vi.fn(),
+  setUnauthorizedHandler: vi.fn(),
 }));
 
 import { ApiRequestError } from "@guilddesk/api-client";

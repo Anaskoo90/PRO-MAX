@@ -12,9 +12,11 @@ there's no reason to pay JWT's structure/overhead for them.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import jwt
 
@@ -22,8 +24,10 @@ from app.identity.application.dtos import AuthTokens, LoginResult, SessionDTO
 from app.identity.application.organization_status import assert_organization_active
 from app.identity.application.ports import IdentityUnitOfWorkPort, OAuth2ClientPort
 from app.identity.application.security import SecurityService
+from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import Session, User, UserStatus
 from app.identity.domain.events import (
+    RefreshTokenReuseDetected,
     SessionRevoked,
     SuspiciousLoginDetected,
     UserLoggedIn,
@@ -42,12 +46,14 @@ from app.identity.domain.specifications import AccountLockoutSpecification
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.events.integration_event import append_domain_events_to_outbox
 from app.platform_core.logging.audit_logger import AuditLogger
+from app.platform_core.logging.logger import get_logger
 from app.platform_core.messaging.idempotency import IdempotencyStore
 from app.platform_core.security.hashing import PasswordHashingService, hash_for_lookup
 from app.platform_core.security.token import JwtTokenService
-from app.platform_core.shared_kernel.types import EntityId, OrgId
+from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.platform_core.shared_kernel.utils import utcnow
 
+_logger = get_logger("identity.authentication")
 
 @dataclass(frozen=True, slots=True)
 class AuthPolicy:
@@ -55,6 +61,11 @@ class AuthPolicy:
     lockout_duration: timedelta = timedelta(minutes=15)
     access_token_ttl: timedelta = timedelta(minutes=15)
     mfa_challenge_ttl: timedelta = timedelta(minutes=5)
+    # Absolute lifetime of a login (token family), however often it is refreshed.
+    # Each rotation slides the expiry forward (30 days / 12 hours); without a cap a
+    # stolen refresh token that keeps being rotated would never expire.
+    max_session_lifetime_remember_me: timedelta = timedelta(days=90)
+    max_session_lifetime: timedelta = timedelta(days=7)
     refresh_token_pepper: str = "change-me-in-production"  # see SecretProvider
 
 
@@ -131,6 +142,7 @@ class AuthenticationService:
                 challenge_token = self._token_service.issue_mfa_challenge_token(
                     user_id=user.id,
                     org_id=user.org_id,
+                    credential_fingerprint=self._credential_fingerprint(user),
                     ttl=self._policy.mfa_challenge_ttl,
                 )
                 return LoginResult(
@@ -194,6 +206,7 @@ class AuthenticationService:
                     mfa_challenge_token=self._token_service.issue_mfa_challenge_token(
                         user_id=user.id,
                         org_id=user.org_id,
+                        credential_fingerprint=self._credential_fingerprint(user),
                         ttl=self._policy.mfa_challenge_ttl,
                     ),
                     mfa_available_factors=("totp", "recovery_code"),
@@ -204,18 +217,41 @@ class AuthenticationService:
             ip_address=ip_address,
             device_info=device_info,
             remember_me=False,
+            credential_fingerprint=None,  # verified by the OAuth provider just now, no challenge
         )
         return LoginResult(tokens=tokens)
 
-    async def complete_mfa_challenge(self, *, user_id: EntityId, ip_address: str, device_info: dict | None, remember_me: bool) -> AuthTokens:
+    async def complete_mfa_challenge(
+        self,
+        *,
+        user_id: EntityId,
+        ip_address: str,
+        device_info: dict | None,
+        remember_me: bool,
+        credential_fingerprint: str | None,
+    ) -> AuthTokens:
         """Called by mfa.py's VerifyMfaChallenge after a successful MFA
         check — kept here since session/token issuance is Authentication's
-        responsibility, not MFA's."""
+        responsibility, not MFA's.
+
+        ``credential_fingerprint`` is the one the challenge was issued with (None only for the
+        OAuth path, which issues no challenge). The user row is locked before it is compared:
+        a password change committed since the challenge was issued refuses it, and one still in
+        flight waits for this login and then revokes the session it creates."""
         async with self._uow_factory() as uow:
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
             await self._assert_organization_active(uow, user.org_id, lock=True)
+            # FOR NO KEY UPDATE, not FOR SHARE: this transaction updates the user row below, and
+            # two concurrent completions each upgrading a shared lock would deadlock.
+            user = await uow.users.get_by_id_for_update(user_id)
+            if user is None:
+                raise UserNotFoundError(user_id)
+            if credential_fingerprint is not None and not hmac.compare_digest(
+                credential_fingerprint, self._credential_fingerprint(user)
+            ):
+                raise InvalidCredentialsError()
             user.assert_can_authenticate()
             user.record_successful_login()
             suspicious = await self._is_suspicious(user_id=user.id, ip_address=ip_address)
@@ -242,6 +278,14 @@ class AuthenticationService:
             )
             return tokens
 
+    def _credential_fingerprint(self, user: User) -> str:
+        """Keyed digest of the user's current password hash: changes whenever the password
+        does, reveals nothing about it, and is what an MFA challenge is bound to."""
+        return hash_for_lookup(
+            f"mfa-challenge-credential:{user.password_hash or ''}",
+            secret_pepper=self._policy.refresh_token_pepper,
+        )
+
     async def _is_suspicious(self, *, user_id: EntityId, ip_address: str) -> bool:
         if self._security_service is None:
             return False
@@ -250,8 +294,18 @@ class AuthenticationService:
         )
 
     async def _issue_session(
-        self, uow: IdentityUnitOfWorkPort, user: User, *, ip_address: str, device_info: dict | None, remember_me: bool
+        self,
+        uow: IdentityUnitOfWorkPort,
+        user: User,
+        *,
+        ip_address: str,
+        device_info: dict | None,
+        remember_me: bool,
+        family_id: EntityId | None = None,
+        not_after: datetime | None = None,
     ) -> tuple[AuthTokens, Session]:
+        # family_id=None starts a new token family (login / MFA); a rotation passes the parent's
+        # and the family's absolute deadline (not_after).
         raw_refresh_token = secrets.token_urlsafe(48)
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
         session = Session.create(
@@ -260,6 +314,8 @@ class AuthenticationService:
             device_info=device_info,
             ip_address=ip_address,
             remember_me=remember_me,
+            family_id=family_id,
+            not_after=not_after,
         )
         await uow.sessions.add(session)
         access_token = self._token_service.issue_access_token(
@@ -270,15 +326,41 @@ class AuthenticationService:
             access_token=access_token,
             refresh_token=raw_refresh_token,
             expires_in_seconds=int(self._policy.access_token_ttl.total_seconds()),
+            refresh_token_expires_at=session.expires_at,
         )
         return tokens, session
 
-    async def refresh(self, *, raw_refresh_token: str) -> AuthTokens:
+    async def refresh(self, *, raw_refresh_token: str, ip_address: str | None = None) -> AuthTokens:
+        """Exchange a refresh token for a new one (rotation).
+
+        A refresh token is single-use. The atomic claim below is the only place a token can be
+        spent; presenting one that was already rotated is a replay and revokes its whole family.
+        Every failure is the same generic SessionNotFoundError (no oracle, no identifiers).
+
+        Strict policy, no grace window: a concurrent duplicate request, or a retry after the
+        rotation response was lost, is indistinguishable from a replay and therefore also ends
+        the family (the user has to sign in again). Clients coordinate their refreshes to make
+        this rare; it cannot be excluded entirely.
+
+        Concurrency protocol (review findings C1/C2). Locks, always in this order:
+          1. organization row FOR SHARE  - serializes with suspension/deactivation;
+          2. user row FOR SHARE          - serializes with password reset and every other
+             change that updates the user row, so no successor can be created while such a
+             change is in flight, and the change's revocation sees every session;
+          3. token family (advisory)     - serializes rotation with replay handling and with
+             any other rotation of the same family;
+          4. session rows.
+        The replay path takes only 3 then 4 (never 1 or 2 afterwards), so no cycle is possible.
+        """
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
         async with self._uow_factory() as uow:
             session = await uow.sessions.get_by_refresh_token_hash(refresh_token_hash)
-            # Generic errors only: no token hash, no user id (see SessionNotFoundError).
-            if session is None or not session.is_active():
+            if session is None:
+                raise SessionNotFoundError()
+            if session.rotated_at is not None:
+                await self._handle_refresh_token_reuse(uow, session, ip_address)
+                raise SessionNotFoundError()
+            if not session.is_active():
                 raise SessionNotFoundError()
             user = await uow.users.get_by_id(session.user_id)
             if user is None:
@@ -286,17 +368,112 @@ class AuthenticationService:
             # A suspended/deactivated account must not be able to mint new
             # tokens from a refresh token that predates the status change.
             await self._assert_organization_active(uow, user.org_id, lock=True)
+            # Re-read the user under a shared lock: a concurrent password reset (or any other
+            # change to the user row) either commits first - and has then already revoked
+            # this session, so the claim below matches nothing - or waits until this rotation
+            # has committed, and then revokes its successor too.
+            user = await uow.users.get_by_id_for_share(session.user_id)
+            if user is None:
+                raise SessionNotFoundError()
             user.assert_can_authenticate()
+            await uow.sessions.lock_family(session.family_id)
 
-            # Refresh-token rotation: the old token is revoked, a new one issued —
-            # limits the blast radius of a leaked refresh token to a single use.
-            session.revoke()
-            await uow.sessions.update(session)
-            tokens, new_session = await self._issue_session(
-                uow, user, ip_address=session.ip_address, device_info=session.device_info, remember_me=session.remember_me
+            family_deadline = await self._family_deadline(uow, session)
+            if family_deadline <= utcnow():
+                # The login reached its absolute lifetime: end it (committed, since the raise
+                # below rolls the unit of work back) and require a fresh sign-in.
+                await uow.sessions.revoke_family(session.family_id)
+                await uow.commit()
+                raise SessionNotFoundError()
+
+            # The atomic claim. If it matches nothing, another request spent (or something revoked)
+            # this token after our read above; re-read the committed state to tell which.
+            claimed = await uow.sessions.claim_for_rotation(refresh_token_hash)
+            if claimed is None:
+                latest = await uow.sessions.get_by_refresh_token_hash(refresh_token_hash)
+                if latest is not None and latest.rotated_at is not None:
+                    await self._handle_refresh_token_reuse(uow, latest, ip_address)
+                raise SessionNotFoundError()
+
+            tokens, _ = await self._issue_session(
+                uow,
+                user,
+                ip_address=claimed.ip_address,
+                device_info=claimed.device_info,
+                remember_me=claimed.remember_me,
+                family_id=claimed.family_id,
+                not_after=family_deadline,
             )
             await uow.commit()
             return tokens
+
+    async def _family_deadline(self, uow: IdentityUnitOfWorkPort, session: Session) -> datetime:
+        """When this login must end regardless of refreshes: the family root's creation time
+        plus the absolute lifetime. If the root row is gone, never extend past this session."""
+        root = (
+            session
+            if session.id == session.family_id
+            else await uow.sessions.get_by_id(session.family_id)
+        )
+        if root is None:
+            return session.expires_at
+        lifetime = (
+            self._policy.max_session_lifetime_remember_me
+            if session.remember_me
+            else self._policy.max_session_lifetime
+        )
+        return root.created_at + lifetime
+
+    async def _handle_refresh_token_reuse(
+        self, uow: IdentityUnitOfWorkPort, session: Session, ip_address: str | None
+    ) -> None:
+        """Revoke the replayed token's family and leave a durable trace.
+
+        Commits itself: the caller raises right after, and an exception inside the unit of work
+        would otherwise roll the revocation back. Nothing is written when the family had no live
+        session left, so repeated replays cannot flood the audit log.
+        """
+        # Under the family lock, the revocation runs after any in-flight rotation of this family
+        # has committed (or before it starts), so it sees - and ends - whatever that rotation
+        # produced. Without it, a rotation racing the replay could insert a successor the
+        # revocation's snapshot never contained (review finding C1).
+        await uow.sessions.lock_family(session.family_id)
+        revoked = await uow.sessions.revoke_family(session.family_id)
+        if not revoked:
+            _logger.warning(
+                "refresh_token_replay_on_inactive_family",
+                user_id=str(session.user_id),
+                family_id=str(session.family_id),
+            )
+            return
+        user = await uow.users.get_by_id(session.user_id)
+        if user is not None:
+            event = RefreshTokenReuseDetected(
+                aggregate_id=session.user_id,
+                session_id=session.id,
+                family_id=session.family_id,
+                revoked_sessions=revoked,
+            )
+            await uow.audit_logs.add(
+                AuditLogRecord.create(
+                    org_id=OrgId(user.org_id),
+                    category=AuditEventCategory.AUTHENTICATION,
+                    action="refresh_token_reuse_detected",
+                    actor_user_id=UserId(session.user_id),
+                    resource_type="session_family",
+                    resource_id=str(session.family_id),
+                    ip_address=ip_address,
+                    metadata={"revoked_sessions": revoked},
+                )
+            )
+            await append_domain_events_to_outbox(uow.outbox, [event], org_id=OrgId(user.org_id))
+        _logger.warning(
+            "refresh_token_reuse_detected",
+            user_id=str(session.user_id),
+            family_id=str(session.family_id),
+            revoked_sessions=revoked,
+        )
+        await uow.commit()
 
     async def logout(self, *, raw_refresh_token: str) -> None:
         refresh_token_hash = hash_for_lookup(raw_refresh_token, secret_pepper=self._policy.refresh_token_pepper)
@@ -304,8 +481,12 @@ class AuthenticationService:
             session = await uow.sessions.get_by_refresh_token_hash(refresh_token_hash)
             if session is None:
                 return  # logout is idempotent
-            session.revoke()
-            await uow.sessions.update(session)
+            # Any token of the family ends the whole family, including a stale (already rotated)
+            # one: the user's intent is to sign this login out, not just one historical row.
+            # Under the family lock, like replay handling: a rotation in flight either commits
+            # first (its successor is revoked here) or runs after and finds its token revoked.
+            await uow.sessions.lock_family(session.family_id)
+            await uow.sessions.revoke_family(session.family_id)
             user = await uow.users.get_by_id(session.user_id)
             if user is None:
                 raise UserNotFoundError(session.user_id)
@@ -368,8 +549,8 @@ class AuthenticationService:
             session = await uow.sessions.get_by_id(session_id)
             if session is None or session.user_id != user_id:
                 raise SessionNotFoundError(session_id)
-            session.revoke()
-            await uow.sessions.update(session)
+            await uow.sessions.lock_family(session.family_id)  # see logout()
+            await uow.sessions.revoke_family(session.family_id)
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
@@ -381,6 +562,10 @@ class AuthenticationService:
             )
             await uow.commit()
             await self._dispatcher.dispatch(event)
+
+
+def _binding_hash(binding: str) -> str:
+    return hashlib.sha256(binding.encode("utf-8")).hexdigest()
 
 
 class OAuth2LoginService:
@@ -404,13 +589,32 @@ class OAuth2LoginService:
         self._token_service = token_service
         self._state_replay_store = state_replay_store
 
-    def build_authorization_url(self, *, provider_key: str, org_id: OrgId) -> tuple[str, str]:
+    def build_authorization_url(
+        self, *, provider_key: str, org_id: OrgId
+    ) -> tuple[str, str, str]:
+        """Start a flow: (authorization URL, state, binding nonce).
+
+        The state is bound to the client that started the flow (review finding M3): it
+        carries only a hash of a fresh random nonce, and the callback must present the nonce
+        itself. The caller keeps the nonce where only that client has it - an HttpOnly cookie
+        for a browser, the response body for an API client. A state alone (in a URL, a log, a
+        link an attacker sends) therefore cannot finish a login in another browser.
+        """
         client = self._client_for(provider_key)
+        binding = secrets.token_urlsafe(32)
         state = self._token_service.issue_oauth_state_token(
             org_id=org_id,
             provider_key=provider_key,
+            binding_hash=_binding_hash(binding),
         )
-        return client.build_authorization_url(state=state), state
+        code_challenge = None
+        if client.uses_pkce:
+            state_id = self._token_service.verify_oauth_state_token(state).state_id
+            code_challenge = self._token_service.pkce_s256_challenge(
+                self._token_service.derive_pkce_verifier(state_id)
+            )
+        url = client.build_authorization_url(state=state, code_challenge=code_challenge)
+        return url, state, binding
 
     async def login_with_callback(
         self,
@@ -418,6 +622,7 @@ class OAuth2LoginService:
         provider_key: str,
         code: str,
         state: str,
+        binding: str | None,
         ip_address: str,
         device_info: dict | None,
     ) -> LoginResult:
@@ -428,6 +633,12 @@ class OAuth2LoginService:
             raise InvalidTokenError("oauth_state") from exc
         if state_claims.provider_key != provider_key:
             raise InvalidTokenError("oauth_state")
+        # Checked before the state is marked used, so a caller without the nonce cannot burn
+        # the rightful client's state; constant-time so the hash cannot be probed.
+        if not binding or not hmac.compare_digest(
+            _binding_hash(binding), state_claims.binding_hash
+        ):
+            raise InvalidTokenError("oauth_state")
         replay_ttl = max(1, state_claims.expires_at_epoch - int(utcnow().timestamp()))
         is_first_use = await self._state_replay_store.check_and_mark(
             f"oauth_state:{state_claims.state_id}",
@@ -436,7 +647,12 @@ class OAuth2LoginService:
         if not is_first_use:
             raise InvalidTokenError("oauth_state")
 
-        token_response = await client.exchange_code(code)
+        code_verifier = (
+            self._token_service.derive_pkce_verifier(state_claims.state_id)
+            if client.uses_pkce
+            else None
+        )
+        token_response = await client.exchange_code(code, code_verifier=code_verifier)
         identity = await client.fetch_external_identity(token_response)
         if not identity.email or not identity.email_verified:
             raise InvalidCredentialsError()

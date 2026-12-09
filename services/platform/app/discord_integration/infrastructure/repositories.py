@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +15,7 @@ from app.discord_integration.infrastructure.orm_models import (
     GuildLinkOrmModel,
     GuildSetupTokenOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import utcnow
 
@@ -29,6 +31,23 @@ class SqlAlchemyGuildSetupTokenRepository:
 
     async def add(self, token: GuildSetupToken) -> None:
         self._session.add(mappers.guild_setup_token_to_orm(token))
+
+    async def consume(self, token_id: EntityId, *, discord_guild_id: str) -> datetime | None:
+        """Atomically consume the setup code for one guild (conditional UPDATE holding the
+        row lock): a code can link exactly one guild, however many requests race for it."""
+        now = utcnow()
+        stmt = (
+            update(GuildSetupTokenOrmModel)
+            .where(
+                GuildSetupTokenOrmModel.id == token_id,
+                GuildSetupTokenOrmModel.consumed_at.is_(None),
+                GuildSetupTokenOrmModel.expires_at > now,
+            )
+            .values(consumed_at=now, consumed_by_discord_guild_id=discord_guild_id)
+            .returning(GuildSetupTokenOrmModel.consumed_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def update(self, token: GuildSetupToken) -> None:
         row = await self._session.get(GuildSetupTokenOrmModel, token.id)
@@ -74,11 +93,9 @@ class SqlAlchemyGuildLinkRepository:
         self._session.add(mappers.guild_link_to_orm(link))
 
     async def update(self, link: GuildLink) -> None:
-        row = await self._session.get(GuildLinkOrmModel, link.id)
-        if row is None:
-            raise ValueError(f"GuildLink {link.id} not found for update")
-        if row.version != link.version:
-            raise ConcurrencyConflictError("GuildLink", link.id)
+        row = await claim_version(
+            self._session, GuildLinkOrmModel, link.id, link.version, entity_name="GuildLink"
+        )
         mappers.guild_link_to_orm(link, row)
         row.version = link.version + 1
         link.version += 1

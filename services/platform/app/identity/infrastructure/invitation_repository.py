@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.identity.domain.invitation import InvitationStatus, OrganizationInvitation
 from app.identity.infrastructure import mappers
 from app.identity.infrastructure.orm_models import OrganizationInvitationOrmModel
 from app.platform_core.shared_kernel.types import EntityId, OrgId
+from app.platform_core.shared_kernel.utils import utcnow
 
 
 class SqlAlchemyOrganizationInvitationRepository:
@@ -63,6 +66,24 @@ class SqlAlchemyOrganizationInvitationRepository:
 
     async def add(self, invitation: OrganizationInvitation) -> None:
         self._session.add(mappers.organization_invitation_to_orm(invitation))
+
+    async def claim_acceptance(self, invitation_id: EntityId) -> datetime | None:
+        """Atomically move a PENDING, unexpired invitation to ACCEPTED (one conditional
+        UPDATE holding the row lock): of two concurrent acceptances exactly one gets the
+        acceptance time back; the other gets None and must create nothing."""
+        now = utcnow()
+        stmt = (
+            update(OrganizationInvitationOrmModel)
+            .where(
+                OrganizationInvitationOrmModel.id == invitation_id,
+                OrganizationInvitationOrmModel.status == InvitationStatus.PENDING.value,
+                OrganizationInvitationOrmModel.expires_at > now,
+            )
+            .values(status=InvitationStatus.ACCEPTED.value, accepted_at=now)
+            .returning(OrganizationInvitationOrmModel.accepted_at)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def update(self, invitation: OrganizationInvitation) -> None:
         row = await self._session.get(OrganizationInvitationOrmModel, invitation.id)

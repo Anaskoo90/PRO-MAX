@@ -19,7 +19,7 @@ from app.boards.infrastructure.orm_models import (
     SprintOrmModel,
     SwimlaneOrmModel,
 )
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 
 
@@ -42,11 +42,9 @@ class SqlAlchemyBoardRepository:
         self._session.add(mappers.board_to_orm(board))
 
     async def update(self, board: Board) -> None:
-        row = await self._session.get(BoardOrmModel, board.id)
-        if row is None:
-            raise ValueError(f"Board {board.id} not found for update")
-        if row.version != board.version:
-            raise ConcurrencyConflictError("Board", board.id)
+        row = await claim_version(
+            self._session, BoardOrmModel, board.id, board.version, entity_name="Board"
+        )
         mappers.board_to_orm(board, row)
         row.version = board.version + 1
         board.version += 1
@@ -74,11 +72,9 @@ class SqlAlchemyBoardColumnRepository:
         self._session.add(mappers.board_column_to_orm(column))
 
     async def update(self, column: BoardColumn) -> None:
-        row = await self._session.get(BoardColumnOrmModel, column.id)
-        if row is None:
-            raise ValueError(f"BoardColumn {column.id} not found for update")
-        if row.version != column.version:
-            raise ConcurrencyConflictError("BoardColumn", column.id)
+        row = await claim_version(
+            self._session, BoardColumnOrmModel, column.id, column.version, entity_name="BoardColumn"
+        )
         mappers.board_column_to_orm(column, row)
         row.version = column.version + 1
         column.version += 1
@@ -106,10 +102,12 @@ class SqlAlchemySwimlaneRepository:
         self._session.add(mappers.swimlane_to_orm(swimlane))
 
     async def update(self, swimlane: Swimlane) -> None:
-        row = await self._session.get(SwimlaneOrmModel, swimlane.id)
-        if row is None:
-            raise ValueError(f"Swimlane {swimlane.id} not found for update")
+        row = await claim_version(
+            self._session, SwimlaneOrmModel, swimlane.id, swimlane.version, entity_name="Swimlane"
+        )
         mappers.swimlane_to_orm(swimlane, row)
+        row.version = swimlane.version + 1
+        swimlane.version += 1
 
     async def delete(self, swimlane_id: EntityId) -> None:
         row = await self._session.get(SwimlaneOrmModel, swimlane_id)
@@ -196,11 +194,9 @@ class SqlAlchemySprintRepository:
         self._session.add(mappers.sprint_to_orm(sprint))
 
     async def update(self, sprint: Sprint) -> None:
-        row = await self._session.get(SprintOrmModel, sprint.id)
-        if row is None:
-            raise ValueError(f"Sprint {sprint.id} not found for update")
-        if row.version != sprint.version:
-            raise ConcurrencyConflictError("Sprint", sprint.id)
+        row = await claim_version(
+            self._session, SprintOrmModel, sprint.id, sprint.version, entity_name="Sprint"
+        )
         mappers.sprint_to_orm(sprint, row)
         row.version = sprint.version + 1
         sprint.version += 1

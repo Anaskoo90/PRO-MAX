@@ -21,6 +21,7 @@ import pyotp
 from app.identity.application.authentication import AuthenticationService
 from app.identity.application.dtos import AuthTokens
 from app.identity.application.security import BruteForceGuard
+from app.identity.application.session_invalidation import end_other_logins
 from app.identity.domain.entities import MfaFactor, MfaFactorType
 from app.identity.domain.exceptions import (
     InvalidMfaCodeError,
@@ -91,7 +92,14 @@ class MfaService:
             )
             return TotpEnrollmentResult(factor_id=factor.id, secret=secret, provisioning_uri=provisioning_uri)
 
-    async def confirm_totp_enrollment(self, *, user_id: EntityId, factor_id: EntityId, code: str) -> list[str]:
+    async def confirm_totp_enrollment(
+        self,
+        *,
+        user_id: EntityId,
+        factor_id: EntityId,
+        code: str,
+        current_session_id: EntityId | None = None,
+    ) -> list[str]:
         """Returns the plaintext one-time recovery codes — the only moment
         they're ever visible; only their hashes are stored."""
         async with self._uow_factory() as uow:
@@ -111,6 +119,10 @@ class MfaService:
                 raise UserNotFoundError(user_id)
             user.mark_mfa_enabled(MfaFactorType.TOTP)
             await uow.users.update(user)
+            # Review finding M2: logins made with the password alone end with the change.
+            await end_other_logins(
+                uow, user=user, current_session_id=current_session_id, reason="mfa_enabled"
+            )
 
             raw_codes = [secrets.token_hex(5) for _ in range(_RECOVERY_CODE_COUNT)]
             for raw_code in raw_codes:
@@ -148,7 +160,12 @@ class MfaService:
             return raw_codes
 
     async def disable_mfa(
-        self, *, user_id: EntityId, code: str, ip_address: str,
+        self,
+        *,
+        user_id: EntityId,
+        code: str,
+        ip_address: str,
+        current_session_id: EntityId | None = None,
     ) -> None:
         await self._attempt_guard.check(
             ip_address=ip_address, scope=f"mfa_management:{user_id}",
@@ -164,6 +181,10 @@ class MfaService:
                 raise UserNotFoundError(user_id)
             user.mark_mfa_disabled(MfaFactorType.TOTP)
             await uow.users.update(user)
+            # Review finding M2: a weaker sign-in policy also ends every other login.
+            await end_other_logins(
+                uow, user=user, current_session_id=current_session_id, reason="mfa_disabled"
+            )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(
                 uow.outbox,
@@ -278,4 +299,5 @@ class MfaService:
             ip_address=ip_address,
             device_info=device_info,
             remember_me=remember_me,
+            credential_fingerprint=challenge.credential_fingerprint,
         )

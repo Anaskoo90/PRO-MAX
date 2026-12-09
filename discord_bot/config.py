@@ -10,15 +10,39 @@ separately.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.sources import ENV_FILE_SENTINEL
 
 _ENV_FILE = Path(__file__).resolve().parent / ".env"
+
+
+def _refuse_conflicting_environment_variables(env_file: object) -> None:
+    """Settings read ENVIRONMENT case-insensitively, so ENVIRONMENT=production and
+    environment=local can both be present, in the process environment or in one .env file,
+    and one silently wins - which could start a production process as "local" with every
+    staging/production check skipped (found while reviewing F4). Conflicting spellings within
+    one source are refused. A process variable overriding the .env file stays allowed: that
+    is the normal way to override a file. Values are never echoed."""
+    sources: list[dict[str, str | None]] = [dict(os.environ)]
+    files = env_file if isinstance(env_file, list | tuple) else [env_file]
+    for path in files:
+        if path is not None and Path(path).is_file():
+            sources.append(dotenv_values(path))
+    for variables in sources:
+        values = {value for name, value in variables.items() if name.lower() == "environment"}
+        if len(values) > 1:
+            raise ValueError(
+                "ENVIRONMENT is set more than once (in different letter cases) with "
+                "different values; set it exactly once"
+            )
 
 
 class DiscordBotSettings(BaseSettings):
@@ -26,12 +50,24 @@ class DiscordBotSettings(BaseSettings):
     # relative env_file against the process's current working directory,
     # which would silently do nothing if the bot is launched from anywhere
     # other than this package's own folder.
-    model_config = SettingsConfigDict(env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: validation errors must never echo configuration values (tokens,
+    # shared secrets) into startup logs.
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
-    environment: Literal["local", "test", "staging", "production"] = "local"
+    # Required, no default (review finding F4): the staging/production checks below must not be
+    # skipped because a deployment forgot to set ENVIRONMENT.
+    environment: Literal["local", "test", "staging", "production"]
     discord_bot_token: str = Field(min_length=1)
     discord_application_id: int
+    # Ignored since commands are synced to every guild the bot is in (kept so existing
+    # .env files still load; a non-zero value is logged as ignored at startup).
     discord_guild_id: int | None = None
+    # Delete GLOBAL copies of this bot's own commands, left behind by releases that synced
+    # globally (they show up next to the per-guild copies as duplicates). Only commands whose
+    # name and type match a command this bot defines are touched.
+    discord_cleanup_stale_global_commands: bool = True
     api_url: str = "http://127.0.0.1:8000"
 
     # Shared secret sent as X-GuildDesk-Bot-Secret on every call to the
@@ -41,6 +77,13 @@ class DiscordBotSettings(BaseSettings):
     # fresh dev setup works out of the box; override both sides for a real
     # deployment.
     platform_service_secret: str = "dev-only-change-me"
+
+    def __init__(self, **values: Any) -> None:
+        env_file = values.get("_env_file", ENV_FILE_SENTINEL)
+        if env_file is ENV_FILE_SENTINEL:
+            env_file = type(self).model_config.get("env_file")
+        _refuse_conflicting_environment_variables(env_file)  # before any source is read
+        super().__init__(**values)
 
     @model_validator(mode="after")
     def _validate_production_constraints(self) -> Self:

@@ -26,6 +26,7 @@ from app.workflow_engine.application.dtos import (
     WorkflowTaskStateDTO,
 )
 from app.workflow_engine.application.ports import (
+    ApproverDirectoryPort,
     BoardsContextPort,
     OrgPermissionCheckerPort,
     ProjectContextPort,
@@ -56,10 +57,12 @@ from app.workflow_engine.domain.events import (
     TransitionExecuted,
 )
 from app.workflow_engine.domain.exceptions import (
+    ApprovalAlreadyDecidedError,
     ApprovalNotFoundError,
     ChecklistItemNotFoundError,
     ConditionsNotMetError,
     InvalidTransitionError,
+    NoIndependentApproverError,
     ProjectNotAccessibleError,
     TaskAlreadyEnrolledError,
     TaskNotAccessibleError,
@@ -71,6 +74,7 @@ from app.workflow_engine.domain.exceptions import (
 )
 
 _MAX_AUTOMATIC_CHAIN_DEPTH = 10
+_APPROVER_PAGE_SIZE = 200
 
 
 def _task_state_to_dto(state: WorkflowTaskState) -> WorkflowTaskStateDTO:
@@ -97,8 +101,10 @@ class WorkflowExecutionService:
         self, *, uow_factory, dispatcher: EventDispatcher, permission_checker: OrgPermissionCheckerPort,
         project_context: ProjectContextPort, tasks_context: TasksContextPort, boards_context: BoardsContextPort,
         rule_evaluator: RuleEvaluator, action_executor: ActionExecutor,
+        approver_directory: ApproverDirectoryPort,
     ) -> None:
         self._uow_factory = uow_factory
+        self._approver_directory = approver_directory
         self._dispatcher = dispatcher
         self._authorization = WorkflowAuthorization(permission_checker=permission_checker, project_context=project_context)
         self._tasks_context = tasks_context
@@ -405,6 +411,8 @@ class WorkflowExecutionService:
                 uow, transition_id=transition_id, actor_user_id=actor_user_id
             )
             await self._load_task_for_workflow(workflow=workflow, task_id=task_id)
+            if not await self._has_independent_approver(workflow=workflow, requester=actor_user_id):
+                raise NoIndependentApproverError()
             approval = WorkflowApprovalRequest.create(transition_id=transition_id, task_id=task_id, requested_by=actor_user_id)
             await uow.approvals.add(approval)
             event = ApprovalRequested(
@@ -416,6 +424,41 @@ class WorkflowExecutionService:
             await uow.commit()
             await self._dispatcher.dispatch(event)
             return _approval_to_dto(approval)
+
+    async def _has_independent_approver(
+        self, *, workflow: WorkflowDefinition, requester: UserId
+    ) -> bool:
+        """True if some active user of the organization other than the requester passes the
+        same check decide_approval applies (assert_can_execute). Project members with a
+        managing role are tried first, since they are the usual approvers; then the rest of
+        the organization (users who hold the org-wide workflow permission).
+
+        Best effort at request time: a member who leaves afterwards can still leave a pending
+        request undecidable. That fails safe - nobody can approve it - and the requester can
+        still withdraw it by rejecting. Decision time is enforced separately (M4 + 0019).
+        """
+        active: list[UserId] = []
+        offset = 0
+        while True:
+            page = await self._approver_directory.list_active_user_ids(
+                org_id=workflow.org_id, offset=offset, limit=_APPROVER_PAGE_SIZE
+            )
+            active.extend(page)
+            offset += _APPROVER_PAGE_SIZE
+            if not page:
+                break
+        eligible = {user_id for user_id in active if user_id != requester}
+        if not eligible:
+            return False
+        members = await self._authorization.list_managing_member_ids(project_id=workflow.project_id)
+        ordered = dict.fromkeys(user_id for user_id in members if user_id in eligible)
+        ordered.update(dict.fromkeys(user_id for user_id in active if user_id in eligible))
+        for user_id in ordered:
+            if await self._authorization.can_execute(
+                project_id=workflow.project_id, org_id=workflow.org_id, user_id=user_id
+            ):
+                return True
+        return False
 
     async def decide_approval(self, *, approval_id: EntityId, actor_user_id: UserId, approved: bool, reason: str = "") -> WorkflowApprovalRequestDTO:
         async with self._uow_factory() as uow:
@@ -434,7 +477,10 @@ class WorkflowExecutionService:
                 approval.approve(decided_by=actor_user_id, reason=reason)
             else:
                 approval.reject(decided_by=actor_user_id, reason=reason)
-            await uow.approvals.update(approval)
+            # The in-memory check above only rejects requests already decided when they were
+            # read; a concurrent decision is settled by the database (review finding C10).
+            if not await uow.approvals.record_decision(approval):
+                raise ApprovalAlreadyDecidedError()
             event = ApprovalDecided(
                 aggregate_id=approval.id,
                 transition_id=approval.transition_id,

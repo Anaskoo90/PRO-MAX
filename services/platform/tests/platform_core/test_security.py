@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import os
+
 import pytest
 from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.security.hashing import PasswordHashingService
@@ -299,3 +303,90 @@ def test_password_policy_rejects_short_password() -> None:
 
 def test_password_policy_accepts_strong_password() -> None:
     assert DEFAULT_PASSWORD_POLICY.is_valid("Correct-Horse-Battery-9")
+
+
+
+# GitGuardian incident 42871909: the flagged test key is not in this file in any form. A random
+# stand-in is refused in its place (its fingerprint is added to the refused list per test), and
+# the real list is pinned to the documented fingerprint below.
+_INCIDENT_STAND_IN_BYTES = os.urandom(32)
+_INCIDENT_FINGERPRINT = "fd333ce2ab597292eb191c37f59910119d58d213a06e68d07820dafc3a50a640"
+
+
+@pytest.fixture
+def incident_key_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.platform_core.configuration import settings as settings_module
+
+    monkeypatch.setattr(
+        settings_module,
+        "_KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256",
+        frozenset(
+            {
+                *settings_module._KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256,
+                hashlib.sha256(_INCIDENT_STAND_IN_BYTES).hexdigest(),
+            }
+        ),
+    )
+
+
+def _gitguardian_42871909_dummy_key() -> str:
+    return base64.b64encode(_INCIDENT_STAND_IN_BYTES).decode("ascii")
+
+
+def test_the_refused_test_key_is_the_documented_incident_fingerprint() -> None:
+    from app.platform_core.configuration import settings as settings_module
+
+    assert frozenset(
+        {_INCIDENT_FINGERPRINT}
+    ) == settings_module._KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_production_like_configuration_rejects_the_known_dummy_encryption_key(
+    monkeypatch: pytest.MonkeyPatch, environment: str, incident_key_refused: None
+) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    dummy = _gitguardian_42871909_dummy_key()
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", dummy)
+
+    with pytest.raises(ValueError, match="publicly known test key") as raised:
+        PlatformSettings(_env_file=None)
+    assert dummy not in str(raised.value)  # the value is never echoed
+    assert hashlib.sha256(_INCIDENT_STAND_IN_BYTES).hexdigest()[:8] not in str(raised.value)
+
+
+def test_the_known_dummy_is_still_accepted_outside_production(
+    monkeypatch: pytest.MonkeyPatch, incident_key_refused: None
+) -> None:
+    """Same policy as the documented development key: refused only in staging/production."""
+    _set_required_configuration(monkeypatch)
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _gitguardian_42871909_dummy_key())
+
+    PlatformSettings(_env_file=None)
+
+
+@pytest.mark.parametrize("make_key", [
+    lambda: _PRODUCTION_FIELD_ENCRYPTION_KEY,
+    lambda: base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"),
+    lambda: base64.urlsafe_b64encode(  # one byte off the refused key
+        _INCIDENT_STAND_IN_BYTES[:-1] + bytes([_INCIDENT_STAND_IN_BYTES[-1] ^ 1])
+    ).decode("ascii"),
+])
+def test_valid_production_keys_are_still_accepted(
+    monkeypatch: pytest.MonkeyPatch, make_key, incident_key_refused: None
+) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    key = make_key()
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", key)
+
+    settings = PlatformSettings(_env_file=None)
+    assert settings.field_encryption_key.get_secret_value() == key
+
+
+def test_the_documented_development_key_is_still_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_production_configuration(monkeypatch)
+    monkeypatch.setenv("GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _FIELD_ENCRYPTION_KEY)
+
+    with pytest.raises(ValueError, match="documented development key"):
+        PlatformSettings(_env_file=None)

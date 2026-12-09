@@ -340,9 +340,7 @@ class UserManagementService:
         """Same pattern password reset uses: a status change that bars the
         account from authenticating must also kill every session it already
         holds, otherwise outstanding refresh tokens keep working."""
-        for session in await uow.sessions.list_active_for_user(user.id):
-            session.revoke()
-            await uow.sessions.update(session)
+        await uow.sessions.revoke_all_for_user(user.id)
 
     @staticmethod
     def _assert_not_organization_owner(org, user: User, *, action: str) -> None:

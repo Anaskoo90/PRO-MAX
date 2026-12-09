@@ -38,12 +38,12 @@ from app.workflow_engine.domain.events import (
 )
 from app.workflow_engine.domain.exceptions import (
     ApprovalAlreadyDecidedError,
+    SelfApprovalNotAllowedError,
     WorkflowAlreadyArchivedError,
     WorkflowAlreadyDeletedError,
     WorkflowNotActiveError,
     WorkflowNotArchivedError,
 )
-
 
 _POSITION_GAP = 1024.0
 
@@ -481,6 +481,10 @@ class WorkflowApprovalRequest:
     def approve(self, *, decided_by: EntityId, reason: str = "") -> None:
         if self.status != ApprovalStatus.PENDING:
             raise ApprovalAlreadyDecidedError()
+        # Review finding M4: approval means a second person agreed. The requester may still
+        # withdraw the request by rejecting it. Enforced again by the database (migration 0019).
+        if decided_by == self.requested_by:
+            raise SelfApprovalNotAllowedError()
         self.status = ApprovalStatus.APPROVED
         self.decided_by = decided_by
         self.decided_at = utcnow()

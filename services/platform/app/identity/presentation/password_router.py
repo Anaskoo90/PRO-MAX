@@ -27,6 +27,7 @@ async def change_password(
         user_id=claims.subject_user_id,
         current_password=request.current_password,
         new_password=request.new_password,
+        current_session_id=claims.session_id,
     )
 
 

@@ -271,4 +271,8 @@ def downgrade() -> None:
     op.drop_table("sessions", schema="identity")
     op.drop_table("users", schema="identity")
     op.drop_table("organizations", schema="identity")
-    op.execute("DROP SCHEMA IF EXISTS identity CASCADE")
+    # The identity schema also holds alembic's own version table (env.py:
+    # version_table_schema="identity"). Dropping the schema with CASCADE removed that table
+    # before alembic could record the downgrade, so `alembic downgrade base` always failed at
+    # this last step. Every table this revision created is dropped above; the schema itself
+    # (with the then-empty version table) is left in place.

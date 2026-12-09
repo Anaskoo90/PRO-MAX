@@ -13,7 +13,8 @@ export type LoginRequest =
 
 export interface TokenResponse {
   access_token: string;
-  refresh_token: string;
+  /** null in cookie mode: the refresh token is then only in the HttpOnly cookie. */
+  refresh_token: string | null;
   token_type: string;
   expires_in_seconds: number;
 }
@@ -73,10 +74,9 @@ export function createAuthApi(client: ApiClient) {
      * backend distinguishes these by shape, not HTTP status, so the client
      * mirrors that with a discriminated union rather than throwing. */
     async login(request: LoginRequest): Promise<LoginResult> {
-      const result = await client.post<TokenResponse | MfaChallenge>(
-        "/api/v1/auth/login",
-        request,
-      );
+      const result = await client.post<TokenResponse | MfaChallenge>("/api/v1/auth/login", request, {
+        skipAuthRetry: true,
+      });
       if (isMfaChallenge(result)) {
         return { kind: "mfa_challenge", challenge: result };
       }
@@ -84,19 +84,29 @@ export function createAuthApi(client: ApiClient) {
     },
 
     async verifyMfaChallenge(request: VerifyMfaChallengeRequest): Promise<TokenResponse> {
-      const response = await client.post<DataResponse<TokenResponse>>("/api/v1/auth/mfa/verify", request);
-      return response.data;
-    },
-
-    async refresh(refreshToken: string): Promise<TokenResponse> {
-      const response = await client.post<DataResponse<TokenResponse>>("/api/v1/auth/refresh", {
-        refresh_token: refreshToken,
+      const response = await client.post<DataResponse<TokenResponse>>("/api/v1/auth/mfa/verify", request, {
+        skipAuthRetry: true,
       });
       return response.data;
     },
 
-    async logout(refreshToken: string): Promise<void> {
-      await client.post<void>("/api/v1/auth/logout", { refresh_token: refreshToken });
+    /** Rotates the refresh token. In cookie mode call it without an argument (the cookie carries
+     * the token); passing one there migrates an old stored token into the cookie. */
+    async refresh(refreshToken?: string): Promise<TokenResponse> {
+      const response = await client.post<DataResponse<TokenResponse>>(
+        "/api/v1/auth/refresh",
+        refreshToken === undefined ? {} : { refresh_token: refreshToken },
+        { skipAuthRetry: true },
+      );
+      return response.data;
+    },
+
+    async logout(refreshToken?: string): Promise<void> {
+      await client.post<void>(
+        "/api/v1/auth/logout",
+        refreshToken === undefined ? {} : { refresh_token: refreshToken },
+        { skipAuthRetry: true },
+      );
     },
 
     async getMyProfile(): Promise<UserProfile> {

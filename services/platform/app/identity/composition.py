@@ -12,6 +12,7 @@ identical from app/main.py's point of view.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import aioboto3
@@ -47,6 +48,7 @@ from app.identity.application.security import (
     SuspiciousLoginDetector,
     SuspiciousLoginNotifier,
 )
+from app.identity.application.session_cleanup import SessionCleanupConfig, SessionCleanupService
 from app.identity.application.team_management import TeamService
 from app.identity.application.user_management import UserManagementService
 from app.identity.domain.events import SuspiciousLoginDetected, UserRegistered
@@ -69,6 +71,7 @@ from app.identity.presentation import (
 from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.di.container import ServiceContainer
 from app.platform_core.events.dispatcher import EventDispatcher
+from app.platform_core.jobs.scheduler import JobDefinition, JobScheduler
 from app.platform_core.logging.audit_logger import AuditLogger, AuditRecordSink
 from app.platform_core.logging.logger import get_logger
 from app.platform_core.messaging.idempotency import RedisIdempotencyStore
@@ -194,6 +197,7 @@ class IdentityModule:
         )
 
         # --- Authentication (now security-aware) ---
+        self.auth_policy = AuthPolicy(refresh_token_pepper=token_hash_pepper)
         self.authentication_service = AuthenticationService(
             uow_factory=uow_factory,
             password_hasher=self.password_hasher,
@@ -201,8 +205,27 @@ class IdentityModule:
             dispatcher=self.dispatcher,
             audit_logger=self.audit_logger,
             security_service=self.security_service,
-            policy=AuthPolicy(refresh_token_pepper=token_hash_pepper),
+            policy=self.auth_policy,
         )
+        # --- Expired-session cleanup (review finding C13) ---
+        self.session_cleanup_service = SessionCleanupService(
+            uow_factory=uow_factory,
+            policy=self.auth_policy,
+            config=SessionCleanupConfig(
+                retention=timedelta(days=settings.session_cleanup_retention_days),
+                batch_size=settings.session_cleanup_batch_size,
+                max_batches_per_run=settings.session_cleanup_max_batches_per_run,
+            ),
+        )
+        self.job_scheduler = JobScheduler()
+        if settings.session_cleanup_enabled:
+            self.job_scheduler.register(
+                JobDefinition(
+                    name="identity_session_cleanup",
+                    func=self._run_session_cleanup,
+                    interval_seconds=settings.session_cleanup_interval_seconds,
+                )
+            )
         oauth2_clients = {}
         if (
             settings.oauth_discord_client_id
@@ -219,6 +242,7 @@ class IdentityModule:
                     userinfo_endpoint="https://discord.com/api/users/@me",
                     redirect_uri=str(settings.oauth_discord_redirect_uri),
                     scopes=("identify", "email"),
+                    pkce=settings.oauth_discord_pkce,
                 )
             )
         self.oauth2_login_service = OAuth2LoginService(
@@ -288,6 +312,9 @@ class IdentityModule:
         session_factory this module uses internally, exposed deliberately
         rather than accessed via the private `_uow_factory` closure."""
         return self._uow_factory()
+
+    async def _run_session_cleanup(self) -> None:
+        await self.session_cleanup_service.run_once()
 
     async def shutdown(self) -> None:
         try:

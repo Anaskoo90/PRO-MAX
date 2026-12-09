@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.identity.domain.team import Team, TeamMembership
 from app.identity.infrastructure import mappers
 from app.identity.infrastructure.orm_models import TeamMembershipOrmModel, TeamOrmModel
-from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+from app.platform_core.persistence.optimistic_lock import claim_version
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 
 
@@ -29,11 +29,9 @@ class SqlAlchemyTeamRepository:
         self._session.add(mappers.team_to_orm(team))
 
     async def update(self, team: Team) -> None:
-        row = await self._session.get(TeamOrmModel, team.id)
-        if row is None:
-            raise ValueError(f"Team {team.id} not found for update")
-        if row.version != team.version:
-            raise ConcurrencyConflictError("Team", team.id)
+        row = await claim_version(
+            self._session, TeamOrmModel, team.id, team.version, entity_name="Team"
+        )
         mappers.team_to_orm(team, row)
         row.version = team.version + 1
         team.version += 1

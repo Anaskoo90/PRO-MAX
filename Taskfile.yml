@@ -31,7 +31,9 @@ tasks:
     desc: Run the platform API locally
     dir: services/platform
     cmds:
-      - uv run uvicorn app.main:app --reload --port 8000
+      # --no-proxy-headers: uvicorn otherwise rewrites the peer from X-Forwarded-For for
+      # 127.0.0.1; client_ip.py alone decides which proxies to trust.
+      - uv run uvicorn app.main:app --reload --port 8000 --no-proxy-headers
 
   dev:web:
     desc: Run the web dashboard locally

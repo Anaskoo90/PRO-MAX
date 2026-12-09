@@ -4,6 +4,8 @@ dependency rule exactly."""
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from typing import Protocol
 
 from app.discord_integration.domain.audit import DiscordAuditEventCategory, DiscordAuditLogRecord
@@ -15,6 +17,9 @@ class GuildSetupTokenRepository(Protocol):
     async def get_by_token_hash(self, token_hash: str) -> GuildSetupToken | None: ...
     async def add(self, token: GuildSetupToken) -> None: ...
     async def update(self, token: GuildSetupToken) -> None: ...
+    async def consume(self, token_id: EntityId, *, discord_guild_id: str) -> datetime | None:
+        """Atomically consume an unused, unexpired setup code for one guild."""
+        ...
     async def invalidate_outstanding_for_org(self, org_id: OrgId) -> None: ...
 
 

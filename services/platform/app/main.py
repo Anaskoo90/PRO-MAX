@@ -112,6 +112,7 @@ async def lifespan(app: FastAPI):
             *AI_PERMISSION_CATALOG,
         )
     )
+    await identity_module.job_scheduler.start()
     await tasks_module.job_scheduler.start()
     await boards_module.job_scheduler.start()
     await workflow_engine_module.job_scheduler.start()
@@ -122,6 +123,7 @@ async def lifespan(app: FastAPI):
         await workflow_engine_module.job_scheduler.stop()
         await boards_module.job_scheduler.stop()
         await tasks_module.job_scheduler.stop()
+        await identity_module.job_scheduler.stop()
         await messaging_runtime.stop()
         await ai_gateway_module.shutdown()
         await ticket_system_module.shutdown()
@@ -154,7 +156,10 @@ def create_app() -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_allowed_origins,
-            allow_credentials=False,
+            # Credentials: the browser must send/receive the HttpOnly refresh cookie on the
+            # authentication endpoints (cookie mode, see identity/presentation/browser_session.py).
+            # Safe only with an explicit origin list - which this is, never "*".
+            allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
         )

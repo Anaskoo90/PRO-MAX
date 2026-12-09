@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
+from app.identity.application.authentication import AuthenticationService
 from app.identity.application.dtos import AuthTokens
 from app.identity.application.mfa import MfaService
-from app.identity.presentation import deps
+from app.identity.presentation import browser_session, deps
+from app.identity.presentation.auth_router import end_replaced_cookie_login, token_response
 from app.identity.presentation.schemas import (
     ConfirmTotpEnrollmentRequest,
     CurrentMfaCodeRequest,
@@ -15,6 +17,7 @@ from app.identity.presentation.schemas import (
     TotpEnrollmentResponse,
     VerifyMfaChallengeRequest,
 )
+from app.platform_core.api.client_ip import get_client_ip
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
@@ -51,7 +54,10 @@ async def confirm_totp_enrollment(
     service: MfaService = Depends(deps.get_mfa_service),
 ) -> DataResponse[RecoveryCodesResponse]:
     codes = await service.confirm_totp_enrollment(
-        user_id=claims.subject_user_id, factor_id=request.factor_id, code=request.code
+        user_id=claims.subject_user_id,
+        factor_id=request.factor_id,
+        code=request.code,
+        current_session_id=claims.session_id,
     )
     return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes))
 
@@ -65,7 +71,7 @@ async def regenerate_recovery_codes(
 ) -> DataResponse[RecoveryCodesResponse]:
     codes = await service.regenerate_recovery_codes(
         user_id=claims.subject_user_id, code=request.code,
-        ip_address=http_request.client.host if http_request.client is not None else "unknown",
+        ip_address=get_client_ip(http_request),
     )
     return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes))
 
@@ -79,7 +85,8 @@ async def disable_mfa(
 ) -> None:
     await service.disable_mfa(
         user_id=claims.subject_user_id, code=request.code,
-        ip_address=http_request.client.host if http_request.client is not None else "unknown",
+        ip_address=get_client_ip(http_request),
+        current_session_id=claims.session_id,
     )
 
 
@@ -87,11 +94,14 @@ async def disable_mfa(
 async def verify_mfa_challenge(
     request: VerifyMfaChallengeRequest,
     http_request: Request,
+    response: Response,
     service: MfaService = Depends(deps.get_mfa_service),
+    auth_service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> DataResponse[TokenResponse]:
     """Not behind get_current_user_claims — the caller doesn't have a full
     access token yet, only the signed challenge returned by /auth/login."""
-    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    cookie = browser_session.cookie_mode(http_request)
+    client_ip = get_client_ip(http_request)
     tokens = await service.verify_mfa_challenge(
         challenge_token=request.challenge_token,
         code=request.code,
@@ -99,4 +109,5 @@ async def verify_mfa_challenge(
         device_info={"user_agent": http_request.headers.get("user-agent", "")},
         remember_me=request.remember_me,
     )
-    return DataResponse(data=_tokens_response(tokens))
+    await end_replaced_cookie_login(http_request, auth_service, cookie=cookie)
+    return DataResponse(data=token_response(tokens, response, cookie=cookie))

@@ -20,6 +20,12 @@ class FakeUserRepository:
     async def get_by_id(self, user_id: EntityId) -> User | None:
         return self.users.get(user_id)
 
+    async def get_by_id_for_share(self, user_id: EntityId) -> User | None:
+        return await self.get_by_id(user_id)
+
+    async def get_by_id_for_update(self, user_id: EntityId) -> User | None:
+        return await self.get_by_id(user_id)
+
     async def get_by_email(self, org_id: OrgId, email: str) -> User | None:
         return next((u for u in self.users.values() if u.org_id == org_id and str(u.email) == email), None)
 
@@ -89,6 +95,7 @@ class FakeOrganizationRepository:
 class FakeSessionRepository:
     def __init__(self) -> None:
         self.sessions: dict[EntityId, Session] = {}
+        self.locked_families: list[EntityId] = []
         # set by FakeUnitOfWork: user id -> that user's org id (the real
         # repository joins on the users table)
         self.org_of_user = lambda _user_id: None
@@ -106,6 +113,45 @@ class FakeSessionRepository:
         revoked = 0
         for session in self.sessions.values():
             if session.is_active() and self.org_of_user(session.user_id) == org_id:
+                session.revoke()
+                revoked += 1
+        return revoked
+
+    async def claim_for_rotation(self, refresh_token_hash: str) -> Session | None:
+        # Mirrors the SQL: a single check-and-set on the live, unexpired session owning the token.
+        session = await self.get_by_refresh_token_hash(refresh_token_hash)
+        if session is None or not session.is_active():
+            return None
+        session.rotate()
+        return session
+
+    async def revoke_family(self, family_id: EntityId) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if session.family_id == family_id and session.revoked_at is None:
+                session.revoke()
+                revoked += 1
+        return revoked
+
+    async def lock_family(self, family_id: EntityId) -> None:
+        self.locked_families.append(family_id)
+
+    async def revoke_all_for_user_except_family(self, user_id: EntityId, keep_family_id) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if (
+                session.user_id == user_id
+                and session.revoked_at is None
+                and session.family_id != keep_family_id
+            ):
+                session.revoke()
+                revoked += 1
+        return revoked
+
+    async def revoke_all_for_user(self, user_id: EntityId) -> int:
+        revoked = 0
+        for session in self.sessions.values():
+            if session.user_id == user_id and session.revoked_at is None:
                 session.revoke()
                 revoked += 1
         return revoked

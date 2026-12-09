@@ -43,17 +43,21 @@ class VerifyMfaChallengeRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    # null in cookie mode (X-GuildDesk-Auth: cookie): the refresh token is then delivered
+    # only as an HttpOnly cookie. Always set for clients that do not opt in.
+    refresh_token: str | None = None
     token_type: str = "Bearer"
     expires_in_seconds: int
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    # Required unless the request is in cookie mode, where the cookie carries it (a body
+    # token is still accepted there once, to migrate an old stored session into the cookie).
+    refresh_token: str | None = Field(default=None, min_length=1)
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = Field(default=None, min_length=1)
 
 
 class UserProfileResponse(BaseModel):
@@ -129,11 +133,17 @@ class RecoveryCodesResponse(BaseModel):
 class OAuth2AuthorizationUrlResponse(BaseModel):
     authorization_url: str
     state: str
+    # API clients: send this back as `binding` with the callback. Browsers (cookie mode) get
+    # it in an HttpOnly cookie instead, so it is null here.
+    binding: str | None = None
 
 
 class OAuth2CallbackRequest(BaseModel):
     code: str
     state: str
+    # Required for API clients (the value returned by /authorize). Ignored in cookie mode,
+    # where only the cookie counts.
+    binding: str | None = Field(default=None, max_length=128)
 
 
 # --- Organization ---------------------------------------------------------

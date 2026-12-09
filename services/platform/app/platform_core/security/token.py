@@ -8,6 +8,9 @@ encoding overhead or expose their structure.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -34,6 +37,9 @@ class MfaChallengeClaims:
     org_id: UUID
     challenge_id: UUID
     expires_at_epoch: int
+    # Fingerprint of the credential the first factor was checked against (see
+    # AuthenticationService._credential_fingerprint): a challenge dies with that credential.
+    credential_fingerprint: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +48,7 @@ class OAuthStateClaims:
     provider_key: str
     state_id: UUID
     expires_at_epoch: int
+    binding_hash: str  # SHA-256 (hex) of the nonce held by the client that started the flow
 
 
 class JwtTokenService:
@@ -86,6 +93,7 @@ class JwtTokenService:
         *,
         user_id: UUID,
         org_id: UUID,
+        credential_fingerprint: str,
         ttl: timedelta = timedelta(minutes=5),
     ) -> str:
         now = utcnow()
@@ -93,6 +101,7 @@ class JwtTokenService:
             "sub": str(user_id),
             "org_id": str(org_id),
             "jti": str(UUID(bytes=secrets.token_bytes(16))),
+            "cfp": credential_fingerprint,
             "token_use": "mfa_challenge",
             "iat": int(now.timestamp()),
             "exp": int((now + ttl).timestamp()),
@@ -103,13 +112,14 @@ class JwtTokenService:
         payload = self._decode(
             token,
             expected_use="mfa_challenge",
-            additional_required_claims=("jti",),
+            additional_required_claims=("jti", "cfp"),
         )
         return MfaChallengeClaims(
             subject_user_id=UUID(payload["sub"]),
             org_id=UUID(payload["org_id"]),
             challenge_id=UUID(payload["jti"]),
             expires_at_epoch=payload["exp"],
+            credential_fingerprint=str(payload["cfp"]),
         )
 
     def issue_oauth_state_token(
@@ -117,6 +127,7 @@ class JwtTokenService:
         *,
         org_id: UUID,
         provider_key: str,
+        binding_hash: str,
         ttl: timedelta = timedelta(minutes=10),
     ) -> str:
         now = utcnow()
@@ -124,6 +135,7 @@ class JwtTokenService:
             "sub": "oauth_authorization",
             "org_id": str(org_id),
             "provider": provider_key,
+            "bnd": binding_hash,
             "jti": str(UUID(bytes=secrets.token_bytes(16))),
             "token_use": "oauth_state",
             "iat": int(now.timestamp()),
@@ -131,17 +143,35 @@ class JwtTokenService:
         }
         return jwt.encode(payload, self._signing_key, algorithm=self._algorithm)
 
+    def derive_pkce_verifier(self, state_id: UUID) -> str:
+        """RFC 7636 code_verifier for one OAuth flow, recomputed at the callback instead of
+        stored: base64url(HMAC-SHA256(signing key, label + state id)), 43 characters. It never
+        leaves the server; only its S256 challenge goes to the provider. Domain-separated from
+        every JWT this key signs."""
+        digest = hmac.new(
+            self._signing_key.encode("utf-8"),
+            b"guilddesk.oauth.pkce.v1:" + state_id.bytes,
+            hashlib.sha256,
+        ).digest()
+        return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+    @staticmethod
+    def pkce_s256_challenge(verifier: str) -> str:
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
     def verify_oauth_state_token(self, token: str) -> OAuthStateClaims:
         payload = self._decode(
             token,
             expected_use="oauth_state",
-            additional_required_claims=("jti", "provider"),
+            additional_required_claims=("jti", "provider", "bnd"),
         )
         return OAuthStateClaims(
             org_id=UUID(payload["org_id"]),
             provider_key=str(payload["provider"]),
             state_id=UUID(payload["jti"]),
             expires_at_epoch=payload["exp"],
+            binding_hash=str(payload["bnd"]),
         )
 
     def _decode(
