@@ -27,6 +27,7 @@ class AuditEventCategory(StrEnum):
     ROLE_CHANGE = "role_change"
     PERMISSION_CHANGE = "permission_change"
     ORGANIZATION_CHANGE = "organization_change"
+    TEAM_CHANGE = "team_change"
 
 
 class AuditLogRecord:

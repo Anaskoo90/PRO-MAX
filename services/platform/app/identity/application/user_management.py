@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
+from app.identity.application import audit_events
 from app.identity.application.dtos import UserProfileDTO, user_to_profile_dto
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import PasswordHistoryEntry, User
@@ -177,8 +178,15 @@ class UserManagementService:
             holder = await uow.users.get_by_username(OrgId(user.org_id), new_username.value)
             if holder is not None and holder.id != user.id:
                 raise UsernameTakenError()
+            old_username = user.username.value if user.username else None
             user.change_username(new_username)
             await uow.users.update_identity(user)  # the unique index decides races
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.USER_CHANGE,
+                action="username_changed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
+                metadata={"old_username": old_username, "new_username": new_username.value},
+            )
             await uow.commit()
             return user_to_profile_dto(user)
 

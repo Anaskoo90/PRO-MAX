@@ -50,6 +50,14 @@ class _Users:
         return self.user if self.user is not None and self.user.id == user_id else None
 
 
+class _AuditLogs:
+    def __init__(self) -> None:
+        self.records: list = []
+
+    async def add(self, record) -> None:
+        self.records.append(record)
+
+
 class _UnitOfWork:
     def __init__(
         self, team: Team, membership: TeamMembership, user: User | None = None
@@ -58,6 +66,7 @@ class _UnitOfWork:
         self.team_memberships = _Memberships(membership)
         self.users = _Users(user)
         self.outbox = FakeOutboxWriter()
+        self.audit_logs = _AuditLogs()
 
     async def __aenter__(self) -> "_UnitOfWork":
         return self
