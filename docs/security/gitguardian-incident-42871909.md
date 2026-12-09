@@ -17,7 +17,7 @@ The value itself is not reproduced here. The SHA-256 of its decoded 32 key bytes
 
 | Evidence | How it was checked |
 |---|---|
-| It decodes to the ASCII text `foobarfoobarfoobarfoobarfoobar12` (32 bytes): a placeholder pattern, not random key material | base64-decoded locally; no key material is printed by this check |
+| Its 32 decoded bytes are printable ASCII: a short English word repeated, ending in two digits. That is a hand-typed placeholder, not random key material: it uses only 7 distinct byte values, where a randomly generated 32-byte key typically has 27 to 31 | base64-decoded locally; neither the value nor its decoded text is reproduced here, and the check prints no key material |
 | It appears in exactly three commits, all on the PR #3 branch and all in that one test file: `d36436d` (added, 2026-12-08 16:42 +02:00), `635afa4`, `449f5b1` | `git grep` of the value in every commit of the repository |
 | It was removed from the tree 8 minutes later, in `5907ff9`; the test now generates a random key per run | `git show 5907ff9` |
 | It has never been on `main`, and PR #3 has never been merged, so no deployment from this repository has contained it | `git grep` on `origin/main`: 0 occurrences; PR #3 state: open, not merged |
