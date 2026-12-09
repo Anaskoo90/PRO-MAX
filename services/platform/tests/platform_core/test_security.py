@@ -7,6 +7,8 @@ from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.security.hashing import PasswordHashingService
 from app.platform_core.security.password_policy import DEFAULT_PASSWORD_POLICY
 
+from tests.production_connections import production_connection_env
+
 _FIELD_ENCRYPTION_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 _PRODUCTION_FIELD_ENCRYPTION_KEY = "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
 
@@ -36,6 +38,8 @@ def _set_valid_production_configuration(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("SMTP_START_TLS", "true")
     monkeypatch.setenv("STORAGE_BACKEND", "s3")
     monkeypatch.setenv("S3_BUCKET", "guilddesk-production")
+    for name, value in production_connection_env().items():
+        monkeypatch.setenv(name, value)
 
 
 def test_jwt_signing_key_is_required_and_loaded_from_secret_environment(

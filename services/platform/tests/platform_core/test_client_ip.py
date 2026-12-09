@@ -17,6 +17,8 @@ from app.platform_core.configuration.settings import PlatformSettings
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
+from tests.production_connections import production_connection_settings
+
 # Two load balancers (IPv4 and IPv6) and one internal proxy tier.
 PROXIES = parse_trusted_proxies(["203.0.113.10/32", "203.0.113.11/32", "2001:db8:ffff::10/128"])
 LB4, LB6 = "203.0.113.10", "2001:db8:ffff::10"
@@ -154,6 +156,7 @@ def _production(**overrides) -> PlatformSettings:
         # Generated per run: no key-shaped literal in the repository.
         "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }
+    values.update(production_connection_settings())
     values.update(overrides)
     return _settings(**values)
 

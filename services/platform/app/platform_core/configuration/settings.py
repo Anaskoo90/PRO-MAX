@@ -36,6 +36,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings.sources import ENV_FILE_SENTINEL
 
+from app.platform_core.configuration.connection_security import production_connection_problems
 from app.platform_core.configuration.profiles import EnvironmentProfile
 
 # The platform package root (services/platform/, where .env actually lives,
@@ -162,6 +163,10 @@ class PlatformSettings(BaseSettings):
     outbox_relay_batch_size: int = Field(default=100, ge=1, le=1000)
 
     api_version: str = "v1"
+    # Interactive API documentation (/docs, /redoc, /openapi.json). Unset = on in
+    # local/development/test, off in staging/production. Setting it to true in
+    # staging/production publishes the full API surface: do so only behind access control.
+    api_docs_enabled: bool | None = None
     cors_allowed_origins: list[str] = Field(default_factory=list)
     # Reverse proxies / load balancers allowed to set X-Forwarded-For (CIDRs or
     # addresses). Empty = trust no proxy: the TCP peer address is the client IP.
@@ -431,7 +436,22 @@ class PlatformSettings(BaseSettings):
                 raise ValueError(
                     "SMTP must use SSL or STARTTLS in staging/production"
                 )
+            # TLS and real credentials for every backing service; the messages name the
+            # setting and the problem, never the URL or any part of a credential.
+            problems = production_connection_problems(
+                database_url=str(self.database_url),
+                redis_url=str(self.redis_url),
+                rabbitmq_url=self.rabbitmq_url,
+            )
+            if problems:
+                raise ValueError("; ".join(problems))
         return self
+
+    @property
+    def api_docs_are_enabled(self) -> bool:
+        if self.api_docs_enabled is not None:
+            return self.api_docs_enabled
+        return not self.environment.is_production_like
 
 
 @lru_cache

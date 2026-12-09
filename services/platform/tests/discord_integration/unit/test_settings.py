@@ -3,6 +3,8 @@ from __future__ import annotations
 import pytest
 from app.discord_integration.settings import DiscordIntegrationSettings
 
+from tests.production_connections import production_connection_env
+
 _FIELD_ENCRYPTION_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 _PRODUCTION_FIELD_ENCRYPTION_KEY = "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
 
@@ -40,6 +42,8 @@ def _set_required_configuration(
         monkeypatch.setenv("SMTP_START_TLS", "true")
         monkeypatch.setenv("STORAGE_BACKEND", "s3")
         monkeypatch.setenv("S3_BUCKET", "guilddesk-files")
+        for name, value in production_connection_env().items():
+            monkeypatch.setenv(name, value)
 
 
 def test_local_discord_settings_keep_the_development_defaults(
