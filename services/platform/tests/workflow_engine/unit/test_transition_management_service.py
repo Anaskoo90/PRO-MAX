@@ -12,7 +12,11 @@ from app.workflow_engine.domain.entities import (
     ConditionType,
     RuleType,
 )
-from app.workflow_engine.domain.exceptions import StateNotFoundError, TransitionNotFoundError
+from app.workflow_engine.domain.exceptions import (
+    InvalidWebhookConfigurationError,
+    StateNotFoundError,
+    TransitionNotFoundError,
+)
 
 from tests.workflow_engine.unit.fakes import (
     AllowAllPermissionChecker,
@@ -153,3 +157,81 @@ async def test_delete_transition_cascades_its_rules_actions_conditions_and_check
             await list_method(
                 transition_id=transition.id, org_id=org_id, user_id=actor_id
             )
+
+
+
+async def _make_transition(context):
+    workflow_service, state_service, transition_service, project_id, org_id, actor_id = context
+    workflow, todo, done = await _make_workflow_with_states(
+        workflow_service, state_service, project_id, org_id, actor_id
+    )
+    transition = await transition_service.create_transition(
+        workflow_id=workflow.id,
+        actor_user_id=actor_id,
+        name="Complete",
+        from_state_id=todo.id,
+        to_state_id=done.id,
+    )
+    return transition_service, transition, org_id, actor_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("config", "reason"),
+    [
+        ({}, "url_missing"),
+        ({"url": "http://hooks.example.com/events"}, "scheme_not_https"),
+        ({"url": "https://user:pw@hooks.example.com/events"}, "credentials_not_allowed"),
+        ({"url": "https://hooks.example.com:8443/events"}, "port_not_allowed"),
+        ({"url": "https://169.254.169.254/latest/meta-data"}, "destination_not_permitted"),
+        ({"url": "https://[64:ff9b::a9fe:a9fe]/"}, "destination_not_permitted"),
+        ({"url": "https://localhost/events"}, "destination_not_permitted"),
+    ],
+)
+async def test_add_action_rejects_undeliverable_webhook_urls_without_storing_them(
+    context, config, reason
+) -> None:
+    service, transition, org_id, actor_id = await _make_transition(context)
+
+    with pytest.raises(InvalidWebhookConfigurationError) as exc_info:
+        await service.add_action(
+            transition_id=transition.id,
+            actor_user_id=actor_id,
+            action_type=ActionType.EXECUTE_WEBHOOK,
+            config=config,
+        )
+
+    assert reason in exc_info.value.message
+    assert "example" not in exc_info.value.message
+    stored = await service.list_actions(
+        transition_id=transition.id, org_id=org_id, user_id=actor_id
+    )
+    assert stored == []
+
+
+@pytest.mark.asyncio
+async def test_add_action_accepts_a_deliverable_webhook_url(context) -> None:
+    service, transition, _org_id, actor_id = await _make_transition(context)
+
+    action = await service.add_action(
+        transition_id=transition.id,
+        actor_user_id=actor_id,
+        action_type=ActionType.EXECUTE_WEBHOOK,
+        config={"url": "https://hooks.example.com/events"},
+    )
+
+    assert action.config == {"url": "https://hooks.example.com/events"}
+
+
+@pytest.mark.asyncio
+async def test_non_webhook_actions_are_not_subject_to_the_url_policy(context) -> None:
+    service, transition, _org_id, actor_id = await _make_transition(context)
+
+    action = await service.add_action(
+        transition_id=transition.id,
+        actor_user_id=actor_id,
+        action_type=ActionType.CREATE_COMMENT,
+        config={"body": "http://localhost:8080 is fine in a comment"},
+    )
+
+    assert action.action_type == ActionType.CREATE_COMMENT.value

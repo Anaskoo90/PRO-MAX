@@ -175,3 +175,12 @@ class TaskNotAccessibleError(BusinessRuleViolationError):
 class WebhookExecutionFailedError(BusinessRuleViolationError):
     def __init__(self, reason: str) -> None:
         super().__init__("webhook_execution_failed", reason)
+
+
+class InvalidWebhookConfigurationError(BusinessRuleViolationError):
+    """A webhook action's URL can never be delivered: wrong scheme, embedded
+    credentials, a port outside the allowlist, or a non-public IP literal.
+    ``reason`` is a fixed code from webhook_destination - never the URL."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("invalid_webhook_configuration", f"Webhook URL is not allowed ({reason})")

@@ -47,11 +47,16 @@ from app.workflow_engine.domain.events import (
 from app.workflow_engine.domain.exceptions import (
     ActionNotFoundError,
     ConditionNotFoundError,
+    InvalidWebhookConfigurationError,
     ProjectNotAccessibleError,
     RuleNotFoundError,
     StateNotFoundError,
     TransitionNotFoundError,
     WorkflowNotFoundError,
+)
+from app.workflow_engine.domain.webhook_destination import (
+    WebhookDestinationRejected,
+    validate_webhook_url,
 )
 
 
@@ -272,6 +277,8 @@ class WorkflowTransitionService:
     ) -> WorkflowActionDTO:
         async with self._uow_factory() as uow:
             await self._load_transition_and_authorize(uow, transition_id=transition_id, actor_user_id=actor_user_id)
+            if action_type == ActionType.EXECUTE_WEBHOOK:
+                _assert_deliverable_webhook_config(config)
             existing = await uow.actions.list_for_transition(transition_id)
             position = compute_position_between(existing[-1].position if existing else None, None)
             action = WorkflowAction.create(
@@ -365,3 +372,13 @@ class WorkflowTransitionService:
             await self._load_transition_and_authorize(uow, transition_id=item.transition_id, actor_user_id=actor_user_id)
             await uow.checklist_items.delete(item_id)
             await uow.commit()
+
+
+def _assert_deliverable_webhook_config(config: dict[str, Any]) -> None:
+    """Save-time half of the webhook SSRF policy (the authoritative half runs
+    at connect time in infrastructure/webhook_egress.py). No DNS lookup here:
+    a hostname's answers now prove nothing about its answers at send time."""
+    try:
+        validate_webhook_url(config.get("url"))
+    except WebhookDestinationRejected as exc:
+        raise InvalidWebhookConfigurationError(exc.reason) from exc
