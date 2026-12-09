@@ -185,6 +185,31 @@ class LoginThrottle:
         await self._store.reset(source_key)
 
 
+_REGISTRATION_PER_IP = BruteForcePolicy(max_attempts_per_window=5, window_seconds=3600)
+_REGISTRATION_PER_EMAIL = BruteForcePolicy(max_attempts_per_window=3, window_seconds=86400)
+
+
+class RegistrationLimiter:
+    """Limits for the public organization registration: per client IP and per owner email
+    (a hash of it, never the address itself). Every attempt counts, before any check or
+    database work, so the refusal says nothing about which slugs or emails exist."""
+
+    def __init__(
+        self,
+        *,
+        store: RateLimitStore,
+        per_ip: BruteForcePolicy = _REGISTRATION_PER_IP,
+        per_email: BruteForcePolicy = _REGISTRATION_PER_EMAIL,
+    ) -> None:
+        self._per_ip = BruteForceGuard(store=store, policy=per_ip)
+        self._per_email = BruteForceGuard(store=store, policy=per_email)
+
+    async def check(self, *, owner_email: str, ip_address: str) -> None:
+        email_key = hashlib.sha256(owner_email.strip().lower().encode()).hexdigest()
+        await self._per_ip.check(ip_address=ip_address, scope="register_ip")
+        await self._per_email.check(ip_address=email_key, scope="register_email")
+
+
 class RecoveryRequestLimiter:
     """Limits for the public account-recovery endpoints (resend verification, forgot
     password). Two independent limits: per client IP, and per target account (organization

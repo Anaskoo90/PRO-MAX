@@ -47,6 +47,7 @@ from app.identity.application.security import (
     LoginThrottle,
     RecoveryRequestLimiter,
     RedisRateLimitStore,
+    RegistrationLimiter,
     SecurityService,
     SuspiciousLoginDetector,
     SuspiciousLoginNotifier,
@@ -313,6 +314,7 @@ class IdentityModule:
         )
         self.organization_management_service = OrganizationManagementService(
             uow_factory=uow_factory, password_hasher=self.password_hasher, dispatcher=self.dispatcher,
+            registration_limiter=RegistrationLimiter(store=rate_limit_store),
         )
         self.organization_invitation_service = OrganizationInvitationService(
             uow_factory=uow_factory,

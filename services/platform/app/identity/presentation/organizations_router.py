@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from app.identity.application.organization_management import OrganizationManagementService
 from app.identity.presentation import deps
-from app.identity.presentation.authorization import assert_path_org_matches_claims, require_permission
+from app.identity.presentation.authorization import (
+    assert_path_org_matches_claims,
+    require_permission,
+)
 from app.identity.presentation.schemas import (
     OrganizationResponse,
     RegisterOrganizationRequest,
@@ -17,6 +20,7 @@ from app.identity.presentation.schemas import (
     UpdateOrganizationSettingsRequest,
     UserProfileResponse,
 )
+from app.platform_core.api.client_ip import get_client_ip
 from app.platform_core.api.pagination import PageParams, page_params
 from app.platform_core.api.responses import DataResponse, PagedResponse
 from app.platform_core.api.sorting import UnsortableFieldError, parse_sort
@@ -49,6 +53,7 @@ def _to_member_response(dto) -> UserProfileResponse:
 @router.post("/organizations/register", response_model=DataResponse[OrganizationResponse], status_code=201)
 async def register_organization(
     request: RegisterOrganizationRequest,
+    http_request: Request,
     service: OrganizationManagementService = Depends(deps.get_organization_management_service),
 ) -> DataResponse[OrganizationResponse]:
     """The platform's only organization-creation entry point — see
@@ -60,6 +65,7 @@ async def register_organization(
         owner_email=request.owner_email,
         owner_password=request.owner_password,
         owner_display_name=request.owner_display_name,
+        ip_address=get_client_ip(http_request),
     )
     return DataResponse(data=_to_response(org_dto))
 
