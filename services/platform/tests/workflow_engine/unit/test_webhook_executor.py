@@ -9,6 +9,7 @@ socket would open, the TLS server name, and the bytes written."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from ipaddress import ip_address
 
@@ -192,3 +193,33 @@ async def test_default_executor_uses_short_connect_timeout_and_pinned_backend() 
     executor = HttpxWebhookExecutor()
     assert executor._timeout.connect == 5.0
     assert isinstance(executor._network_backend, PinnedPublicNetworkBackend)
+
+
+class _Blackhole(httpcore.AsyncNetworkBackend):
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        self.attempts += 1
+        await asyncio.sleep(3600)
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+async def test_attacker_dns_with_many_dead_addresses_cannot_stall_the_executor() -> None:
+    """Regression for review finding M1, through the public executor API:
+    20 unresponsive public answers cost one connect budget, not 20."""
+    dead = [f"93.184.216.{i}" for i in range(10, 20)] + [f"2606:4700::{i:x}" for i in range(10, 20)]
+    inner = _Blackhole()
+    executor = HttpxWebhookExecutor(
+        connect_timeout_seconds=0.3,
+        network_backend=PinnedPublicNetworkBackend(resolver=resolver_returning(dead), inner=inner),
+    )
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises(WebhookExecutionFailedError, match="request failed"):
+        await executor.execute(url="https://many.attacker.example/hook", payload={})
+
+    assert asyncio.get_running_loop().time() - started < 0.3 + 0.25
+    assert inner.attempts == 1

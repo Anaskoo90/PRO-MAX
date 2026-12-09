@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import ssl
 from ipaddress import ip_address
 
 import httpcore
 import httpx
 import pytest
 from app.workflow_engine.infrastructure.webhook_egress import (
+    MAX_CONNECT_ATTEMPTS_PER_FAMILY,
+    MAX_CONNECT_DEADLINE_SECONDS,
     PinnedPublicNetworkBackend,
     PinnedPublicTransport,
     WebhookDestinationRefusedError,
@@ -224,3 +227,221 @@ async def test_transport_ignores_proxy_environment(monkeypatch: pytest.MonkeyPat
             await client.post("https://hooks.example.com/events", json={})
 
     assert inner.connected == [("93.184.216.34", 443)]  # direct to the vetted IP, never the proxy
+
+
+# --- one connection deadline, attempts capped per IP family (review finding M1) ---
+#
+# Before this fix the connect timeout applied to EACH vetted address, with no
+# overall deadline and no cap: a DNS server returning N unresponsive public
+# addresses held a webhook (and the user request running it) for N x timeout.
+
+TEN_V4 = [f"93.184.216.{i}" for i in range(10, 20)]
+TEN_V6 = [f"2606:4700::{i:x}" for i in range(10, 20)]
+
+
+class BlackholeBackend(httpcore.AsyncNetworkBackend):
+    """Every connect hangs like a filtered route and IGNORES the timeout it is
+    given, so only the backend's own deadline can end an attempt."""
+
+    def __init__(self) -> None:
+        self.attempts: list[tuple[str, float | None]] = []
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        self.attempts.append((host, timeout))
+        await asyncio.sleep(3600)
+        raise AssertionError("unreachable")
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+class SlowFailingBackend(httpcore.AsyncNetworkBackend):
+    """Each connect takes ``delay`` seconds and then fails."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay = delay
+        self.attempts: list[tuple[str, float | None]] = []
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        self.attempts.append((host, timeout))
+        await asyncio.sleep(self.delay)
+        raise httpcore.ConnectError("refused")
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+def _elapsed_since(started: float) -> float:
+    return asyncio.get_running_loop().time() - started
+
+
+async def test_many_unresponsive_answers_cannot_multiply_the_connect_timeout() -> None:
+    inner = BlackholeBackend()
+    backend = PinnedPublicNetworkBackend(resolver=answers(TEN_V4 + TEN_V6), inner=inner)
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises(httpcore.ConnectTimeout):
+        await backend.connect_tcp("many.attacker.example", 443, timeout=0.4)
+
+    assert _elapsed_since(started) < 0.4 + 0.2  # one budget, not 20 x 0.4 s = 8 s
+    assert len(inner.attempts) == 1  # the first blackholed attempt used the whole budget
+
+
+async def test_attempts_are_capped_at_two_per_family_in_resolver_order() -> None:
+    inner = RecordingBackend()  # fails immediately
+    ordered = [
+        "2606:4700::1",
+        "93.184.216.34",
+        "2606:4700::2",
+        "2606:4700::3",
+        "93.184.216.35",
+        "93.184.216.36",
+    ]
+    backend = PinnedPublicNetworkBackend(resolver=answers(ordered), inner=inner)
+
+    with pytest.raises(httpcore.ConnectError):
+        await backend.connect_tcp("many.example", 443, timeout=1.0)
+
+    assert [host for host, _ in inner.connected] == [
+        "2606:4700::1",
+        "93.184.216.34",
+        "2606:4700::2",
+        "93.184.216.35",
+    ]
+
+
+async def test_each_attempt_gets_only_the_remaining_budget() -> None:
+    inner = SlowFailingBackend(delay=0.15)
+    backend = PinnedPublicNetworkBackend(resolver=answers(TEN_V4[:2] + TEN_V6[:2]), inner=inner)
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises((httpcore.ConnectError, httpcore.ConnectTimeout)):
+        await backend.connect_tcp("slow.example", 443, timeout=0.4)
+
+    assert _elapsed_since(started) < 0.4 + 0.2
+    given = [timeout for _, timeout in inner.attempts]
+    assert len(given) == 3  # 0.15 + 0.15 + (cut at 0.4); the 4th never starts
+    assert given[0] <= 0.4 and given[1] < given[0] and given[2] < given[1]
+
+
+async def test_slow_dns_draws_on_the_same_deadline() -> None:
+    async def slow_resolver(host: str, port: int):
+        await asyncio.sleep(0.3)
+        return [ip_address("93.184.216.34")]
+
+    inner = BlackholeBackend()
+    backend = PinnedPublicNetworkBackend(resolver=slow_resolver, inner=inner)
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises(httpcore.ConnectTimeout):
+        await backend.connect_tcp("slow-dns.example", 443, timeout=0.4)
+
+    assert _elapsed_since(started) < 0.4 + 0.2
+    assert inner.attempts and inner.attempts[0][1] <= 0.11  # only what DNS left over
+
+
+async def test_dns_slower_than_the_deadline_is_refused_without_connecting() -> None:
+    async def hanging_resolver(host: str, port: int):
+        await asyncio.sleep(3600)
+        return [ip_address("93.184.216.34")]
+
+    inner = BlackholeBackend()
+    backend = PinnedPublicNetworkBackend(resolver=hanging_resolver, inner=inner)
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises(WebhookDestinationRefusedError) as exc_info:
+        await backend.connect_tcp("hanging-dns.example", 443, timeout=0.3)
+
+    assert exc_info.value.reason == "destination_unresolvable"
+    assert _elapsed_since(started) < 0.3 + 0.2
+    assert inner.attempts == []
+
+
+async def test_tls_handshake_gets_only_the_remaining_budget() -> None:
+    handshake_timeouts: list[float | None] = []
+
+    class SilentTlsStream(httpcore.AsyncNetworkStream):
+        async def read(self, max_bytes, timeout=None):
+            return b""
+
+        async def write(self, buffer, timeout=None):
+            return None
+
+        async def aclose(self):
+            return None
+
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            handshake_timeouts.append(timeout)
+            await asyncio.sleep(3600)  # server never completes the handshake
+
+        def get_extra_info(self, info):
+            return None
+
+    class SlowRouteBackend(httpcore.AsyncNetworkBackend):
+        async def connect_tcp(
+            self, host, port, timeout=None, local_address=None, socket_options=None
+        ):
+            await asyncio.sleep(0.25)
+            return SilentTlsStream()
+
+        async def sleep(self, seconds):
+            await asyncio.sleep(seconds)
+
+    backend = PinnedPublicNetworkBackend(
+        resolver=answers(["93.184.216.34"]), inner=SlowRouteBackend()
+    )
+    started = asyncio.get_running_loop().time()
+    stream = await backend.connect_tcp("slow-tls.example", 443, timeout=0.4)
+
+    with pytest.raises(httpcore.ConnectTimeout):
+        # httpcore passes the full connect timeout again for the handshake
+        await stream.start_tls(
+            ssl.create_default_context(), server_hostname="slow-tls.example", timeout=0.4
+        )
+
+    assert _elapsed_since(started) < 0.4 + 0.2  # TCP + TLS share one budget, not 0.25 + 0.4
+    assert handshake_timeouts[0] is not None and handshake_timeouts[0] <= 0.16
+
+
+@pytest.mark.parametrize("caller_timeout", [None, 60.0])
+async def test_the_backend_ceiling_applies_without_or_above_a_caller_timeout(
+    caller_timeout,
+) -> None:
+    inner = BlackholeBackend()
+    backend = PinnedPublicNetworkBackend(
+        resolver=answers(TEN_V4), inner=inner, max_connect_deadline=0.3
+    )
+    started = asyncio.get_running_loop().time()
+
+    with pytest.raises(httpcore.ConnectTimeout):
+        await backend.connect_tcp("ceiling.example", 443, timeout=caller_timeout)
+
+    assert _elapsed_since(started) < 0.3 + 0.2
+
+
+async def test_every_answer_is_vetted_even_beyond_the_attempt_cap() -> None:
+    """The cap limits attempts, never vetting: a private 5th answer still
+    refuses the whole name before anything is attempted."""
+    inner = RecordingBackend()
+    mixed = ["93.184.216.34", "93.184.216.35", "93.184.216.36", "2606:4700::1", "127.0.0.1"]
+    backend = PinnedPublicNetworkBackend(resolver=answers(mixed), inner=inner)
+
+    with pytest.raises(WebhookDestinationRefusedError) as exc_info:
+        await backend.connect_tcp("mixed.example", 443, timeout=1.0)
+
+    assert exc_info.value.reason == "destination_not_permitted"
+    assert inner.connected == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"max_connect_deadline": 0}, {"max_connect_deadline": -1}, {"max_attempts_per_family": 0}],
+)
+async def test_backend_refuses_non_positive_limits(kwargs) -> None:
+    with pytest.raises(ValueError):
+        PinnedPublicNetworkBackend(inner=RecordingBackend(), **kwargs)
+
+
+async def test_defaults_are_five_seconds_and_two_attempts_per_family() -> None:
+    assert MAX_CONNECT_DEADLINE_SECONDS == 5.0
+    assert MAX_CONNECT_ATTEMPTS_PER_FAMILY == 2

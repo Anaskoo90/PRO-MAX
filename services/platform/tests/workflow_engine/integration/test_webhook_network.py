@@ -16,6 +16,7 @@ recorded and refused by the test's inner backend instead of leaving the host.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import datetime as dt
 import http.server
@@ -401,3 +402,73 @@ async def test_untrusted_certificate_fails_with_default_trust_store(
         with pytest.raises(httpx.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):
             await client.post(f"https://good.test:{tls_receiver.port}/hook", json={})
     assert tls_receiver.requests == []
+
+
+# --- one connection deadline across TCP and TLS (review finding M1) -------------
+
+
+class SilentServer:
+    """Accepts TCP connections and never answers: a TLS handshake hangs."""
+
+    def __init__(self) -> None:
+        self._sock = socket.socket()
+        self._sock.bind((LOOPBACK, 0))
+        self._sock.listen(8)
+        self.port = self._sock.getsockname()[1]
+        self._held: list[socket.socket] = []
+        self._sock.settimeout(0.2)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except (TimeoutError, OSError):
+                continue
+            self._held.append(conn)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=2)
+        for conn in self._held:
+            conn.close()
+        self._sock.close()
+
+
+class SlowRouteLoopbackBackend(LoopbackOnlyBackend):
+    """Real loopback sockets, reached only after ``delay`` (a slow route)."""
+
+    def __init__(self, delay: float) -> None:
+        super().__init__()
+        self._delay = delay
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        await asyncio.sleep(self._delay)
+        return await super().connect_tcp(host, port, timeout=timeout)
+
+
+async def test_slow_tcp_plus_silent_tls_server_share_one_connect_deadline() -> None:
+    """With a 0.35 s route and a server that never completes the handshake,
+    the request fails at the 0.5 s connect deadline. Previously httpcore gave
+    the handshake a fresh full timeout: 0.35 + 0.5 s."""
+    server = SilentServer()
+    try:
+        backend = PinnedPublicNetworkBackend(
+            resolver=_always_loopback,
+            allowed_ports={server.port},
+            is_permitted=lambda address: address == ip_address(LOOPBACK),
+            inner=SlowRouteLoopbackBackend(delay=0.35),
+        )
+        timeout = httpx.Timeout(10.0, connect=0.5)
+        transport = PinnedPublicTransport(backend=backend)
+        client = httpx.AsyncClient(transport=transport, trust_env=False, timeout=timeout)
+        async with client:
+            started = asyncio.get_running_loop().time()
+            with pytest.raises(httpx.ConnectTimeout):
+                await client.post(f"https://good.test:{server.port}/hook", json={})
+            elapsed = asyncio.get_running_loop().time() - started
+        assert elapsed < 0.5 + 0.2, elapsed
+    finally:
+        server.close()
