@@ -151,20 +151,40 @@ class JwtTokenService:
         expected_use: str,
         additional_required_claims: tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        payload = jwt.decode(
-            token,
-            self._signing_key,
-            algorithms=[self._algorithm],
-            options={
-                "require": [
-                    "sub",
-                    "org_id",
-                    "exp",
-                    "token_use",
-                    *additional_required_claims,
-                ]
-            },
-        )
+        # Every token this service verifies (access, MFA challenge, OAuth
+        # state) arrives from an untrusted client, so oversized or malformed
+        # input must end as a PyJWT error - which callers map to 401/422 -
+        # never as an unexpected exception and an HTTP 500.
+        if not isinstance(token, str) or len(token) > MAX_TOKEN_LENGTH:
+            raise jwt.DecodeError("Token is malformed")
+        try:
+            payload = jwt.decode(
+                token,
+                self._signing_key,
+                algorithms=[self._algorithm],
+                options={
+                    "require": [
+                        "sub",
+                        "org_id",
+                        "exp",
+                        "token_use",
+                        *additional_required_claims,
+                    ]
+                },
+            )
+        except jwt.PyJWTError:
+            raise
+        except (RecursionError, ValueError, TypeError, KeyError, OverflowError) as exc:
+            # e.g. a deeply nested JSON header raised RecursionError from
+            # json.loads in PyJWT <= 2.13.0 (GHSA-8wjv-2p76-3863).
+            raise jwt.DecodeError("Token is malformed") from exc
         if payload["token_use"] != expected_use:
             raise jwt.InvalidTokenError(f"Expected a {expected_use} token")
         return payload
+
+
+# Upper bound on any token handed to JwtTokenService for verification. Real
+# tokens are under 1 KiB (access tokens carry no scopes); 8 KiB leaves wide
+# headroom and keeps hostile input far below the sizes that stress the
+# JSON/base64 decoders.
+MAX_TOKEN_LENGTH = 8192
