@@ -46,8 +46,10 @@ class EmailVerificationService:
         token_pepper: str,
         verification_link_base_url: str = "https://app.guilddesk.local/verify-email",
         recovery_limiter: RecoveryRequestLimiter | None = None,
+        sign_in_url: str = "https://app.guilddesk.local/login",
     ) -> None:
         self._recovery_limiter = recovery_limiter
+        self._sign_in_url = sign_in_url
         self._uow_factory = uow_factory
         self._notification_dispatcher = notification_dispatcher
         self._dispatcher = dispatcher
@@ -123,6 +125,53 @@ class EmailVerificationService:
         if user is None or user.status != UserStatus.PENDING_VERIFICATION:
             return
         await self.send_verification(user_id=user.id, org_id=user.org_id, email=str(user.email))
+
+    async def send_sign_in_options(self, *, email: str, ip_address: str) -> None:
+        """"Forgot your organization?": emails, to this address only, the organizations it can
+        sign in to. Always completes the same way, so the caller learns nothing about which
+        accounts or organizations exist; only the mailbox owner sees the list."""
+        normalized = email.strip().lower()
+        if self._recovery_limiter is not None:
+            await self._recovery_limiter.check(
+                scope="find_org", org_key="*", email=normalized, ip_address=ip_address
+            )
+        async with self._uow_factory() as uow:
+            options = await uow.users.list_sign_in_options_for_email(normalized)
+        if not options:
+            return
+        lines = []
+        for option in options:
+            notes = []
+            if option.user.status == UserStatus.PENDING_VERIFICATION:
+                notes.append("email not verified yet")
+            if option.org_status != "active":
+                notes.append(f"organization {option.org_status}")
+            suffix = f" ({'; '.join(notes)})" if notes else ""
+            lines.append(
+                f"- {option.org_name}: enter \"{option.org_slug}\" as the organization{suffix}"
+            )
+        body = (
+            "You asked which GuildDesk organizations this email address can sign in to:\n\n"
+            + "\n".join(lines)
+            + f"\n\nSign in at {self._sign_in_url}\n"
+            "If an account still needs its email verified, choose \"Didn't get the verification "
+            "email?\" on the sign-in page. If you did not ask for this, you can ignore this email."
+        )
+        first = options[0]
+        try:
+            await self._notification_dispatcher.dispatch(
+                NotificationRequest(
+                    org_id=first.user.org_id,
+                    channel=NotificationChannel.EMAIL,
+                    recipient=normalized,
+                    recipient_user_id=first.user.id,
+                    subject="Your GuildDesk organizations",
+                    body=body,
+                )
+            )
+        except (NoProviderRegisteredError, EmailSendError) as exc:
+            # Same response either way: a delivery failure must not reveal that accounts exist.
+            await _logger.awarning("sign_in_options_delivery_failed", error_type=type(exc).__name__)
 
     async def verify_email(self, *, raw_token: str) -> None:
         token_hash = hash_for_lookup(raw_token, secret_pepper=self._token_pepper)

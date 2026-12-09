@@ -269,6 +269,7 @@ class IdentityModule:
             token_pepper=token_hash_pepper,
             verification_link_base_url=f"{web_app_base_url}/verify-email",
             recovery_limiter=recovery_limiter,
+            sign_in_url=f"{web_app_base_url}/login",
         )
         # Current-password checks for account changes (password, email): at most 10 per
         # user per 15 minutes, shared across replicas through Redis.

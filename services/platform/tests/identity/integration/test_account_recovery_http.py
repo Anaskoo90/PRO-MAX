@@ -13,14 +13,19 @@ from __future__ import annotations
 
 import uuid
 
+import httpx
 import pytest
 from app.identity.domain.entities import User, UserStatus
 from app.identity.domain.organization import Organization
 from app.identity.domain.value_objects import Email
-from app.main import identity_module
+from app.main import app, identity_module
+from app.platform_core.api.cors import cors_middleware_options
+from app.platform_core.configuration.profiles import EnvironmentProfile
 from app.platform_core.security.hashing import PasswordHashingService
 from app.platform_core.shared_kernel.types import OrgId, UserId
 from app.platform_core.shared_kernel.utils import new_uuid7
+from sqlalchemy import text
+from starlette.middleware.cors import CORSMiddleware
 
 from tests.http_harness import API, PASSWORD, http_env  # noqa: F401  (http_env is a fixture)
 
@@ -238,3 +243,103 @@ async def test_password_reset_requests_are_rate_limited(http_env, mail) -> None:
         for _ in range(6)
     ]
     assert codes == [204] * 5 + [403]
+
+
+# --- forgot organization -------------------------------------------------------------------
+
+FIND = "Your GuildDesk organizations"
+
+
+async def find(env, email: str):
+    return await env.client.post(f"{API}/auth/organizations/find", json={"email": email})
+
+
+async def test_forgot_organization_emails_every_organization_of_that_address_only(http_env, mail) -> None:
+    email = fresh_email("multi")
+    slug_a = await register(http_env, email, "fo-a")
+    slug_b = await register(http_env, email, "fo-b")
+    stranger = await http_env.create_tenant("fo-other")  # a different address, other organization
+
+    response = await find(http_env, email.upper())  # case-insensitive
+    assert response.status_code == 204 and response.content == b""
+    (message,) = mail.to(email, FIND)
+    assert f'"{slug_a}"' in message.body and f'"{slug_b}"' in message.body
+    assert "email not verified yet" in message.body
+    assert stranger.slug not in message.body
+    assert all(m.recipient == email for m in mail.sent)  # nobody else is told anything
+
+
+async def test_forgot_organization_reveals_nothing_for_unknown_addresses(http_env, mail) -> None:
+    known = await http_env.create_tenant("fo-known")
+    real = await find(http_env, known.email)
+    ghost = await find(http_env, fresh_email("ghost"))
+    assert (real.status_code, real.content) == (ghost.status_code, ghost.content) == (204, b"")
+    assert len(mail.sent) == 1 and mail.sent[0].recipient == known.email
+
+
+async def test_forgot_organization_is_rate_limited_the_same_way_for_unknown_addresses(http_env, mail) -> None:
+    known = await http_env.create_tenant("fo-rl")
+    for email in (known.email, fresh_email("ghost")):
+        codes = [(await find(http_env, email)).status_code for _ in range(6)]
+        assert codes == [204] * 5 + [403], codes
+
+
+# --- more reset cases -------------------------------------------------------------------------
+
+
+async def test_expired_reset_link_is_refused(http_env, mail) -> None:
+    tenant = await http_env.create_tenant("rec-exp")
+    await http_env.client.post(f"{API}/auth/password/forgot", json={"org_slug": tenant.slug, "email": tenant.email})
+    token = mail.token(tenant.email, RESET)
+    async with http_env.make_uow() as uow:
+        await uow.session.execute(
+            text("UPDATE identity.password_reset_tokens SET expires_at = now() - interval '1 minute' "
+                 "WHERE user_id = :u"),
+            {"u": tenant.user.id},
+        )
+        await uow.commit()
+    refused = await http_env.client.post(f"{API}/auth/password/reset", json={"token": token, "new_password": NEW_PASSWORD})
+    assert refused.status_code in (409, 410, 422)
+    assert "expired" in refused.json()["message"].lower()
+    assert (await login(http_env, tenant.slug, tenant.email)).status_code == 200  # old password still works
+
+
+async def test_reset_of_an_unverified_account_still_requires_verification(http_env, mail) -> None:
+    email = fresh_email("unverified")
+    slug = await register(http_env, email, "rec-unv")
+    await http_env.client.post(f"{API}/auth/password/forgot", json={"org_slug": slug, "email": email})
+    reset = await http_env.client.post(
+        f"{API}/auth/password/reset", json={"token": mail.token(email, RESET), "new_password": NEW_PASSWORD}
+    )
+    assert reset.status_code == 204
+    still = await login(http_env, slug, email, NEW_PASSWORD)
+    assert still.status_code == 422 and "pending_verification" in still.json()["message"]
+    await resend(http_env, slug, email)
+    await http_env.client.post(f"{API}/users/me/email/verify", json={"token": mail.token(email, VERIFY)})
+    assert (await login(http_env, slug, email, NEW_PASSWORD)).status_code == 200
+
+
+async def test_reset_with_another_organizations_slug_sends_nothing(http_env, mail) -> None:
+    mine = await http_env.create_tenant("rec-mine")
+    other = await http_env.create_tenant("rec-theirs")
+    response = await http_env.client.post(
+        f"{API}/auth/password/forgot", json={"org_slug": other.slug, "email": mine.email}
+    )
+    assert response.status_code == 204 and response.content == b""
+    assert mail.sent == []
+
+
+@pytest.mark.parametrize("path", ["/auth/password/forgot", "/auth/email/resend-verification", "/auth/organizations/find"])
+async def test_recovery_endpoints_refuse_a_foreign_sites_preflight(path) -> None:
+    options = cors_middleware_options(configured=["http://localhost:5173"], environment=EnvironmentProfile.LOCAL)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=CORSMiddleware(app, **options)), base_url="http://localhost:8000"
+    ) as client:
+        evil = await client.options(f"{API}{path}", headers={
+            "Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type"})
+        ours = await client.options(f"{API}{path}", headers={
+            "Origin": "http://127.0.0.1:5173", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type"})
+    assert evil.status_code == 400
+    assert ours.status_code == 200

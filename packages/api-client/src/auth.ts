@@ -149,6 +149,12 @@ export function createAuthApi(client: ApiClient) {
       await client.post<void>("/api/v1/users/me/email/verify", { token });
     },
 
+    /** POST /auth/organizations/find - public; emails the organizations of that address to the
+     *  address itself. Always succeeds the same way. */
+    async findMyOrganizations(email: string): Promise<void> {
+      await client.post<void>("/api/v1/auth/organizations/find", { email });
+    },
+
     /** POST /auth/password/forgot - public; always succeeds the same way. */
     async requestPasswordReset(orgSlug: string, email: string): Promise<void> {
       await client.post<void>("/api/v1/auth/password/forgot", { org_slug: orgSlug, email });

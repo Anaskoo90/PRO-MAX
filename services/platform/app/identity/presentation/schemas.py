@@ -130,6 +130,10 @@ class RequestPasswordResetRequest(BaseModel):
         return self
 
 
+class FindOrganizationsRequest(BaseModel):
+    email: EmailStr
+
+
 class RequestVerificationEmailRequest(BaseModel):
     org_slug: str = Field(min_length=1, max_length=50)
     email: EmailStr

@@ -9,6 +9,7 @@ vi.mock("../../api/apiClient", () => ({
       verifyEmail: vi.fn(),
       requestVerificationEmail: vi.fn(),
       requestPasswordReset: vi.fn(),
+      findMyOrganizations: vi.fn(),
       resetPassword: vi.fn(),
       login: vi.fn(),
       verifyMfaChallenge: vi.fn(),
@@ -25,6 +26,7 @@ import { ApiRequestError } from "@guilddesk/api-client";
 import { api } from "../../api/apiClient";
 import { AuthProvider } from "../AuthContext";
 import { LoginPage } from "../LoginPage";
+import { FindOrganizationPage } from "../FindOrganizationPage";
 import { ResetPasswordPage } from "../ResetPasswordPage";
 import { VerifyEmailPage } from "../VerifyEmailPage";
 
@@ -41,6 +43,7 @@ function at(url: string, state?: unknown) {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/find-organization" element={<FindOrganizationPage />} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>,
@@ -143,5 +146,32 @@ describe("LoginPage recovery links", () => {
     await userEvent.type(screen.getByLabelText(/password/i), "whatever");
     await userEvent.click(screen.getByRole("button", { name: /sign in/i }));
     expect(await screen.findByRole("link", { name: "Send a new verification link" })).toHaveAttribute("href", "/verify-email");
+  });
+});
+
+describe("FindOrganizationPage", () => {
+  it("is linked from the sign-in page and carries the typed email along", async () => {
+    at("/login");
+    await userEvent.type(await screen.findByLabelText(/email/i), "me@example.com");
+    await userEvent.click(screen.getByRole("link", { name: "Forgot your organization?" }));
+    expect(await screen.findByRole("heading", { name: "Find your organization" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("me@example.com");
+  });
+
+  it("sends the request and shows the same message whatever the answer", async () => {
+    vi.mocked(api.auth.findMyOrganizations).mockResolvedValue();
+    at("/find-organization");
+    await userEvent.type(await screen.findByLabelText("Email"), "me@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me my organizations" }));
+    expect(api.auth.findMyOrganizations).toHaveBeenCalledWith("me@example.com");
+    expect(await screen.findByRole("status")).toHaveTextContent("If this address has a GuildDesk account");
+  });
+
+  it("shows the rate-limit message", async () => {
+    vi.mocked(api.auth.findMyOrganizations).mockRejectedValue(apiError(403, "Too many attempts; try again later"));
+    at("/find-organization");
+    await userEvent.type(await screen.findByLabelText("Email"), "me@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me my organizations" }));
+    expect(await screen.findByText("Too many attempts; try again later")).toBeInTheDocument();
   });
 });
