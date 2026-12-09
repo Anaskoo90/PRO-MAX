@@ -50,6 +50,12 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 
+      # Fails on any known advisory in a production (shipped) dependency.
+      # Dev-only tooling (vite, vitest, undici via jsdom, ...) is not
+      # gated here yet; it has its own open advisories to triage.
+      - name: Audit production dependencies
+        run: pnpm audit --prod
+
       - name: Lint
         run: pnpm run lint
 
