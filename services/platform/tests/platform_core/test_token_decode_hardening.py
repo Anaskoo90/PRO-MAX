@@ -13,8 +13,8 @@
 from __future__ import annotations
 
 import base64
+import time
 import uuid
-from datetime import timedelta
 
 import jwt
 import pytest
@@ -42,13 +42,37 @@ def _verifiers(service: JwtTokenService):
 
 
 def _valid_tokens(service: JwtTokenService) -> dict[str, str]:
-    user_id, org_id = uuid.uuid4(), uuid.uuid4()
+    """Signed directly with the service's key rather than through the
+    issue_* methods, so these tests do not depend on their parameters. Each
+    payload carries every claim that any current token format requires,
+    including the credential-fingerprint ("cfp") and browser-binding ("bnd")
+    claims, which older formats simply ignore."""
+    now = int(time.time())
+    common = {"org_id": str(uuid.uuid4()), "iat": now, "exp": now + 300}
+    payloads = {
+        "access": {
+            "sub": str(uuid.uuid4()),
+            "scopes": [],
+            "token_use": "access",
+            "sid": str(uuid.uuid4()),
+        },
+        "mfa_challenge": {
+            "sub": str(uuid.uuid4()),
+            "jti": str(uuid.uuid4()),
+            "cfp": "0" * 64,
+            "token_use": "mfa_challenge",
+        },
+        "oauth_state": {
+            "sub": "oauth_authorization",
+            "provider": "discord",
+            "jti": str(uuid.uuid4()),
+            "bnd": "0" * 64,
+            "token_use": "oauth_state",
+        },
+    }
     return {
-        "access": service.issue_access_token(
-            user_id=user_id, org_id=org_id, scopes=[], session_id=uuid.uuid4()
-        ),
-        "mfa_challenge": service.issue_mfa_challenge_token(user_id=user_id, org_id=org_id),
-        "oauth_state": service.issue_oauth_state_token(org_id=org_id, provider_key="discord"),
+        name: jwt.encode({**payload, **common}, SIGNING_KEY, algorithm="HS256")
+        for name, payload in payloads.items()
     }
 
 
@@ -124,6 +148,7 @@ GOLDEN_PAYLOADS = {
         "org_id": "0190c3a0-0000-7000-8000-000000000002",
         "token_use": "mfa_challenge",
         "jti": "0190c3a0-0000-7000-8000-000000000004",
+        "cfp": "0000000000000000000000000000000000000000000000000000000000000000",
         "iat": 1765000000,
         "exp": 4102444800,
     },
@@ -132,7 +157,7 @@ GOLDEN_PAYLOADS = {
 # signature. These are the signatures PyJWT 2.13.0 produced.
 PYJWT_2_13_SIGNATURES = {
     "access": "t6bU5gJXNNwPVSi-EXDvbyztX_PyZJLvy4-pP0DyhFc",
-    "mfa_challenge": "lLvWIZQVdLcNT2I9jBi9QI1S_wCyq7709eGgPlh46HM",
+    "mfa_challenge": "cGo9MwPeE70mo23WYGX1eORLY7GqrOzAFWhFj9qVFJQ",
 }
 
 
@@ -165,8 +190,6 @@ def test_fernet_round_trip_and_format_are_unchanged() -> None:
 
 
 def test_expired_tokens_are_still_rejected(service: JwtTokenService) -> None:
-    token = service.issue_access_token(
-        user_id=uuid.uuid4(), org_id=uuid.uuid4(), scopes=[], ttl=timedelta(seconds=-1)
-    )
+    payload = {**GOLDEN_PAYLOADS["access"], "iat": 1_000_000_000, "exp": 1_000_000_300}
     with pytest.raises(jwt.ExpiredSignatureError):
-        service.verify(token)
+        service.verify(jwt.encode(payload, SIGNING_KEY, algorithm="HS256"))
