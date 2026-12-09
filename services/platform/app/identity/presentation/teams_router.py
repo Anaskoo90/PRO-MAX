@@ -44,7 +44,11 @@ async def create_team(
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[TeamResponse]:
     team = await service.create_team(
-        org_id=claims.org_id, name=request.name, description=request.description, parent_team_id=request.parent_team_id
+        org_id=claims.org_id,
+        name=request.name,
+        description=request.description,
+        parent_team_id=request.parent_team_id,
+        actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_to_response(team))
 
@@ -71,7 +75,11 @@ async def update_team(
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[TeamResponse]:
     team = await service.update_team(
-        org_id=claims.org_id, team_id=UUID(team_id), name=request.name, description=request.description
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        name=request.name,
+        description=request.description,
+        actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_to_response(team))
 
@@ -87,7 +95,10 @@ async def set_team_parent(
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[TeamResponse]:
     team = await service.set_parent(
-        org_id=claims.org_id, team_id=UUID(team_id), parent_team_id=request.parent_team_id
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        parent_team_id=request.parent_team_id,
+        actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_to_response(team))
 
@@ -101,7 +112,11 @@ async def delete_team(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TeamService = Depends(deps.get_team_service),
 ) -> None:
-    await service.delete_team(org_id=claims.org_id, team_id=UUID(team_id))
+    await service.delete_team(
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        actor_user_id=claims.subject_user_id,
+    )
 
 
 @router.post(
@@ -115,7 +130,11 @@ async def add_team_member(
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[TeamMembershipResponse]:
     membership = await service.add_member(
-        org_id=claims.org_id, team_id=UUID(team_id), user_id=request.user_id, team_role=TeamRole(request.team_role)
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        user_id=request.user_id,
+        team_role=TeamRole(request.team_role),
+        actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_membership_response(membership))
 
@@ -142,7 +161,11 @@ async def update_team_member_role(
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[TeamMembershipResponse]:
     membership = await service.update_member_role(
-        org_id=claims.org_id, team_id=UUID(team_id), user_id=UUID(user_id), team_role=TeamRole(request.team_role)
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        user_id=UUID(user_id),
+        team_role=TeamRole(request.team_role),
+        actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_membership_response(membership))
 
@@ -157,4 +180,9 @@ async def remove_team_member(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TeamService = Depends(deps.get_team_service),
 ) -> None:
-    await service.remove_member(org_id=claims.org_id, team_id=UUID(team_id), user_id=UUID(user_id))
+    await service.remove_member(
+        org_id=claims.org_id,
+        team_id=UUID(team_id),
+        user_id=UUID(user_id),
+        actor_user_id=claims.subject_user_id,
+    )

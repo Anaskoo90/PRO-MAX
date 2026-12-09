@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import secrets
 
+from app.identity.application import audit_events
 from app.identity.application.security import RecoveryRequestLimiter
+from app.identity.domain.audit import AuditEventCategory
 from app.identity.domain.entities import EmailVerificationToken, UserStatus
 from app.identity.domain.events import UserRegistered
 from app.identity.domain.exceptions import (
@@ -69,6 +71,11 @@ class EmailVerificationService:
             await uow.email_verification_tokens.invalidate_outstanding_for_user(user_id)
             await uow.email_verification_tokens.add(
                 EmailVerificationToken.create(user_id=user_id, token_hash=token_hash)
+            )
+            await audit_events.record(
+                uow, org_id=org_id, category=AuditEventCategory.USER_CHANGE,
+                action="email_verification_sent", actor_user_id=None, resource_type="user",
+                resource_id=user_id,
             )
             await uow.commit()
 
@@ -196,6 +203,11 @@ class EmailVerificationService:
                 raise UserNotFoundError(token.user_id)
 
             user.verify_email()
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.USER_CHANGE,
+                action="email_verified", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
+            )
             await uow.users.update(user)
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(

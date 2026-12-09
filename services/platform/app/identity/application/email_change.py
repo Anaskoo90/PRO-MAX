@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import secrets
 
+from app.identity.application import audit_events
 from app.identity.application.dtos import UserProfileDTO, user_to_profile_dto
 from app.identity.application.password_management import REAUTH_SCOPE
 from app.identity.application.security import BruteForceGuard
 from app.identity.application.session_invalidation import end_other_logins
+from app.identity.domain.audit import AuditEventCategory
 from app.identity.domain.entities import EmailChangeRequest
 from app.identity.domain.exceptions import (
     CurrentPasswordIncorrectError,
@@ -104,6 +106,12 @@ class EmailChangeService:
                     token_hash=hash_for_lookup(raw_token, secret_pepper=self._token_pepper),
                 )
             )
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.USER_CHANGE,
+                action="email_change_requested", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
+                metadata={"new_email": audit_events.mask_email(requested.value)},
+            )
             await uow.commit()
             org_id, old_email = OrgId(user.org_id), str(user.email)
 
@@ -159,6 +167,15 @@ class EmailChangeService:
             await uow.users.update_identity(user)  # the unique index decides races
             await end_other_logins(
                 uow, user=user, current_session_id=current_session_id, reason="email_change"
+            )
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.USER_CHANGE,
+                action="email_changed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
+                metadata={
+                    "old_email": audit_events.mask_email(old_email),
+                    "new_email": audit_events.mask_email(str(user.email)),
+                },
             )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(uow.outbox, events, org_id=user.org_id)

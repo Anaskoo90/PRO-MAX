@@ -16,10 +16,12 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from app.identity.application import audit_events
+from app.identity.application.security import BruteForceGuard, RecoveryRequestLimiter
 from app.identity.application.session_invalidation import end_other_logins
+from app.identity.domain.audit import AuditEventCategory
 from app.identity.domain.entities import PasswordHistoryEntry, PasswordResetToken
 from app.identity.domain.events import PasswordResetRequested
-from app.identity.application.security import BruteForceGuard, RecoveryRequestLimiter
 from app.identity.domain.exceptions import (
     CurrentPasswordIncorrectError,
     InvalidTokenError,
@@ -125,6 +127,11 @@ class PasswordManagementService:
             await end_other_logins(
                 uow, user=user, current_session_id=current_session_id, reason="password_change"
             )
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_changed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id,
+            )
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(
                 uow.outbox,
@@ -170,6 +177,12 @@ class PasswordManagementService:
                 PasswordResetToken.create(user_id=user.id, token_hash=token_hash)
             )
             event = PasswordResetRequested(aggregate_id=user.id)
+            # Only for an existing account (the caller's response is the same either way).
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_reset_requested", actor_user_id=None, resource_type="user",
+                resource_id=user.id, ip_address=ip_address,
+            )
             await append_domain_events_to_outbox(
                 uow.outbox,
                 [event],
@@ -240,6 +253,11 @@ class PasswordManagementService:
             # password update above: a rotation either committed before that lock (its successor
             # is visible here and revoked) or is waiting for it (it then finds its token revoked).
             await uow.sessions.revoke_all_for_user(user.id)
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="password_reset_completed", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id, metadata={"all_sessions_revoked": True},
+            )
 
             events = user.pull_domain_events()
             await append_domain_events_to_outbox(

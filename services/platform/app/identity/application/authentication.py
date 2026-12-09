@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 
 import jwt
 
+from app.identity.application import audit_events
 from app.identity.application.dtos import AuthTokens, LoginResult, SessionDTO
 from app.identity.application.organization_status import assert_organization_active
 from app.identity.application.ports import IdentityUnitOfWorkPort, OAuth2ClientPort
@@ -137,7 +138,15 @@ class AuthenticationService:
             if not self._password_hasher.verify(password, user.password_hash):
                 # Nothing is written to the user row: failures are counted by LoginThrottle.
                 # (A row update here made concurrent guesses collide with 409s that only
-                # existing accounts produced.)
+                # existing accounts produced.) The audit entry is an insert, bounded by the
+                # throttle, and never contends.
+                await audit_events.record(
+                    uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                    action="login_failed", actor_user_id=None, resource_type="user",
+                    resource_id=user.id, ip_address=ip_address,
+                    metadata={"reason": "invalid_password"},
+                )
+                await uow.commit()
                 raise InvalidCredentialsError()
 
             # The right password from this source: its counter starts over.
@@ -171,6 +180,12 @@ class AuthenticationService:
             events.append(UserLoggedIn(aggregate_id=user.id, session_id=session.id))
             if suspicious:
                 events.append(SuspiciousLoginDetected(aggregate_id=user.id, session_id=session.id, ip_address=ip_address))
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="login_succeeded", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id, ip_address=ip_address,
+                metadata={"mfa": False, "suspicious": bool(suspicious)},
+            )
             await append_domain_events_to_outbox(
                 uow.outbox,
                 events,
@@ -272,6 +287,12 @@ class AuthenticationService:
             events = [UserLoggedIn(aggregate_id=user.id, session_id=session.id)]
             if suspicious:
                 events.append(SuspiciousLoginDetected(aggregate_id=user.id, session_id=session.id, ip_address=ip_address))
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="login_succeeded", actor_user_id=user.id, resource_type="user",
+                resource_id=user.id, ip_address=ip_address,
+                metadata={"mfa": True, "suspicious": bool(suspicious)},
+            )
             await uow.users.update(user)
             await append_domain_events_to_outbox(
                 uow.outbox,
@@ -502,6 +523,11 @@ class AuthenticationService:
             if user is None:
                 raise UserNotFoundError(session.user_id)
             event = UserLoggedOut(aggregate_id=session.user_id, session_id=session.id)
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="logout", actor_user_id=user.id, resource_type="session",
+                resource_id=session.id,
+            )
             await append_domain_events_to_outbox(
                 uow.outbox,
                 [event],
@@ -566,6 +592,11 @@ class AuthenticationService:
             if user is None:
                 raise UserNotFoundError(user_id)
             event = SessionRevoked(aggregate_id=user_id, session_id=session_id)
+            await audit_events.record(
+                uow, org_id=user.org_id, category=AuditEventCategory.AUTHENTICATION,
+                action="session_revoked", actor_user_id=user_id, resource_type="session",
+                resource_id=session_id,
+            )
             await append_domain_events_to_outbox(
                 uow.outbox,
                 [event],
