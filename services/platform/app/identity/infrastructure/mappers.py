@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from app.identity.domain.audit import AuditEventCategory, AuditLogRecord
 from app.identity.domain.entities import (
+    EmailChangeRequest,
     EmailVerificationToken,
     MfaFactor,
     MfaFactorType,
@@ -19,9 +20,10 @@ from app.identity.domain.organization import Organization, OrganizationStatus
 from app.identity.domain.rbac import Permission, Role, UserRoleAssignment
 from app.identity.domain.security_entities import TrustedDevice
 from app.identity.domain.team import Team, TeamMembership, TeamRole
-from app.identity.domain.value_objects import Email
+from app.identity.domain.value_objects import Email, Username
 from app.identity.infrastructure.orm_models import (
     AuditLogOrmModel,
+    EmailChangeRequestOrmModel,
     EmailVerificationTokenOrmModel,
     MfaFactorOrmModel,
     OrganizationInvitationOrmModel,
@@ -54,6 +56,7 @@ def user_to_domain(row: UserOrmModel) -> User:
         preferences=row.preferences,
         avatar_storage_key=row.avatar_storage_key,
         version=row.version,
+        username=Username(row.username) if row.username else None,
     )
 
 
@@ -70,7 +73,30 @@ def user_to_orm(entity: User, row: UserOrmModel | None = None) -> UserOrmModel:
     row.preferences = entity.preferences
     row.avatar_storage_key = entity.avatar_storage_key
     row.version = entity.version
+    row.username = str(entity.username) if entity.username is not None else None
     return row
+
+
+def email_change_request_to_domain(row: EmailChangeRequestOrmModel) -> EmailChangeRequest:
+    return EmailChangeRequest(
+        id=EntityId(row.id),
+        user_id=EntityId(row.user_id),
+        new_email=Email(row.new_email),
+        token_hash=row.token_hash,
+        expires_at=row.expires_at,
+        consumed_at=row.consumed_at,
+    )
+
+
+def email_change_request_to_orm(entity: EmailChangeRequest) -> EmailChangeRequestOrmModel:
+    return EmailChangeRequestOrmModel(
+        id=entity.id,
+        user_id=entity.user_id,
+        new_email=str(entity.new_email),
+        token_hash=entity.token_hash,
+        expires_at=entity.expires_at,
+        consumed_at=entity.consumed_at,
+    )
 
 
 def session_to_domain(row: SessionOrmModel) -> Session:

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import secrets
 
-from app.identity.domain.entities import EmailVerificationToken
+from app.identity.application.security import RecoveryRequestLimiter
+from app.identity.domain.entities import EmailVerificationToken, UserStatus
 from app.identity.domain.events import UserRegistered
 from app.identity.domain.exceptions import (
     InvalidTokenError,
@@ -44,7 +45,9 @@ class EmailVerificationService:
         dispatcher: EventDispatcher,
         token_pepper: str,
         verification_link_base_url: str = "https://app.guilddesk.local/verify-email",
+        recovery_limiter: RecoveryRequestLimiter | None = None,
     ) -> None:
+        self._recovery_limiter = recovery_limiter
         self._uow_factory = uow_factory
         self._notification_dispatcher = notification_dispatcher
         self._dispatcher = dispatcher
@@ -100,6 +103,25 @@ class EmailVerificationService:
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
+        await self.send_verification(user_id=user.id, org_id=user.org_id, email=str(user.email))
+
+    async def request_verification_email(
+        self, *, org_slug: str, email: str, ip_address: str
+    ) -> None:
+        """Public "resend the verification email" for someone who cannot sign in yet
+        (login is refused until the address is verified, and the signed-in resend needs a
+        login). Always completes the same way: it never says whether the organization or
+        account exists or is already verified. A new link is sent only to an account that
+        is still pending verification, and only to that account's own address."""
+        if self._recovery_limiter is not None:
+            await self._recovery_limiter.check(
+                scope="verify_resend", org_key=org_slug, email=email, ip_address=ip_address
+            )
+        async with self._uow_factory() as uow:
+            org = await uow.organizations.get_by_slug(org_slug.strip().lower())
+            user = await uow.users.get_by_email(org.id, email.strip().lower()) if org else None
+        if user is None or user.status != UserStatus.PENDING_VERIFICATION:
+            return
         await self.send_verification(user_id=user.id, org_id=user.org_id, email=str(user.email))
 
     async def verify_email(self, *, raw_token: str) -> None:

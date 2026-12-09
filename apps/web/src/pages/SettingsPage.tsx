@@ -3,19 +3,24 @@ import { ApiRequestError, type Organization, type Session, type TotpEnrollment }
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
+import { AccountSettings } from "./AccountSettings";
+import { takeEmailChangeTokenFromUrl } from "./accountSettingsHelpers";
 import styles from "./SettingsPage.module.css";
 
-type SectionId = "general" | "security";
+type SectionId = "general" | "account" | "security";
 
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "general", label: "General" },
+  { id: "account", label: "Account" },
   { id: "security", label: "Security" },
 ];
 
 export function SettingsPage() {
   const { user } = useAuth();
   const orgId = user?.org_id;
-  const [activeSection, setActiveSection] = useState<SectionId>("general");
+  // A confirmation link from an email-change email opens the Account tab with the code filled in.
+  const [emailChangeToken] = useState(takeEmailChangeTokenFromUrl);
+  const [activeSection, setActiveSection] = useState<SectionId>(emailChangeToken ? "account" : "general");
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -256,6 +261,8 @@ export function SettingsPage() {
                 </form>
               )
             ))}
+
+          {activeSection === "account" && <AccountSettings initialEmailChangeToken={emailChangeToken} />}
 
           {activeSection === "security" && (
             <div className={styles.securityLayout}>

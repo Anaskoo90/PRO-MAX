@@ -114,6 +114,34 @@ class BruteForceGuard:
             )
 
 
+_RECOVERY_PER_TARGET = BruteForcePolicy(max_attempts_per_window=5, window_seconds=3600)
+_RECOVERY_PER_IP = BruteForcePolicy(max_attempts_per_window=30, window_seconds=3600)
+
+
+class RecoveryRequestLimiter:
+    """Limits for the public account-recovery endpoints (resend verification, forgot
+    password). Two independent limits: per client IP, and per target account (organization
+    + email) so one mailbox cannot be flooded from many IPs. The target key is a hash, so no
+    email address is stored in Redis keys. Exceeding either raises the same error whether
+    or not the account exists, so the limit reveals nothing about which accounts exist."""
+
+    def __init__(
+        self,
+        *,
+        store: RateLimitStore,
+        per_target: BruteForcePolicy = _RECOVERY_PER_TARGET,
+        per_ip: BruteForcePolicy = _RECOVERY_PER_IP,
+    ) -> None:
+        self._per_target = BruteForceGuard(store=store, policy=per_target)
+        self._per_ip = BruteForceGuard(store=store, policy=per_ip)
+
+    async def check(self, *, scope: str, org_key: str, email: str, ip_address: str) -> None:
+        normalized = f"{org_key.strip().lower()}|{email.strip().lower()}"
+        target = hashlib.sha256(normalized.encode()).hexdigest()
+        await self._per_ip.check(ip_address=ip_address, scope=f"{scope}_ip")
+        await self._per_target.check(ip_address=target, scope=f"{scope}_target")
+
+
 class IpRestrictionChecker:
     def check(self, *, ip_address: str, allowlist: list[str], denylist: list[str]) -> None:
         try:

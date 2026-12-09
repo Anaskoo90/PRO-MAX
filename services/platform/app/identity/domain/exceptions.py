@@ -334,3 +334,49 @@ class BruteForceProtectionTriggeredError(BusinessRuleViolationError):
             f"Too many attempts from this source; retry after {retry_after_seconds}s",
         )
         self.retry_after_seconds = retry_after_seconds
+
+
+# --- Self-service account changes (username, email, password) -------------------------
+
+
+class CurrentPasswordIncorrectError(BusinessRuleViolationError):
+    """Re-authentication for an account change failed. Not InvalidCredentialsError:
+    that one says "Email or password is incorrect", which is wrong on a settings page."""
+
+    def __init__(self) -> None:
+        super().__init__("current_password_incorrect", "Current password is incorrect")
+
+
+class InvalidUsernameValueError(BusinessRuleViolationError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_username", message)
+
+
+class UsernameTakenError(BusinessRuleViolationError):
+    code = ErrorCode.CONFLICT
+
+    def __init__(self) -> None:
+        super().__init__("username_taken", "This username is already taken in your organization")
+
+
+class InvalidEmailValueError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__("invalid_email", "Enter a valid email address")
+
+
+class EmailUnchangedError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__("email_unchanged", "That is already your email address")
+
+
+class EmailAlreadyInUseError(BusinessRuleViolationError):
+    """The address belongs to another account in the same organization. The
+    message names no account and repeats no address."""
+
+    code = ErrorCode.CONFLICT
+
+    def __init__(self) -> None:
+        super().__init__(
+            "email_in_use",
+            "This email address is already used by another account in your organization",
+        )

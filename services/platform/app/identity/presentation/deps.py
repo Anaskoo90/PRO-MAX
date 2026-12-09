@@ -17,6 +17,7 @@ from app.identity.application.email_verification import EmailVerificationService
 from app.identity.application.mfa import MfaService
 from app.identity.application.organization_invitations import OrganizationInvitationService
 from app.identity.application.organization_management import OrganizationManagementService
+from app.identity.application.email_change import EmailChangeService
 from app.identity.application.password_management import PasswordManagementService
 from app.identity.application.rbac_engine import PermissionEvaluator
 from app.identity.application.rbac_management import PermissionCatalogService, RoleService
@@ -56,6 +57,10 @@ def get_user_management_service() -> UserManagementService:
 
 def get_email_verification_service() -> EmailVerificationService:
     raise NotImplementedError("EmailVerificationService dependency not wired")
+
+
+def get_email_change_service() -> EmailChangeService:
+    raise NotImplementedError("EmailChangeService dependency not wired")
 
 
 def get_password_management_service() -> PasswordManagementService:

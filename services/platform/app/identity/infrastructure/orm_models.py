@@ -65,6 +65,9 @@ class UserOrmModel(IdentityBase):
     password_hash: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="pending_verification")
     display_name: Mapped[str] = mapped_column(String, nullable=False)
+    # Optional handle, unique per organization case-insensitively: enforced by the partial
+    # unique index ux_users_org_username on (org_id, lower(username)) (migration 0020).
+    username: Mapped[str | None] = mapped_column(String, nullable=True)
     mfa_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
     failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(nullable=True)
@@ -155,6 +158,24 @@ class EmailVerificationTokenOrmModel(IdentityBase):
     token_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+class EmailChangeRequestOrmModel(IdentityBase):
+    __tablename__ = "email_change_requests"
+    __table_args__ = (
+        Index("ix_email_change_requests_user_id", "user_id"),
+        {"schema": "identity"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("identity.users.id", ondelete="CASCADE"), nullable=False
+    )
+    new_email: Mapped[str] = mapped_column(String, nullable=False)
+    token_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
 
 
 class PasswordResetTokenOrmModel(IdentityBase):

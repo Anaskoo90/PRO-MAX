@@ -16,6 +16,10 @@ export class ApiRequestError extends Error {
 
 export type AccessTokenProvider = () => string | null;
 
+/** ApiRequestError.code when the request never reached the API (network or CORS failure). */
+export const NETWORK_ERROR_CODE = "NETWORK_ERROR";
+export const UNEXPECTED_RESPONSE_CODE = "UNEXPECTED_RESPONSE";
+
 /** Header that opts a request into browser-session (cookie) mode on the backend. */
 export const AUTH_MODE_HEADER = "X-GuildDesk-Auth";
 
@@ -89,11 +93,26 @@ export class ApiClient {
     if (cookieMode) {
       headers.set(AUTH_MODE_HEADER, "cookie");
     }
-    return fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers,
-      ...(cookieMode ? { credentials: "include" as RequestCredentials } : {}),
-    });
+    try {
+      return await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        ...(cookieMode ? { credentials: "include" as RequestCredentials } : {}),
+      });
+    } catch (error) {
+      // fetch() rejects without a response when the request never completed: the API is down,
+      // or the browser refused it (most often a CORS preflight the API did not allow, e.g. the
+      // app opened at an address the API does not list). Surface that as a clear error instead
+      // of a bare "Failed to fetch".
+      throw new ApiRequestError(0, {
+        code: NETWORK_ERROR_CODE,
+        message:
+          "Couldn't reach the GuildDesk API. Check that the API is running and that you opened the " +
+          "app at its usual address (for example http://localhost:5173).",
+        correlation_id: null,
+        details: [],
+      });
+    }
   }
 
   private async parse<T>(response: Response): Promise<T> {
@@ -101,7 +120,23 @@ export class ApiClient {
       return undefined as T;
     }
 
-    const body = (await response.json()) as unknown;
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      // Not a GuildDesk JSON response: typically a proxy or gateway answering because the API
+      // is down or still starting (e.g. the Vite dev proxy's plain-text 502). Say so, with the
+      // status, instead of failing on the parse and hiding the real cause.
+      throw new ApiRequestError(response.status, {
+        code: UNEXPECTED_RESPONSE_CODE,
+        message: response.ok
+          ? `The GuildDesk API sent an unreadable response (HTTP ${response.status}). Please try again.`
+          : `The GuildDesk API is not responding (HTTP ${response.status}). Check that the API is ` +
+            "running and has finished starting, then try again.",
+        correlation_id: null,
+        details: [],
+      });
+    }
 
     if (!response.ok) {
       throw new ApiRequestError(response.status, body as ErrorResponse);

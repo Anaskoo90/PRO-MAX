@@ -69,6 +69,7 @@ class UserProfileResponse(BaseModel):
     mfa_enabled: bool
     avatar_storage_key: str | None
     preferences: dict[str, Any]
+    username: str | None = None
 
 
 class UpdateProfileRequest(BaseModel):
@@ -97,12 +98,40 @@ class VerifyEmailRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=1, max_length=128)
 
 
+class ChangeUsernameRequest(BaseModel):
+    # Format rules are the domain's (Username); this only bounds the input size.
+    username: str = Field(min_length=1, max_length=64)
+
+
+class RequestEmailChangeRequest(BaseModel):
+    new_email: str = Field(min_length=3, max_length=320)
+    current_password: str = Field(min_length=1, max_length=128)
+
+
+class ConfirmEmailChangeRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=128)
+
+
 class RequestPasswordResetRequest(BaseModel):
-    org_id: UUID
+    """The organization by id, or by slug (what people type on the sign-in page)."""
+
+    org_id: UUID | None = None
+    org_slug: str | None = Field(default=None, min_length=1, max_length=50)
+    email: EmailStr
+
+    @model_validator(mode="after")
+    def _exactly_one_organization(self) -> RequestPasswordResetRequest:
+        if (self.org_id is None) == (self.org_slug is None):
+            raise ValueError("Give either org_id or org_slug")
+        return self
+
+
+class RequestVerificationEmailRequest(BaseModel):
+    org_slug: str = Field(min_length=1, max_length=50)
     email: EmailStr
 
 

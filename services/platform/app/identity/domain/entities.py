@@ -18,13 +18,14 @@ from app.identity.domain.events import (
     MfaDisabled,
     MfaEnabled,
     PasswordChanged,
+    UserEmailChanged,
     UserEmailVerified,
     UserRegistered,
     UserReactivated,
     UserSuspended,
 )
 from app.identity.domain.exceptions import AccountNotActiveError, EmailAlreadyVerifiedError
-from app.identity.domain.value_objects import Email
+from app.identity.domain.value_objects import Email, Username
 from app.platform_core.events.domain_event import EventRecordingMixin
 from app.platform_core.shared_kernel.types import EntityId, OrgId
 from app.platform_core.shared_kernel.utils import new_uuid7, utcnow
@@ -63,6 +64,7 @@ class User(EventRecordingMixin):
         preferences: dict[str, Any] | None = None,
         avatar_storage_key: str | None = None,
         version: int = 1,
+        username: Username | None = None,
     ) -> None:
         super().__init__()
         self.id = id
@@ -77,6 +79,7 @@ class User(EventRecordingMixin):
         self.preferences = preferences or {}
         self.avatar_storage_key = avatar_storage_key
         self.version = version
+        self.username = username
 
     @classmethod
     def register(
@@ -140,6 +143,17 @@ class User(EventRecordingMixin):
 
     def deactivate(self) -> None:
         self.status = UserStatus.DEACTIVATED
+
+    def change_username(self, username: Username) -> None:
+        """Uniqueness within the organization is enforced by the application service
+        (friendly error) and by the (org_id, lower(username)) unique index (races)."""
+        self.username = username
+
+    def change_email(self, new_email: Email) -> None:
+        """Only after the new address proved ownership (EmailChangeRequest). The
+        account stays verified: the token reached the new address."""
+        self.email = new_email
+        self.record_event(UserEmailChanged(aggregate_id=self.id, email=str(new_email)))
 
     def update_profile(self, *, display_name: str | None = None) -> None:
         if display_name is not None:
@@ -315,6 +329,52 @@ class EmailVerificationToken:
 
     def consume(self) -> None:
         self.consumed_at = utcnow()
+
+
+class EmailChangeRequest:
+    """A pending change of a user's email address. Only the token's hash is stored;
+    the raw token is sent to the NEW address, so completing the change proves the
+    user controls it. Single use, 24 h by default."""
+
+    def __init__(
+        self,
+        *,
+        id: EntityId,
+        user_id: EntityId,
+        new_email: Email,
+        token_hash: str,
+        expires_at: datetime,
+        consumed_at: datetime | None = None,
+    ) -> None:
+        self.id = id
+        self.user_id = user_id
+        self.new_email = new_email
+        self.token_hash = token_hash
+        self.expires_at = expires_at
+        self.consumed_at = consumed_at
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        user_id: EntityId,
+        new_email: Email,
+        token_hash: str,
+        ttl: timedelta = timedelta(hours=24),
+    ) -> EmailChangeRequest:
+        return cls(
+            id=EntityId(new_uuid7()),
+            user_id=user_id,
+            new_email=new_email,
+            token_hash=token_hash,
+            expires_at=utcnow() + ttl,
+        )
+
+    def is_expired(self) -> bool:
+        return utcnow() > self.expires_at
+
+    def is_consumed(self) -> bool:
+        return self.consumed_at is not None
 
 
 class PasswordResetToken:
