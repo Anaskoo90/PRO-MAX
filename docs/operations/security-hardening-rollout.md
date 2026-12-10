@@ -36,9 +36,10 @@ In staging and production the API, the migrations and the CLIs refuse to start i
 | Variable | Requirement in staging/production |
 |---|---|
 | `ENVIRONMENT` | **Required, no default.** Exactly `staging` or `production`. Without it nothing starts (before, a missing value meant `local` and skipped every check below). |
-| `DATABASE_URL` | TLS: `?ssl=verify-full` (recommended), `?ssl=verify-ca` or `?ssl=require` in the URL. `require` encrypts but does not check the server certificate. asyncpg does not understand libpq's `sslmode`, so that spelling is refused. A password of at least 16 characters, not a default or local value. Example: `postgresql+asyncpg://guilddesk_app:<password>@db.internal:5432/guilddesk?ssl=verify-full`. |
-| `REDIS_URL` | The `rediss://` scheme (TLS, certificate verified) and a password of at least 16 characters. `ssl_cert_reqs` and `ssl_check_hostname` may not switch verification off. Example: `rediss://:<password>@redis.internal:6380/0`. |
-| `RABBITMQ_URL` | The `amqps://` scheme, a dedicated user (not `guest`) and a password of at least 16 characters. `no_verify_ssl` may not be set. Leaving it unset falls back to the local default, which is refused. Example: `amqps://guilddesk_app:<password>@rabbitmq.internal:5671/`. |
+| `DATABASE_URL` | Certificate verification: `?ssl=verify-full` (recommended: certificate and host name) or `?ssl=verify-ca` (certificate only), exactly in lowercase. `?ssl=require` is refused: asyncpg then verifies only if a CA file happens to be present, and otherwise encrypts without checking who answers. libpq options in the URL (`sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslcrl`, `sslpassword`) are refused, because SQLAlchemy passes them to `asyncpg.connect()`, which rejects them. A password of at least 16 characters, not a default or local value. Example: `postgresql+asyncpg://guilddesk_app:<password>@db.internal:5432/guilddesk?ssl=verify-full`. |
+| `PGSSLROOTCERT` | **Required for the database CA** (see 2.3). Path of the database server's CA certificate file, as a real process environment variable (not in `.env`: asyncpg reads it from the environment). If unset, `~/.postgresql/root.crt` of the process user is used. The file must exist, be a readable regular file and contain at least one certificate; otherwise startup is refused (the message names the variable, never the path or the contents). |
+| `REDIS_URL` | The `rediss://` scheme (TLS, certificate verified) and a password of at least 16 characters. `ssl_cert_reqs` may only be `required`, `ssl_check_hostname` may not switch verification off, and `ssl_*` parameter names must be lowercase (redis-py reads them case-sensitively). Example: `rediss://:<password>@redis.internal:6380/0`. |
+| `RABBITMQ_URL` | The `amqps://` scheme, a dedicated user (not `guest`) and a password of at least 16 characters. `no_verify_ssl` may not be set, and TLS parameter names (`no_verify_ssl`, `cafile`, …) must be lowercase (aiormq ignores other spellings). Leaving it unset falls back to the local default, which is refused. Example: `amqps://guilddesk_app:<password>@rabbitmq.internal:5671/`. |
 | `GUILDDESK_SECRET_JWT_SIGNING_KEY` | At least 32 characters, not a documented placeholder, different from the pepper. |
 | `GUILDDESK_SECRET_TOKEN_HASH_PEPPER` | At least 32 characters, not a documented placeholder. Changing it later invalidates every refresh token, reset link and recovery code. |
 | `GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY` | Canonical base64 as `Fernet.generate_key()` writes it. The development key and the incident 42871909 test value are refused in any spelling. Non-canonical spellings are refused in every environment. |
@@ -70,6 +71,17 @@ The startup checks prove the configuration *asks* for TLS and credentials. They 
 - The S3 bucket is private, encrypted at rest and versioned, and its access key is limited to that bucket.
 - SPF, DKIM and DMARC are configured for the sending domain.
 - `infrastructure/docker/docker-compose.yml` is for local development only and is not a deployment configuration.
+
+### 2.3 Database CA certificate
+
+asyncpg verifies the database server's certificate only against a CA file you provide: it **never uses the operating system's trusted certificates**. Startup checks that the file is there and loadable [Enforced]; whether it is the right CA for your server is proven only by connecting [Infrastructure].
+
+1. **Get the CA that signed the database server's certificate:** the provider's CA bundle for a managed database (for example the regional or global RDS bundle, or the Cloud SQL server CA), or your own CA for a self-managed server. It is a public certificate, not a secret, but its integrity matters: fetch it over HTTPS from the provider and record its fingerprint.
+2. **Mount it read-only** in every container that connects to the database (API, migrations, scheduled jobs and CLIs) and make it readable by the non-root user `guilddesk` (home `/srv/guilddesk`). The read-only root filesystem is fine.
+3. **Set `PGSSLROOTCERT`** to its path in the process environment of each of those containers.
+4. **Use `ssl=verify-full`** with a host name in `DATABASE_URL` that appears on the server certificate. Use `ssl=verify-ca` only when that is impossible (for example a Cloud SQL instance reached by IP address, whose certificate names the instance): it accepts any certificate issued by that CA, so with a provider CA shared by many customers it does not prove the server is yours.
+5. **Connection poolers or proxies** (PgBouncer, a cloud SQL proxy) present their own certificate: the CA and host name must be theirs.
+6. **Verify in staging:** the app starts, and `SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid();` returns `t` for the app's connections. A connection with a different CA file must fail with a certificate verification error.
 
 ## 3. Migrations (before the new application version)
 
@@ -148,6 +160,7 @@ Each downgrade step is one transaction under a lock timeout. If it fails, nothin
 - Session records and audit entries show real client IPs, not the load balancer's.
 - An `X-Forwarded-For` header sent directly from outside is ignored.
 - From outside the private network, Postgres, Redis, RabbitMQ and the API port cannot be reached.
+- The application's database connections use TLS with the expected CA (section 2.3, step 6).
 - `/docs` and `/openapi.json` return 404.
 
 ## 6. Known limitations

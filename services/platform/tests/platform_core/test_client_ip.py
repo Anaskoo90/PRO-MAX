@@ -17,7 +17,14 @@ from app.platform_core.configuration.settings import PlatformSettings
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
-from tests.production_connections import production_connection_settings
+from tests.production_connections import production_ca_file, production_connection_settings
+
+
+@pytest.fixture(autouse=True)
+def _production_database_ca(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Staging/production require a loadable CA for the database (PGSSLROOTCERT).
+    monkeypatch.setenv("PGSSLROOTCERT", production_ca_file())
+
 
 # Two load balancers (IPv4 and IPv6) and one internal proxy tier.
 PROXIES = parse_trusted_proxies(["203.0.113.10/32", "203.0.113.11/32", "2001:db8:ffff::10/128"])

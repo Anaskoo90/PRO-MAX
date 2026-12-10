@@ -409,7 +409,8 @@ def test_an_env_file_without_environment_is_refused(
 ) -> None:
     _strip_environment(monkeypatch)
     env_file = tmp_path / ".env"
-    lines = [f"{k}={v}" for k, v in PRODUCTION_ENV.items()]
+    # PGSSLROOTCERT is read by asyncpg from the process environment, never from .env.
+    lines = [f"{k}={v}" for k, v in PRODUCTION_ENV.items() if k != "PGSSLROOTCERT"]
     lines.append(f"GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY={Fernet.generate_key().decode()}")
     for name in ("DATABASE_URL", "REDIS_URL"):
         if name not in PRODUCTION_ENV:  # production needs the TLS URLs PRODUCTION_ENV carries
@@ -417,6 +418,7 @@ def test_an_env_file_without_environment_is_refused(
         monkeypatch.delenv(name)
     for name in list(PRODUCTION_ENV) + ["GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY"]:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PGSSLROOTCERT", PRODUCTION_ENV["PGSSLROOTCERT"])
     env_file.write_text("\n".join(lines) + "\n")
     with pytest.raises(ValidationError, match="environment"):
         PlatformSettings(_env_file=env_file)

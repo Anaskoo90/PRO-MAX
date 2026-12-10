@@ -17,7 +17,14 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.production_connections import production_connection_settings
+from tests.production_connections import production_ca_file, production_connection_settings
+
+
+@pytest.fixture(autouse=True)
+def _production_database_ca(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Staging/production require a loadable CA for the database (PGSSLROOTCERT).
+    monkeypatch.setenv("PGSSLROOTCERT", production_ca_file())
+
 
 INTERNAL_DETAIL = (
     "Error 111 connecting to 10.20.30.40:6390. password authentication failed for user app"
