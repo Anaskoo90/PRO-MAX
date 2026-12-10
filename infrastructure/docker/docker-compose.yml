@@ -3,11 +3,15 @@
 # Complete local runtime: infrastructure, migrations, and the FastAPI service.
 # - Every published port is bound to 127.0.0.1, so nothing here is reachable from
 #   other machines. Keep it that way.
-# - The credentials below are well-known local-development values (overridable through
-#   the environment variables named next to them). They stay as they are so existing
-#   local volumes and services/platform/.env files keep working. With ENVIRONMENT set to
-#   staging or production the API refuses to start with them, and also refuses
-#   connections to Postgres, Redis or RabbitMQ without TLS.
+# - RabbitMQ uses a dedicated local user, guilddesk_local, whose password comes only from
+#   RABBITMQ_PASSWORD in the untracked file infrastructure/docker/.env. There is no
+#   committed fallback: without it, every docker compose command stops with an error.
+#   RabbitMQ creates guilddesk_local instead of its default guest account.
+# - The Postgres and MinIO credentials below are well-known local-development values
+#   (overridable through the environment variables named next to them). They stay as
+#   they are so existing local volumes keep working.
+# - With ENVIRONMENT set to staging or production the API refuses to start with any of
+#   these, and refuses connections to Postgres, Redis or RabbitMQ without TLS.
 # - A production deployment needs its own definition: private networking for the
 #   database, Redis and RabbitMQ, TLS, and independent secrets from a secret manager.
 #   See docs/operations/security-hardening-rollout.md.
@@ -17,7 +21,7 @@ x-platform-environment: &platform-environment
   SERVICE_NAME: guilddesk-platform
   DATABASE_URL: postgresql+asyncpg://guilddesk:${POSTGRES_PASSWORD:-guilddesk}@postgres:5432/guilddesk
   REDIS_URL: redis://redis:6379/0
-  RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672/
+  RABBITMQ_URL: amqp://guilddesk_local:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in infrastructure/docker/.env (see infrastructure/docker/README.md)}@rabbitmq:5672/
   GUILDDESK_SECRET_JWT_SIGNING_KEY: local-compose-jwt-signing-key-change-me
   GUILDDESK_SECRET_TOKEN_HASH_PEPPER: local-compose-token-hash-pepper-change-me
   GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
@@ -67,8 +71,9 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+      # Created on each start (no volume) instead of RabbitMQ's default guest account.
+      RABBITMQ_DEFAULT_USER: guilddesk_local
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in infrastructure/docker/.env (see infrastructure/docker/README.md)}
     ports:
       - "127.0.0.1:5672:5672"
       - "127.0.0.1:15672:15672"
