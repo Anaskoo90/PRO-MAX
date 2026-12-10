@@ -1,13 +1,27 @@
+# LOCAL DEVELOPMENT ONLY. NOT A PRODUCTION DEPLOYMENT CONFIGURATION.
+#
 # Complete local runtime: infrastructure, migrations, and the FastAPI service.
-# Cloud deployment remains environment-specific; no production secret belongs
-# in this file.
+# - Every published port is bound to 127.0.0.1, so nothing here is reachable from
+#   other machines. Keep it that way.
+# - RabbitMQ uses a dedicated local user, guilddesk_local, whose password comes only from
+#   RABBITMQ_PASSWORD in the untracked file infrastructure/docker/.env. There is no
+#   committed fallback: without it, every docker compose command stops with an error.
+#   RabbitMQ creates guilddesk_local instead of its default guest account.
+# - The Postgres and MinIO credentials below are well-known local-development values
+#   (overridable through the environment variables named next to them). They stay as
+#   they are so existing local volumes keep working.
+# - With ENVIRONMENT set to staging or production the API refuses to start with any of
+#   these, and refuses connections to Postgres, Redis or RabbitMQ without TLS.
+# - A production deployment needs its own definition: private networking for the
+#   database, Redis and RabbitMQ, TLS, and independent secrets from a secret manager.
+#   See docs/operations/security-hardening-rollout.md.
 
 x-platform-environment: &platform-environment
   ENVIRONMENT: local
   SERVICE_NAME: guilddesk-platform
-  DATABASE_URL: postgresql+asyncpg://guilddesk:guilddesk@postgres:5432/guilddesk
+  DATABASE_URL: postgresql+asyncpg://guilddesk:${POSTGRES_PASSWORD:-guilddesk}@postgres:5432/guilddesk
   REDIS_URL: redis://redis:6379/0
-  RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+  RABBITMQ_URL: amqp://guilddesk_local:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in infrastructure/docker/.env (see infrastructure/docker/README.md)}@rabbitmq:5672/
   GUILDDESK_SECRET_JWT_SIGNING_KEY: local-compose-jwt-signing-key-change-me
   GUILDDESK_SECRET_TOKEN_HASH_PEPPER: local-compose-token-hash-pepper-change-me
   GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
@@ -22,8 +36,8 @@ x-platform-environment: &platform-environment
   S3_ENDPOINT_URL: http://minio:9000
   S3_REGION: us-east-1
   S3_BUCKET: guilddesk
-  S3_ACCESS_KEY: guilddesk
-  S3_SECRET_KEY: guilddesk-dev-secret
+  S3_ACCESS_KEY: ${MINIO_ROOT_USER:-guilddesk}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-guilddesk-dev-secret}
   GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET: dev-only-change-me
   AI_PROVIDER: disabled
 
@@ -32,10 +46,10 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: guilddesk
-      POSTGRES_PASSWORD: guilddesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guilddesk}
       POSTGRES_DB: guilddesk
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -47,7 +61,7 @@ services:
   redis:
     image: redis:7
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -56,9 +70,13 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management
+    environment:
+      # Created on each start (no volume) instead of RabbitMQ's default guest account.
+      RABBITMQ_DEFAULT_USER: guilddesk_local
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in infrastructure/docker/.env (see infrastructure/docker/README.md)}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -75,8 +93,8 @@ services:
     image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: guilddesk
-      MINIO_ROOT_PASSWORD: guilddesk-dev-secret
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-guilddesk}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-guilddesk-dev-secret}
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
@@ -94,7 +112,7 @@ services:
       minio:
         condition: service_healthy
     entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 guilddesk guilddesk-dev-secret &&
+      /bin/sh -c "mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-guilddesk} ${MINIO_ROOT_PASSWORD:-guilddesk-dev-secret} &&
       mc mb --ignore-existing local/guilddesk"
 
   migrate:

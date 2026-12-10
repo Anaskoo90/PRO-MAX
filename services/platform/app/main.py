@@ -10,7 +10,6 @@ ModuleRegistration protocol in platform_core.di.registration.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 
 from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.platform_core.api.cors import cors_middleware_options
+from app.platform_core.api.documentation import api_documentation_options
 from app.platform_core.configuration.settings import get_settings
 from app.platform_core.di.container import ServiceContainer
 from app.platform_core.di.lifecycle import LifecycleManager
@@ -144,6 +144,7 @@ def create_app() -> FastAPI:
         title="GuildDesk Platform",
         version=settings.api_version,
         lifespan=lifespan,
+        **api_documentation_options(settings),
     )
 
     app.add_middleware(RequestLoggingMiddleware)
@@ -192,10 +193,9 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["observability"])
     async def health() -> dict[str, object]:
-        report = await health_registry.health_report()
-        # DependencyCheckResult is a frozen, slotted dataclass (no __dict__);
-        # asdict() is the slots-safe way to serialize it.
-        return {"checks": [asdict(r) for r in report]}
+        # Public: names and statuses only. Failure details (exception text with hosts and
+        # ports) go to the server log, never into the response.
+        return await health_registry.public_report()
 
     return app
 

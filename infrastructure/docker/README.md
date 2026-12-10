@@ -1,5 +1,29 @@
 # Local Docker runtime
 
+## One-time setup: the local RabbitMQ password
+
+Compose needs `RABBITMQ_PASSWORD` in `infrastructure/docker/.env`. That file is not
+committed (`.gitignore` excludes `.env`), and there is no fallback: without it every
+`docker compose` command stops with "required variable RABBITMQ_PASSWORD is missing a
+value". Create it once, from the repository root:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+Set-Content -Path infrastructure\docker\.env -Encoding ascii -Value ("RABBITMQ_PASSWORD=" + (($b | ForEach-Object { $_.ToString('x2') }) -join ''))
+```
+
+(bash: `printf 'RABBITMQ_PASSWORD=%s\n' "$(openssl rand -hex 32)" > infrastructure/docker/.env`.)
+`infrastructure/docker/.env.example` shows the format. Running the command again
+replaces the password; RabbitMQ keeps no volume, so the next `up` simply uses the new one.
+
+RabbitMQ then creates the user `guilddesk_local` with that password **instead of** its
+default `guest` account, and the API connects as `guilddesk_local`. If you run the API
+outside Docker against this broker, set in `services/platform/.env`:
+`RABBITMQ_URL=amqp://guilddesk_local:<the same password>@localhost:5672/`
+(an older `.env` with `guest:guest` no longer connects).
+
+## Start
+
 From the repository root:
 
 ```powershell
@@ -11,8 +35,23 @@ The migration container must exit successfully before the API starts. Swagger
 is then available at <http://localhost:8000/docs>, and Mailpit at
 <http://localhost:8025>.
 
-The values in this Compose file are development-only. Deployed environments
-must provide independent secrets through their secret manager.
+## Local development only
+
+This Compose file is **not a production deployment configuration**.
+
+- Every published port (Postgres 5432, Redis 6379, RabbitMQ 5672 and 15672, MinIO,
+  Mailpit, the API) is bound to `127.0.0.1`, so none of them is reachable from other
+  machines. Do not remove the `127.0.0.1:` prefixes.
+- RabbitMQ has no default credentials here (see the one-time setup above).
+- The Postgres and MinIO credentials are well-known development values. They can be
+  overridden with `POSTGRES_PASSWORD`, `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`. The
+  defaults are unchanged so existing local volumes keep working: changing them does not
+  change the credentials inside a volume that already exists.
+- With `ENVIRONMENT=staging` or `production` the API refuses to start with these
+  values: it requires TLS and real credentials for Postgres, Redis and RabbitMQ
+  (see `docs/operations/security-hardening-rollout.md`).
+- A deployment needs its own definition: the database, Redis and RabbitMQ on a
+  private network with TLS, and independent secrets from a secret manager.
 
 The Discord bot is an optional profile because it requires credentials from
 the Discord Developer Portal:

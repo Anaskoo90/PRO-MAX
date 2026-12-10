@@ -31,6 +31,8 @@ from app.platform_core.security.encryption import FieldEncryptionService
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
+from tests.production_connections import production_connection_env
+
 PLATFORM_ROOT = Path(__file__).resolve().parents[2]
 URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 STANDARD = URLSAFE[:62] + "+/"
@@ -54,6 +56,8 @@ PRODUCTION_ENV = {
     "SMTP_START_TLS": "true",
     "STORAGE_BACKEND": "s3",
     "S3_BUCKET": "guilddesk-production",
+    # TLS and real credentials for Postgres, Redis and RabbitMQ (generated per run).
+    **production_connection_env(),
 }
 
 
@@ -405,13 +409,16 @@ def test_an_env_file_without_environment_is_refused(
 ) -> None:
     _strip_environment(monkeypatch)
     env_file = tmp_path / ".env"
-    lines = [f"{k}={v}" for k, v in PRODUCTION_ENV.items()]
+    # PGSSLROOTCERT is read by asyncpg from the process environment, never from .env.
+    lines = [f"{k}={v}" for k, v in PRODUCTION_ENV.items() if k != "PGSSLROOTCERT"]
     lines.append(f"GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY={Fernet.generate_key().decode()}")
     for name in ("DATABASE_URL", "REDIS_URL"):
-        lines.append(f"{name}={os.environ[name]}")
+        if name not in PRODUCTION_ENV:  # production needs the TLS URLs PRODUCTION_ENV carries
+            lines.append(f"{name}={os.environ[name]}")
         monkeypatch.delenv(name)
     for name in list(PRODUCTION_ENV) + ["GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY"]:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PGSSLROOTCERT", PRODUCTION_ENV["PGSSLROOTCERT"])
     env_file.write_text("\n".join(lines) + "\n")
     with pytest.raises(ValidationError, match="environment"):
         PlatformSettings(_env_file=env_file)
