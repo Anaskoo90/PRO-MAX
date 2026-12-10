@@ -36,7 +36,10 @@ target_metadata = [
 _VERSION_TABLE_SCHEMA = "identity"
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", str(settings.database_url))
+# Alembic's config is a ConfigParser with %-interpolation: a URL-encoded password character
+# ("%40" for "@") would raise "invalid interpolation syntax" with the whole URL, password
+# included, in the message. "%%" reads back as "%", so the engine gets the exact URL.
+config.set_main_option("sqlalchemy.url", str(settings.database_url).replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
