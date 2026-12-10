@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 
 import pytest
 from app.identity.application.authentication import AuthenticationService, AuthPolicy
@@ -25,7 +26,7 @@ from tests.identity.unit.fakes import FakeAuditRecordSink, FakeUnitOfWork
 
 pytestmark = pytest.mark.asyncio
 
-_POLICY = AuthPolicy()
+_POLICY = AuthPolicy(refresh_token_pepper=secrets.token_urlsafe(32))
 
 
 def _auth(uow: FakeUnitOfWork) -> AuthenticationService:

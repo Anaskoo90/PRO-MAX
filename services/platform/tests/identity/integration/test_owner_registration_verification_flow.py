@@ -11,10 +11,11 @@ the whole chain end-to-end against a real database.
 
 from __future__ import annotations
 
+import secrets
 from unittest.mock import patch
 
 import pytest
-from app.identity.application.authentication import AuthenticationService
+from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.application.email_verification import EmailVerificationService
 from app.identity.application.organization_management import OrganizationManagementService
 from app.identity.domain.events import UserRegistered
@@ -31,6 +32,9 @@ from app.platform_core.shared_kernel.utils import new_uuid7
 from sqlalchemy import select
 
 from tests.identity.unit.fakes import FakeAuditRecordSink
+
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
 
 pytestmark = pytest.mark.asyncio
 
@@ -58,6 +62,7 @@ def _make_services(uow, notification_dispatcher: NotificationDispatcher | None =
         verification_link_base_url="https://app.test/verify",
     )
     auth_service = AuthenticationService(
+        policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
         uow_factory=lambda: uow,
         password_hasher=PasswordHashingService(),
         token_service=JwtTokenService(signing_key="a" * 32),

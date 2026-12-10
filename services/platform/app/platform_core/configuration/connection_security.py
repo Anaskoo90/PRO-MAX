@@ -23,8 +23,9 @@ What is required in staging/production:
 The drivers read URL parameter names (and asyncpg/redis-py these values) with exact case, so
 a TLS parameter written in another case is refused rather than interpreted.
 
-Passwords must be at least ``MIN_PASSWORD_LENGTH`` characters and not one of the
-documented local-development values. Nothing here applies outside staging/production:
+Passwords must be at least ``MIN_PASSWORD_LENGTH`` characters, not one of the
+documented local-development values, and not any value published in this repository
+(``secret_strength.KNOWN_PUBLIC_SECRET_SHA256``). Nothing here applies outside staging/production:
 local, development and test keep plain URLs.
 """
 
@@ -35,6 +36,8 @@ import ssl
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from app.platform_core.configuration.secret_strength import is_publicly_known
 
 MIN_PASSWORD_LENGTH = 16
 
@@ -84,6 +87,8 @@ def _password_problems(setting: str, password: str | None) -> list[str]:
         return [f"{setting} must include a password in staging/production"]
     if password.lower() in _KNOWN_INSECURE_PASSWORDS:
         return [f"{setting} must not use a default or local-development password"]
+    if is_publicly_known(password):
+        return [f"{setting} password is publicly known (it is published in this repository)"]
     if len(password) < MIN_PASSWORD_LENGTH:
         return [
             f"{setting} password must be at least {MIN_PASSWORD_LENGTH} characters "

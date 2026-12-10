@@ -29,7 +29,8 @@ async def _main() -> int:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     service = SessionCleanupService(
         uow_factory=lambda: IdentityUnitOfWork(factory),
-        policy=AuthPolicy(),
+        # Cleanup reads only the lifetimes; the pepper is still the deployment's own.
+        policy=AuthPolicy(refresh_token_pepper=settings.token_hash_pepper.get_secret_value()),
         config=SessionCleanupConfig(
             retention=timedelta(days=settings.session_cleanup_retention_days),
             batch_size=settings.session_cleanup_batch_size,

@@ -9,6 +9,7 @@ job under test is the real SessionCleanupService on the application's unit of wo
 from __future__ import annotations
 
 import asyncio
+import secrets
 import time
 import uuid
 from datetime import timedelta
@@ -24,6 +25,9 @@ from sqlalchemy.engine import make_url
 from tests.http_harness import API, http_env  # noqa: F401  (http_env is a fixture)
 from tests.identity.integration.conftest import TEST_DATABASE_URL
 
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
+
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 _URL = make_url(TEST_DATABASE_URL)
@@ -33,7 +37,8 @@ _DSN = f"postgresql://{_URL.username}:{_URL.password}@{_URL.host}:{_URL.port or 
 def _service(**config) -> SessionCleanupService:
     return SessionCleanupService(
         uow_factory=identity_module._uow_factory,
-        policy=AuthPolicy(),  # 7 days, 90 with remember-me
+        # 7 days, 90 with remember-me
+        policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
         config=SessionCleanupConfig(retention=timedelta(days=30), **config),
     )
 

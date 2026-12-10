@@ -17,7 +17,11 @@ from app.platform_core.configuration.settings import PlatformSettings
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
-from tests.production_connections import production_ca_file, production_connection_settings
+from tests.production_connections import (
+    production_ca_file,
+    production_connection_settings,
+    strong_secret,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -158,8 +162,8 @@ def _production(**overrides) -> PlatformSettings:
         "storage_backend": "s3",
         "s3_bucket": "bucket",
         "web_app_base_url": "https://app.example.com",
-        "jwt_signing_key": "p" * 40,
-        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": "q" * 40,
+        "GUILDDESK_SECRET_JWT_SIGNING_KEY": strong_secret(),
+        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": strong_secret(),
         # Generated per run: no key-shaped literal in the repository.
         "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }

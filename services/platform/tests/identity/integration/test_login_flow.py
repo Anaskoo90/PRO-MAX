@@ -11,10 +11,11 @@ cover refresh-token issuance/rotation end-to-end, which nothing else does.
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 import pytest
-from app.identity.application.authentication import AuthenticationService
+from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.domain.entities import User
 from app.identity.domain.exceptions import InvalidCredentialsError, SessionNotFoundError
 from app.identity.domain.organization import Organization
@@ -31,6 +32,9 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from tests.identity.unit.fakes import FakeAuditRecordSink
 
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
+
 pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "Correct-Horse-Battery-9"
@@ -39,6 +43,7 @@ _TOKEN_SERVICE = JwtTokenService(signing_key="a" * 32)
 
 def _make_service(uow) -> AuthenticationService:
     return AuthenticationService(
+        policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
         uow_factory=lambda: uow,
         password_hasher=PasswordHashingService(),
         token_service=_TOKEN_SERVICE,

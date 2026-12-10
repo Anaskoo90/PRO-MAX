@@ -1,5 +1,5 @@
-"""Connection settings that satisfy the staging/production rules (TLS, certificate
-verification and real credentials).
+"""Connection settings and secrets that satisfy the staging/production rules (TLS,
+certificate verification, real credentials, random secrets).
 
 The passwords are generated per call and the database CA certificate per test run, so no
 credential-shaped literal lives in the repository (the same reason the test
@@ -14,7 +14,9 @@ import pathlib
 import secrets
 import tempfile
 
+from app.platform_core.configuration.secret_strength import generated_secret_problems
 from cryptography import x509
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
@@ -91,3 +93,24 @@ def production_connection_settings() -> dict[str, str]:
     these use the production_ca fixture pattern (monkeypatch PGSSLROOTCERT)."""
     env = production_connection_env()
     return {name.lower(): env[name] for name in ("DATABASE_URL", "REDIS_URL", "RABBITMQ_URL")}
+
+
+def strong_secret() -> str:
+    """A random secret that staging/production accept (secret_strength.py).
+
+    About 1 in 10,000 random values contains a placeholder word and is refused; those are
+    skipped here so tests stay deterministic."""
+    while True:
+        value = secrets.token_urlsafe(32)
+        if not generated_secret_problems("secret", value):
+            return value
+
+
+def production_secret_env() -> dict[str, str]:
+    """JWT signing key, token pepper and field-encryption key as staging/production accept
+    them, generated per call: no secret-shaped literal lives in the repository."""
+    return {
+        "GUILDDESK_SECRET_JWT_SIGNING_KEY": strong_secret(),
+        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": strong_secret(),
+        "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
+    }

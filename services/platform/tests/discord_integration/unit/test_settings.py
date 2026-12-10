@@ -3,10 +3,13 @@ from __future__ import annotations
 import pytest
 from app.discord_integration.settings import DiscordIntegrationSettings
 
-from tests.production_connections import production_connection_env
+from tests.production_connections import (
+    production_connection_env,
+    production_secret_env,
+    strong_secret,
+)
 
 _FIELD_ENCRYPTION_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-_PRODUCTION_FIELD_ENCRYPTION_KEY = "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
 
 
 def _set_required_configuration(
@@ -24,18 +27,8 @@ def _set_required_configuration(
         "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _FIELD_ENCRYPTION_KEY
     )
     if environment in {"staging", "production"}:
-        monkeypatch.setenv(
-            "GUILDDESK_SECRET_JWT_SIGNING_KEY",
-            "production-jwt-key-unique-0123456789",
-        )
-        monkeypatch.setenv(
-            "GUILDDESK_SECRET_TOKEN_HASH_PEPPER",
-            "production-token-pepper-unique-0123456789",
-        )
-        monkeypatch.setenv(
-            "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY",
-            _PRODUCTION_FIELD_ENCRYPTION_KEY,
-        )
+        for name, value in production_secret_env().items():
+            monkeypatch.setenv(name, value)
         monkeypatch.setenv("CORS_ALLOWED_ORIGINS", '["https://app.example.com"]')
         monkeypatch.setenv("WEB_APP_BASE_URL", "https://app.example.com")
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
@@ -54,13 +47,10 @@ def test_local_discord_settings_keep_the_development_defaults(
     settings = DiscordIntegrationSettings(_env_file=None)
 
     assert settings.discord_application_id == ""
-    assert (
-        settings.discord_bot_service_secret.get_secret_value()
-        == "dev-only-change-me"
-    )
+    assert settings.bot_service_secret == "dev-only-change-me"
 
 
-def test_production_rejects_the_default_bot_secret(
+def test_production_requires_the_bot_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_required_configuration(monkeypatch, environment="production")
@@ -79,9 +69,7 @@ def test_production_requires_the_discord_application_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_required_configuration(monkeypatch, environment="production")
-    monkeypatch.setenv(
-        "GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET", "c" * 32
-    )
+    monkeypatch.setenv("GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET", strong_secret())
     monkeypatch.delenv("DISCORD_APPLICATION_ID", raising=False)
 
     with pytest.raises(ValueError, match="discord_application_id"):
@@ -93,11 +81,10 @@ def test_production_accepts_strong_discord_configuration(
 ) -> None:
     _set_required_configuration(monkeypatch, environment="production")
     monkeypatch.setenv("DISCORD_APPLICATION_ID", "123456")
-    monkeypatch.setenv(
-        "GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET", "c" * 32
-    )
+    bot_secret = strong_secret()
+    monkeypatch.setenv("GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET", bot_secret)
 
     settings = DiscordIntegrationSettings(_env_file=None)
 
     assert settings.discord_application_id == "123456"
-    assert settings.discord_bot_service_secret.get_secret_value() == "c" * 32
+    assert settings.bot_service_secret == bot_secret

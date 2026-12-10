@@ -1,5 +1,7 @@
+import secrets
+
 import pytest
-from app.identity.application.authentication import AuthenticationService
+from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.domain.entities import User
 from app.identity.domain.exceptions import InvalidCredentialsError, OrganizationNotFoundError
 from app.identity.domain.organization import Organization
@@ -13,6 +15,9 @@ from app.platform_core.shared_kernel.utils import new_uuid7
 
 from tests.identity.unit.fakes import FakeAuditRecordSink, FakeUnitOfWork
 
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
+
 pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "correct horse battery staple"
@@ -20,6 +25,7 @@ _PASSWORD = "correct horse battery staple"
 
 def _make_service(uow) -> AuthenticationService:
     return AuthenticationService(
+        policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
         uow_factory=lambda: uow, password_hasher=PasswordHashingService(),
         token_service=JwtTokenService(signing_key="a" * 32), dispatcher=EventDispatcher(),
         audit_logger=AuditLogger(FakeAuditRecordSink()),
