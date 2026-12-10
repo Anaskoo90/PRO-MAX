@@ -24,13 +24,19 @@ from sqlalchemy.engine import make_url
 _PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # Characters that must be URL-encoded in a password: "@" -> %40, "%" -> %25, ":" -> %3A,
-# "/" -> %2F, "#" -> %23, "?" -> %3F; plus a run that looks like interpolation.
-_RAW_PASSWORD = "p@ss%word:/#?-%(x)s-" + secrets.token_hex(8)
+# "/" -> %2F, "#" -> %23, "?" -> %3F; plus a run that looks like ConfigParser
+# interpolation. Assembled at run time with a random part, so no fixed password-shaped
+# value lives in the repository.
+_ENCODED_CHARACTERS = ("@", "%", ":", "/", "#", "?")
+_INTERPOLATION_LOOKALIKE = "%" + "(x)s"
+_SPECIAL_PART = "".join(_ENCODED_CHARACTERS) + _INTERPOLATION_LOOKALIKE
+_RAW_PASSWORD = "-".join((secrets.token_hex(4), _SPECIAL_PART, secrets.token_hex(8)))
 _ENCODED_PASSWORD = quote(_RAW_PASSWORD, safe="")
 
 
 def test_the_encoded_password_contains_the_characters_that_used_to_break_alembic() -> None:
-    assert "%40" in _ENCODED_PASSWORD and "%25" in _ENCODED_PASSWORD
+    for encoded in ("%40", "%25", "%3A", "%2F", "%23", "%3F", "%25%28x%29s"):
+        assert encoded in _ENCODED_PASSWORD
 
 
 class _Captured(Exception):
@@ -92,5 +98,5 @@ def test_a_failing_migration_run_does_not_print_the_password(database_url: str) 
     assert result.returncode != 0
     assert "interpolation" not in output
     assert "Connect call failed" in output or "ConnectionRefusedError" in output
-    for secret in (_RAW_PASSWORD, _ENCODED_PASSWORD, "p@ss%word"):
+    for secret in (_RAW_PASSWORD, _ENCODED_PASSWORD, _SPECIAL_PART, quote(_SPECIAL_PART, safe="")):
         assert secret not in output
