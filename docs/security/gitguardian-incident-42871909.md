@@ -1,7 +1,20 @@
 # GitGuardian incident 42871909: evidence and verification procedure
 
-**Status: open.** Do not ignore or resolve the incident until the verification below has
-been completed for every environment, and its results recorded at the end of this file.
+## Current status (updated 2026-12-11)
+
+| Item | State |
+|---|---|
+| GitGuardian incident 42871909 | **Ignored, reason: Test credential.** The Activity log shows the repository owner setting this three times, with two reopens in between; the last action is Ignored. Timestamps as the dashboard displays them: 2026-12-09 22:26, 22:26 and 22:35. The dashboard does not show a time zone; it appears to be UTC+02:00, because it shows the incident's occurred date as 2026-12-08 16:42, the author time of `d36436d` at +02:00. In UTC that is about 20:26 and 20:35. Locations (2, both checked 2026-12-11): `d36436d` (value added) and `5907ff9` (value removed), both in `services/platform/tests/platform_core/test_client_ip.py`. Tags "Test file" and "Publicly exposed" |
+| PR #3 | **Merged** on 2026-12-09 21:33:56 UTC: final head `86263fb`, merge commit `dfa8f58` |
+| GitGuardian Security Checks on PR #3 | Failed on every head from `449f5b1` to `9e6175e` (last failure 2026-12-09 17:51 UTC); **passed** on `b31ac04` (20:33 UTC, 32 commits scanned) and on the final head `86263fb` (21:05 UTC) |
+| The flagged value in Git history | **Still present** in commits `d36436d`, `635afa4` and `449f5b1`, which are now part of `main`'s history in a public repository. It is not in the current tree of `main`. History has not been rewritten, and is not going to be |
+| Environment verification (staging, production) | **Open.** Not yet run; see "Results" at the end of this file |
+
+The value is a test credential: it was never generated as key material and no repository
+configuration uses it (see the evidence below). It remains readable in history, so it must
+never be used as a real key, and the application refuses it (see "Hardening in place"). The
+GitGuardian classification records that judgement; it does not replace the environment check
+below, which is still required.
 
 ## What was flagged
 
@@ -18,17 +31,19 @@ The value itself is not reproduced here. The SHA-256 of its decoded 32 key bytes
 | Evidence | How it was checked |
 |---|---|
 | Its 32 decoded bytes are printable ASCII: a short English word repeated, ending in two digits. That is a hand-typed placeholder, not random key material: it uses only 7 distinct byte values, where a randomly generated 32-byte key typically has 27 to 31 | base64-decoded locally; neither the value nor its decoded text is reproduced here, and the check prints no key material |
-| It appears in exactly three commits, all on the PR #3 branch and all in that one test file: `d36436d` (added, 2026-12-08 16:42 +02:00), `635afa4`, `449f5b1` | `git grep` of the value in every commit of the repository |
+| It appears in exactly three commits, all from the PR #3 branch and all in that one test file: `d36436d` (added, 2026-12-08 16:42 +02:00), `635afa4`, `449f5b1` | `git grep` of the value in every commit of the repository |
 | It was removed from the tree 8 minutes later, in `5907ff9`; the test now generates a random key per run | `git show 5907ff9` |
-| It has never been on `main`, and PR #3 has never been merged, so no deployment from this repository has contained it | `git grep` on `origin/main`: 0 occurrences; PR #3 state: open, not merged |
+| Since PR #3 was merged (2026-12-09), those three commits are in `main`'s history, but the value is not in the tree of any later commit, including PR #3's merge commit `dfa8f58` and `main` at `41496c6`. A build from `main` therefore does not contain it | fingerprint search of every commit reachable from `origin/main` (2026-12-11): matches only in `d36436d`, `635afa4`, `449f5b1`; none at `HEAD` |
 | No configuration file, compose file, CI workflow or `.env` template in the repository uses it | repository-wide search; those files use the separate, documented development key, which staging and production already refuse at startup |
 
 ### What the evidence cannot show
 
-Whether someone copied the value into a real environment by hand. Until PR #3,
+Whether someone copied the value into a real environment by hand. Before PR #3,
 production-profile settings refused only the documented development key, **not this value**
-(see "Hardening in place" below). That is why the verification below is required before the
-incident is closed, and before PR #3 is deployed.
+(see "Hardening in place" below). Because the value stays readable in public history, that
+question cannot be closed by the GitGuardian classification. The verification below is
+therefore still required for every environment, and must be done before any build containing
+PR #3 is deployed there.
 
 ## Safe verification procedure (staging, then production)
 
@@ -111,16 +126,18 @@ quotes the value, remove the quotes in the pipeline (`| tr -d '"'`).
 Run it for **every** environment and every replica set that has its own configuration:
 staging, production, and any preview or disaster-recovery environment.
 
-## Closing the incident (after every environment shows `OK`)
+## Closing the incident
 
-1. Record the results below.
-2. In the GitGuardian dashboard, open incident 42871909 and check that every occurrence is
-   in `test_client_ip.py` in commits `d36436d`, `635afa4` or `449f5b1`. Anything else is a
-   different leak: stop.
-3. Close it with **Ignore, reason: Test credential**, adding a note that links to this
-   file. (**Resolve** is for real secrets that were rotated.)
-4. On PR #3, clear the failing **GitGuardian Security Checks** with *Skip: test
-   credential*, or re-run it from the dashboard.
+| Step | State |
+|---|---|
+| 1. Run the checker in every environment and record the results below | **Open** |
+| 2. In the dashboard, confirm every occurrence is in `test_client_ip.py` and comes from the commits that added or removed the test value (anything else is a different leak: stop) | Done 2026-12-11: the Locations tab lists exactly 2 occurrences, both in `services/platform/tests/platform_core/test_client_ip.py`: `d36436d` (added) and `5907ff9` (removed). `635afa4` and `449f5b1` carried the value unchanged, so they are not separate locations |
+| 3. Classify as **Ignore, reason: Test credential** (**Resolve** is for real secrets that were rotated) | Done: the Activity log shows Ignored / Test credential, last set at 2026-12-09 22:35 dashboard time (about 20:35 UTC; time zone inferred, see "Current status"). No note linking to this file has been added to the incident |
+| 4. Clear the failing GitGuardian check on PR #3 | Done: no re-run or skip was needed. The pull-request check scans every commit in the PR, so it failed on each push while `d36436d` was in range and the incident was untriaged. The first classification was at about 20:26 UTC, and the next scans passed: `b31ac04` at 20:33 UTC, then `86263fb` at 21:05 UTC |
+
+If step 1 returns `TEST-VALUE` or `DEV-KEY` anywhere, reopen the incident in GitGuardian and
+follow the "Action" column in "What the result means"; the Test credential classification
+would then be wrong.
 
 ## Hardening in place
 
