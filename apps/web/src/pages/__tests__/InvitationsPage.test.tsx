@@ -79,6 +79,7 @@ describe("InvitationsPage", () => {
     await screen.findByText("No pending invitations.");
 
     await user.type(screen.getByLabelText("Email to invite"), "new.hire@example.com");
+    await user.selectOptions(screen.getByLabelText("Role for invitation"), "r1");
     await user.click(screen.getByRole("button", { name: "Send invitation" }));
 
     await waitFor(() => {
@@ -96,9 +97,69 @@ describe("InvitationsPage", () => {
     await screen.findByText("No pending invitations.");
 
     await user.type(screen.getByLabelText("Email to invite"), "new.hire@example.com");
+    await user.selectOptions(screen.getByLabelText("Role for invitation"), "r1");
     await user.click(screen.getByRole("button", { name: "Send invitation" }));
 
     expect(await screen.findByText("Couldn't send that invitation.")).toBeInTheDocument();
+  });
+
+  describe("invitation role default (security: never preselect org_owner)", () => {
+    const OWNER = { id: "r-owner", org_id: null, name: "org_owner", description: "", is_system_role: true, parent_role_id: null, permission_ids: ["p1", "p2"] };
+    const ADMIN = { id: "r-admin", org_id: null, name: "org_admin", description: "", is_system_role: true, parent_role_id: null, permission_ids: ["p1"] };
+    const MEMBER = { id: "r-member", org_id: null, name: "member", description: "", is_system_role: true, parent_role_id: null, permission_ids: [] };
+
+    it("preselects the member role even when org_owner is listed first", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.roles.listForOrg).mockResolvedValue([OWNER, ADMIN, MEMBER]);
+      vi.mocked(api.invitations.listPending).mockResolvedValue([]);
+      vi.mocked(api.invitations.create).mockResolvedValue(SAMPLE_INVITATION);
+
+      render(<InvitationsPage />);
+      await screen.findByText("No pending invitations.");
+
+      const select = screen.getByLabelText("Role for invitation");
+      await waitFor(() => expect(select).toHaveValue("r-member"));
+
+      await user.type(screen.getByLabelText("Email to invite"), "new.hire@example.com");
+      await user.click(screen.getByRole("button", { name: "Send invitation" }));
+      await waitFor(() => {
+        expect(api.invitations.create).toHaveBeenCalledWith("org-1", "new.hire@example.com", "r-member");
+      });
+    });
+
+    it("sends the role the inviter explicitly selects", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.roles.listForOrg).mockResolvedValue([OWNER, ADMIN, MEMBER]);
+      vi.mocked(api.invitations.listPending).mockResolvedValue([]);
+      vi.mocked(api.invitations.create).mockResolvedValue(SAMPLE_INVITATION);
+
+      render(<InvitationsPage />);
+      await screen.findByText("No pending invitations.");
+      await waitFor(() => expect(screen.getByLabelText("Role for invitation")).toHaveValue("r-member"));
+
+      await user.type(screen.getByLabelText("Email to invite"), "new.admin@example.com");
+      await user.selectOptions(screen.getByLabelText("Role for invitation"), "r-admin");
+      await user.click(screen.getByRole("button", { name: "Send invitation" }));
+
+      await waitFor(() => {
+        expect(api.invitations.create).toHaveBeenCalledWith("org-1", "new.admin@example.com", "r-admin");
+      });
+    });
+
+    it("preselects nothing without a member role, so sending requires an explicit choice", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.roles.listForOrg).mockResolvedValue([OWNER, ADMIN]);
+      vi.mocked(api.invitations.listPending).mockResolvedValue([]);
+
+      render(<InvitationsPage />);
+      await screen.findByText("No pending invitations.");
+      await screen.findByRole("option", { name: "org_owner" });
+
+      expect(screen.getByLabelText("Role for invitation")).toHaveValue("");
+      await user.type(screen.getByLabelText("Email to invite"), "new.hire@example.com");
+      expect(screen.getByRole("button", { name: "Send invitation" })).toBeDisabled();
+      expect(api.invitations.create).not.toHaveBeenCalled();
+    });
   });
 
   it("revokes an invitation after confirmation", async () => {

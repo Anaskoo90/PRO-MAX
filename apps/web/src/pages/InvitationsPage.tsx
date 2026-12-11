@@ -5,6 +5,8 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./InvitationsPage.module.css";
 
+const DEFAULT_INVITATION_ROLE = "member";
+
 export function InvitationsPage() {
   const { user } = useAuth();
   const orgId = user?.org_id;
@@ -47,7 +49,10 @@ export function InvitationsPage() {
       .listForOrg(orgId)
       .then((result) => {
         setRoles(result);
-        if (result.length > 0) setRoleId((current) => current || result[0].id);
+        // Preselect the least-privileged system role, never simply the first one listed (that
+        // was org_owner). Without a member role, nothing is preselected: the inviter must choose.
+        const member = result.find((role) => role.is_system_role && role.name === DEFAULT_INVITATION_ROLE);
+        if (member) setRoleId((current) => current || member.id);
       })
       .catch(() => undefined); // the role picker degrading to empty isn't worth a page-level error
   }, [orgId]);
@@ -102,6 +107,11 @@ export function InvitationsPage() {
         />
         <select value={roleId} onChange={(event) => setRoleId(event.target.value)} aria-label="Role for invitation">
           {roles.length === 0 && <option value="">No roles available</option>}
+          {roles.length > 0 && !roleId && (
+            <option value="" disabled>
+              Select a role
+            </option>
+          )}
           {roles.map((role) => (
             <option key={role.id} value={role.id}>
               {role.name}
