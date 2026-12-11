@@ -38,6 +38,11 @@ from pydantic_settings.sources import ENV_FILE_SENTINEL
 
 from app.platform_core.configuration.connection_security import production_connection_problems
 from app.platform_core.configuration.profiles import EnvironmentProfile
+from app.platform_core.configuration.secret_strength import (
+    generated_secret_problems,
+    key_bytes_problems,
+    provided_secret_problems,
+)
 
 # The platform package root (services/platform/, where .env actually lives,
 # alongside pyproject.toml and alembic/) — four levels up from this file:
@@ -49,18 +54,6 @@ from app.platform_core.configuration.profiles import EnvironmentProfile
 _PLATFORM_ROOT = Path(__file__).resolve().parents[3]
 _ENV_FILE = _PLATFORM_ROOT / ".env"
 
-_INSECURE_JWT_SIGNING_KEYS = frozenset(
-    {
-        "local-compose-jwt-signing-key-change-me",
-        "replace-with-at-least-32-random-characters",
-    }
-)
-_INSECURE_TOKEN_PEPPERS = frozenset(
-    {
-        "local-compose-token-hash-pepper-change-me",
-        "replace-with-at-least-32-random-characters",
-    }
-)
 _TRUSTED_PROXY_MIN_PREFIX = {4: 16, 6: 48}
 _TRUSTED_PROXY_PRODUCTION_MIN_PREFIX = {4: 24, 6: 64}
 _IPV4_MAPPED = ipaddress.IPv6Network("::ffff:0:0/96")
@@ -188,7 +181,7 @@ class PlatformSettings(BaseSettings):
     session_cleanup_max_batches_per_run: int = Field(default=200, ge=1)
     session_cleanup_retention_days: int = Field(default=30, ge=1)
     web_app_base_url: AnyHttpUrl = "http://localhost:5173"
-    jwt_signing_key: str = Field(
+    jwt_signing_key: SecretStr = Field(
         min_length=32,
         validation_alias="GUILDDESK_SECRET_JWT_SIGNING_KEY",
     )
@@ -383,19 +376,32 @@ class PlatformSettings(BaseSettings):
         if self.environment.is_production_like and not self.auth_cookie_secure:
             raise ValueError("auth_cookie_secure must be enabled in staging/production")
         if self.environment.is_production_like:
+            jwt_signing_key = self.jwt_signing_key.get_secret_value()
             token_pepper = self.token_hash_pepper.get_secret_value()
             field_encryption_key = _decode_field_encryption_key(
                 self.field_encryption_key.get_secret_value()
             )
-            if self.jwt_signing_key in _INSECURE_JWT_SIGNING_KEYS:
-                raise ValueError(
-                    "jwt_signing_key must not use a documented development placeholder "
-                    "in staging/production"
-                )
-            if token_pepper in _INSECURE_TOKEN_PEPPERS:
-                raise ValueError(
-                    "token_hash_pepper must not use a documented development placeholder "
-                    "in staging/production"
+            # Every secret: no value published in this repository (CI, tests, examples,
+            # Compose), and secrets generated for this deployment must look random.
+            # Messages name the setting, never the value (secret_strength.py).
+            secret_problems = [
+                *generated_secret_problems("jwt_signing_key", jwt_signing_key),
+                *generated_secret_problems("token_hash_pepper", token_pepper),
+                *provided_secret_problems(
+                    "field_encryption_key", self.field_encryption_key.get_secret_value()
+                ),
+                *key_bytes_problems("field_encryption_key", field_encryption_key),
+            ]
+            for setting, value in (
+                ("smtp_password", self.smtp_password),
+                ("oauth_discord_client_secret", self.oauth_discord_client_secret),
+                ("s3_access_key", self.s3_access_key),
+                ("s3_secret_key", self.s3_secret_key),
+                ("ai_openai_api_key", self.ai_openai_api_key),
+                ("ai_anthropic_api_key", self.ai_anthropic_api_key),
+            ):
+                secret_problems += provided_secret_problems(
+                    setting, value.get_secret_value() if value is not None else None
                 )
             if _key_fingerprint_in(field_encryption_key, _DEVELOPMENT_FIELD_ENCRYPTION_KEY_SHA256):
                 raise ValueError(
@@ -408,7 +414,9 @@ class PlatformSettings(BaseSettings):
                     "field_encryption_key must not use a publicly known test key "
                     "in staging/production"
                 )
-            if self.jwt_signing_key == token_pepper:
+            if secret_problems:
+                raise ValueError("; ".join(secret_problems))
+            if hmac.compare_digest(jwt_signing_key.encode(), token_pepper.encode()):
                 raise ValueError(
                     "jwt_signing_key and token_hash_pepper must be independent secrets"
                 )

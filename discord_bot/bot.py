@@ -23,7 +23,7 @@ async def main() -> None:
     settings = get_settings()
     bot = GuildDeskBot(settings)
     async with bot:
-        await bot.start(settings.discord_bot_token)
+        await bot.start(settings.discord_bot_token.get_secret_value())
 
 
 if __name__ == "__main__":

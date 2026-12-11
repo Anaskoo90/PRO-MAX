@@ -17,11 +17,19 @@ from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings.sources import ENV_FILE_SENTINEL
 
+from discord_bot.utils.secret_strength import (
+    generated_secret_problems,
+    provided_secret_problems,
+)
+
 _ENV_FILE = Path(__file__).resolve().parent / ".env"
+
+# Local/test only; published in .env.example and Compose, so refused in staging/production.
+_DEVELOPMENT_PLATFORM_SERVICE_SECRET = "dev-only-change-me"
 
 
 def _refuse_conflicting_environment_variables(env_file: object) -> None:
@@ -59,7 +67,7 @@ class DiscordBotSettings(BaseSettings):
     # Required, no default (review finding F4): the staging/production checks below must not be
     # skipped because a deployment forgot to set ENVIRONMENT.
     environment: Literal["local", "test", "staging", "production"]
-    discord_bot_token: str = Field(min_length=1)
+    discord_bot_token: SecretStr = Field(min_length=1)
     discord_application_id: int
     # Ignored since commands are synced to every guild the bot is in (kept so existing
     # .env files still load; a non-zero value is logged as ignored at startup).
@@ -73,10 +81,10 @@ class DiscordBotSettings(BaseSettings):
     # Shared secret sent as X-GuildDesk-Bot-Secret on every call to the
     # backend's bot-facing Discord Integration endpoints — must match the
     # backend's DiscordIntegrationSettings.discord_bot_service_secret.
-    # Defaulted to the same dev placeholder the backend defaults to, so a
-    # fresh dev setup works out of the box; override both sides for a real
-    # deployment.
-    platform_service_secret: str = "dev-only-change-me"
+    # Unset means: local/test use the same documented development value the backend uses,
+    # so a fresh setup works; staging/production refuse to start. A value that is set must
+    # be random-looking and not published in this repository there (secret_strength.py).
+    platform_service_secret: SecretStr | None = None
 
     def __init__(self, **values: Any) -> None:
         env_file = values.get("_env_file", ENV_FILE_SENTINEL)
@@ -88,26 +96,27 @@ class DiscordBotSettings(BaseSettings):
     @model_validator(mode="after")
     def _validate_production_constraints(self) -> Self:
         if self.environment not in {"staging", "production"}:
+            if self.platform_service_secret is None:
+                self.platform_service_secret = SecretStr(_DEVELOPMENT_PLATFORM_SERVICE_SECRET)
             return self
 
         if self.discord_application_id <= 0:
             raise ValueError("discord_application_id must be configured in staging/production")
-        if (
-            self.discord_bot_token == "your-bot-token-here"
-            or len(self.discord_bot_token.strip()) < 32
-        ):
+        bot_token = self.discord_bot_token.get_secret_value()
+        if bot_token == "your-bot-token-here" or len(bot_token.strip()) < 32:
             raise ValueError(
                 "discord_bot_token must contain at least 32 non-placeholder characters "
                 "in staging/production"
             )
-        if (
-            self.platform_service_secret == "dev-only-change-me"
-            or len(self.platform_service_secret.strip()) < 32
-        ):
-            raise ValueError(
-                "platform_service_secret must contain at least 32 non-default characters "
-                "in staging/production"
-            )
+        problems = provided_secret_problems("discord_bot_token", bot_token)
+        problems += generated_secret_problems(
+            "platform_service_secret",
+            self.platform_service_secret.get_secret_value()
+            if self.platform_service_secret is not None
+            else None,
+        )
+        if problems:
+            raise ValueError("; ".join(problems))
 
         api_url = urlsplit(self.api_url)
         if api_url.scheme != "https" or not api_url.hostname:
@@ -115,6 +124,13 @@ class DiscordBotSettings(BaseSettings):
         if api_url.username or api_url.password:
             raise ValueError("api_url must not contain embedded credentials")
         return self
+
+
+    @property
+    def service_secret(self) -> str:
+        if self.platform_service_secret is None:  # unreachable after validation
+            raise RuntimeError("platform_service_secret is not configured")
+        return self.platform_service_secret.get_secret_value()
 
 
 @lru_cache

@@ -32,6 +32,7 @@ from tests.production_connections import (
     pem,
     production_ca_file,
     production_connection_settings,
+    strong_secret,
 )
 
 
@@ -58,8 +59,8 @@ def _settings(environment: str, **overrides: str) -> PlatformSettings:
         "storage_backend": "s3",
         "s3_bucket": "bucket",
         "web_app_base_url": "https://app.example.com",
-        "jwt_signing_key": "p" * 40,
-        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": "q" * 40,
+        "GUILDDESK_SECRET_JWT_SIGNING_KEY": strong_secret(),
+        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": strong_secret(),
         "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         **production_connection_settings(),
     }
@@ -329,8 +330,8 @@ def test_local_development_and_test_need_no_ca(
             environment=environment,
             database_url="postgresql+asyncpg://guilddesk:guilddesk@localhost:5432/guilddesk",
             redis_url="redis://localhost:6379/0",
-            jwt_signing_key="p" * 40,
-            GUILDDESK_SECRET_TOKEN_HASH_PEPPER="q" * 40,
+            GUILDDESK_SECRET_JWT_SIGNING_KEY=strong_secret(),
+            GUILDDESK_SECRET_TOKEN_HASH_PEPPER=strong_secret(),
             GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY=Fernet.generate_key().decode(),
         )
 
@@ -428,8 +429,8 @@ def test_an_unset_rabbitmq_url_is_refused_in_production(monkeypatch: pytest.Monk
             storage_backend="s3",
             s3_bucket="bucket",
             web_app_base_url="https://app.example.com",
-            jwt_signing_key="p" * 40,
-            GUILDDESK_SECRET_TOKEN_HASH_PEPPER="q" * 40,
+            GUILDDESK_SECRET_JWT_SIGNING_KEY=strong_secret(),
+            GUILDDESK_SECRET_TOKEN_HASH_PEPPER=strong_secret(),
             GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY=Fernet.generate_key().decode(),
             **values,
         )
@@ -489,8 +490,8 @@ def test_local_development_and_test_keep_plain_urls(
         environment=environment,
         database_url="postgresql+asyncpg://guilddesk:guilddesk@localhost:5432/guilddesk",
         redis_url="redis://localhost:6379/0",
-        jwt_signing_key="p" * 40,
-        GUILDDESK_SECRET_TOKEN_HASH_PEPPER="q" * 40,
+        GUILDDESK_SECRET_JWT_SIGNING_KEY=strong_secret(),
+        GUILDDESK_SECRET_TOKEN_HASH_PEPPER=strong_secret(),
         GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     )
     assert settings.rabbitmq_url == "amqp://guest:guest@localhost:5672/"
@@ -508,8 +509,8 @@ def test_a_missing_connection_url_is_refused(
         PlatformSettings(  # type: ignore[arg-type]
             _env_file=None,
             environment=environment,
-            jwt_signing_key="p" * 40,
-            GUILDDESK_SECRET_TOKEN_HASH_PEPPER="q" * 40,
+            GUILDDESK_SECRET_JWT_SIGNING_KEY=strong_secret(),
+            GUILDDESK_SECRET_TOKEN_HASH_PEPPER=strong_secret(),
             GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY=Fernet.generate_key().decode(),
             **values,
         )

@@ -17,7 +17,11 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.production_connections import production_ca_file, production_connection_settings
+from tests.production_connections import (
+    production_ca_file,
+    production_connection_settings,
+    strong_secret,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -110,8 +114,8 @@ def test_readiness_and_liveness_bodies_carry_only_a_status() -> None:
 def _settings(environment: str, **overrides: object) -> PlatformSettings:
     values: dict[str, object] = {
         "environment": environment,
-        "jwt_signing_key": "p" * 40,
-        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": "q" * 40,
+        "GUILDDESK_SECRET_JWT_SIGNING_KEY": strong_secret(),
+        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": strong_secret(),
         "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }
     if environment in {"staging", "production"}:

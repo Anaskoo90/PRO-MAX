@@ -36,7 +36,9 @@ class GuildDeskBot(commands.Bot):
             application_id=settings.discord_application_id,
         )
         self._settings = settings
-        self.api_client = ApiClient(base_url=settings.api_url, bot_service_secret=settings.platform_service_secret)
+        self.api_client = ApiClient(
+            base_url=settings.api_url, bot_service_secret=settings.service_secret
+        )
         # Guilds whose command set is already synced in this process. Guarded
         # by a lock so on_ready (which Discord may fire again on every
         # reconnect) and on_guild_join can never sync the same guild twice.

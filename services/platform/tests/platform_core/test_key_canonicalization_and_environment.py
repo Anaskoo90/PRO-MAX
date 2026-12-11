@@ -31,7 +31,7 @@ from app.platform_core.security.encryption import FieldEncryptionService
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
-from tests.production_connections import production_connection_env
+from tests.production_connections import production_connection_env, strong_secret
 
 PLATFORM_ROOT = Path(__file__).resolve().parents[2]
 URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -45,11 +45,23 @@ INCIDENT_DOC = PLATFORM_ROOT.parents[1] / "docs" / "security" / "gitguardian-inc
 # The application's real list, captured before any test adds the stand-in.
 REAL_REFUSED_FINGERPRINTS = settings_module._KNOWN_PUBLIC_FIELD_ENCRYPTION_KEY_SHA256
 # A key whose canonical text contains characters 62 and 63, so alphabet variants exist.
-ALPHABET_KEY_BYTES = bytes([0xFB, 0xFF, 0xBF] * 10 + [0xFB, 0xFF])
+
+
+def _random_key_bytes_spelled_differently_in_each_alphabet() -> bytes:
+    """Random key bytes (staging/production refuse non-random keys) whose base64 contains
+    both '+' and '/', so the standard and URL-safe spellings differ in two characters."""
+    while True:
+        candidate = os.urandom(32)
+        standard = base64.b64encode(candidate).decode()
+        if "+" in standard and "/" in standard:
+            return candidate
+
+
+ALPHABET_KEY_BYTES = _random_key_bytes_spelled_differently_in_each_alphabet()
 
 PRODUCTION_ENV = {
-    "GUILDDESK_SECRET_JWT_SIGNING_KEY": "production-jwt-key-unique-0123456789",
-    "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": "production-token-pepper-unique-0123456789",
+    "GUILDDESK_SECRET_JWT_SIGNING_KEY": strong_secret(),
+    "GUILDDESK_SECRET_TOKEN_HASH_PEPPER": strong_secret(),
     "CORS_ALLOWED_ORIGINS": '["https://app.example.com"]',
     "WEB_APP_BASE_URL": "https://app.example.com",
     "SMTP_HOST": "smtp.example.com",

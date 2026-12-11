@@ -11,11 +11,12 @@ tests use fakes, and the plain login integration tests
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 import pyotp
 import pytest
-from app.identity.application.authentication import AuthenticationService
+from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.application.mfa import MfaService
 from app.identity.application.security import BruteForceGuard, InMemoryRateLimitStore
 from app.identity.domain.entities import User
@@ -33,6 +34,9 @@ from app.platform_core.shared_kernel.utils import new_uuid7
 
 from tests.identity.unit.fakes import FakeAuditRecordSink
 
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
+
 pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "Correct-Horse-Battery-9"
@@ -43,6 +47,7 @@ _FIELD_ENCRYPTION_KEY = b"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 def _make_services(uow) -> tuple[AuthenticationService, MfaService]:
     token_service = JwtTokenService(signing_key="a" * 32)
     auth_service = AuthenticationService(
+        policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
         uow_factory=lambda: uow,
         password_hasher=PasswordHashingService(),
         token_service=token_service,

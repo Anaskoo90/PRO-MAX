@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import jwt
@@ -54,8 +54,11 @@ from app.platform_core.shared_kernel.utils import utcnow
 
 _logger = get_logger("identity.authentication")
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AuthPolicy:
+    # Required, no default (PR 1, finding S1): the pepper keys every refresh, reset and MFA
+    # challenge hash, so a built-in fallback would be a publicly known production secret.
+    refresh_token_pepper: str = field(repr=False)
     lockout_threshold: int = 5
     lockout_duration: timedelta = timedelta(minutes=15)
     access_token_ttl: timedelta = timedelta(minutes=15)
@@ -65,7 +68,6 @@ class AuthPolicy:
     # stolen refresh token that keeps being rotated would never expire.
     max_session_lifetime_remember_me: timedelta = timedelta(days=90)
     max_session_lifetime: timedelta = timedelta(days=7)
-    refresh_token_pepper: str = "change-me-in-production"  # see SecretProvider
 
 
 class AuthenticationService:
@@ -78,7 +80,7 @@ class AuthenticationService:
         dispatcher: EventDispatcher,
         audit_logger: AuditLogger,
         security_service: SecurityService | None = None,
-        policy: AuthPolicy = AuthPolicy(),
+        policy: AuthPolicy,
         login_throttle: LoginThrottle | None = None,
     ) -> None:
         self._uow_factory = uow_factory

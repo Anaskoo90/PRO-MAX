@@ -13,7 +13,11 @@ from typing import Self
 
 from pydantic import Field, SecretStr, model_validator
 
+from app.platform_core.configuration.secret_strength import generated_secret_problems
 from app.platform_core.configuration.settings import PlatformSettings
+
+# Local/test only; published in .env.example and Compose, so refused in staging/production.
+_DEVELOPMENT_BOT_SERVICE_SECRET = "dev-only-change-me"
 
 
 class DiscordIntegrationSettings(PlatformSettings):
@@ -28,28 +32,40 @@ class DiscordIntegrationSettings(PlatformSettings):
     # bot-facing endpoints (presentation/bot_authentication.py) — the only
     # auth mechanism between the one trusted bot process and the backend;
     # see the Discord Setup Wizard design doc's Permission Model section.
-    # Defaulted for the same reason as above; override via env in real
-    # deployments. See platform_core.security.secrets_provider for the
-    # real mechanism once a KMS vendor is chosen.
-    discord_bot_service_secret: SecretStr = Field(
-        default=SecretStr("dev-only-change-me"),
-        min_length=1,
+    # Unset means: local/test use the documented development value (the bot defaults to
+    # the same one, so a fresh setup works); staging/production refuse to start. A value
+    # that is set must be random-looking and not published in this repository there
+    # (configuration/secret_strength.py, PR 1).
+    discord_bot_service_secret: SecretStr | None = Field(
+        default=None,
         validation_alias="GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET",
     )
 
     @model_validator(mode="after")
     def _validate_discord_production_constraints(self) -> Self:
         if not self.environment.is_production_like:
+            if self.discord_bot_service_secret is None:
+                self.discord_bot_service_secret = SecretStr(_DEVELOPMENT_BOT_SERVICE_SECRET)
             return self
 
-        bot_secret = self.discord_bot_service_secret.get_secret_value()
-        if bot_secret == "dev-only-change-me" or len(bot_secret.strip()) < 32:
-            raise ValueError(
-                "GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET must contain at "
-                "least 32 non-default characters in staging/production"
-            )
+        bot_secret = (
+            self.discord_bot_service_secret.get_secret_value()
+            if self.discord_bot_service_secret is not None
+            else None
+        )
+        problems = generated_secret_problems(
+            "GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET", bot_secret
+        )
+        if problems:
+            raise ValueError("; ".join(problems))
         if self.discord_application_id.strip() in {"", "0"}:
             raise ValueError(
                 "discord_application_id must be configured in staging/production"
             )
         return self
+
+    @property
+    def bot_service_secret(self) -> str:
+        if self.discord_bot_service_secret is None:  # unreachable after validation
+            raise RuntimeError("discord_bot_service_secret is not configured")
+        return self.discord_bot_service_secret.get_secret_value()

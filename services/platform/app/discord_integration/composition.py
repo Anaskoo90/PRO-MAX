@@ -75,7 +75,7 @@ class DiscordIntegrationModule:
 
         app.dependency_overrides[deps.get_discord_setup_service] = lambda: self.discord_setup_service
         app.dependency_overrides[deps.get_bot_service_secret] = (
-            lambda: self._settings.discord_bot_service_secret.get_secret_value()
+            lambda: self._settings.bot_service_secret
         )
 
 

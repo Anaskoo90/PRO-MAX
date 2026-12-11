@@ -7,10 +7,13 @@ from app.platform_core.configuration.settings import PlatformSettings
 from app.platform_core.security.hashing import PasswordHashingService
 from app.platform_core.security.password_policy import DEFAULT_PASSWORD_POLICY
 
-from tests.production_connections import production_connection_env
+from tests.production_connections import (
+    production_connection_env,
+    production_secret_env,
+    strong_secret,
+)
 
 _FIELD_ENCRYPTION_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-_PRODUCTION_FIELD_ENCRYPTION_KEY = "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE="
 
 
 def _set_required_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -24,14 +27,8 @@ def _set_required_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
 def _set_valid_production_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required_configuration(monkeypatch)
     monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("GUILDDESK_SECRET_JWT_SIGNING_KEY", "production-jwt-key-unique-0123456789")
-    monkeypatch.setenv(
-        "GUILDDESK_SECRET_TOKEN_HASH_PEPPER",
-        "production-token-pepper-unique-0123456789",
-    )
-    monkeypatch.setenv(
-        "GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY", _PRODUCTION_FIELD_ENCRYPTION_KEY
-    )
+    for name, value in production_secret_env().items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", '["https://app.example.com"]')
     monkeypatch.setenv("WEB_APP_BASE_URL", "https://app.example.com")
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
@@ -49,7 +46,7 @@ def test_jwt_signing_key_is_required_and_loaded_from_secret_environment(
 
     settings = PlatformSettings(_env_file=None)
 
-    assert settings.jwt_signing_key == "a" * 32
+    assert settings.jwt_signing_key.get_secret_value() == "a" * 32
 
 
 def test_jwt_signing_key_cannot_be_omitted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,7 +220,7 @@ def test_production_configuration_requires_independent_signing_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_valid_production_configuration(monkeypatch)
-    shared_secret = "production-shared-secret-is-not-allowed"
+    shared_secret = strong_secret()
     monkeypatch.setenv("GUILDDESK_SECRET_JWT_SIGNING_KEY", shared_secret)
     monkeypatch.setenv("GUILDDESK_SECRET_TOKEN_HASH_PEPPER", shared_secret)
 
@@ -261,7 +258,7 @@ def test_production_oauth_redirect_requires_https(
 ) -> None:
     _set_valid_production_configuration(monkeypatch)
     monkeypatch.setenv("OAUTH_DISCORD_CLIENT_ID", "client-id")
-    monkeypatch.setenv("OAUTH_DISCORD_CLIENT_SECRET", "client-secret")
+    monkeypatch.setenv("OAUTH_DISCORD_CLIENT_SECRET", strong_secret())
     monkeypatch.setenv("OAUTH_DISCORD_REDIRECT_URI", "http://app.example.com/oauth/callback")
 
     with pytest.raises(ValueError, match="oauth_discord_redirect_uri"):
@@ -371,7 +368,7 @@ def test_the_known_dummy_is_still_accepted_outside_production(
 
 
 @pytest.mark.parametrize("make_key", [
-    lambda: _PRODUCTION_FIELD_ENCRYPTION_KEY,
+    lambda: production_secret_env()["GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY"],
     lambda: base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"),
     lambda: base64.urlsafe_b64encode(  # one byte off the refused key
         _INCIDENT_STAND_IN_BYTES[:-1] + bytes([_INCIDENT_STAND_IN_BYTES[-1] ^ 1])

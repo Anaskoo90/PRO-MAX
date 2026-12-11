@@ -8,6 +8,8 @@ organization, and suspension/deactivation revokes the organization's sessions.
 
 from __future__ import annotations
 
+import secrets
+
 import pytest
 from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.application.organization_management import OrganizationManagementService
@@ -31,7 +33,7 @@ from tests.identity.unit.fakes import FakeAuditRecordSink, FakeUnitOfWork
 pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "correct horse battery staple"
-_POLICY = AuthPolicy()
+_POLICY = AuthPolicy(refresh_token_pepper=secrets.token_urlsafe(32))
 _NOT_ACTIVE = [OrganizationStatus.SUSPENDED, OrganizationStatus.DEACTIVATED]
 
 

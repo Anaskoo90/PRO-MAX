@@ -18,12 +18,13 @@ found it.
 from __future__ import annotations
 
 import asyncio
+import secrets
 import uuid
 from dataclasses import dataclass, field
 
 import pytest
 import pytest_asyncio
-from app.identity.application.authentication import AuthenticationService
+from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.application.organization_invitations import OrganizationInvitationService
 from app.identity.application.organization_management import OrganizationManagementService
 from app.identity.application.rbac_management import PermissionCatalogService, RoleService
@@ -59,6 +60,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.identity.integration.conftest import TEST_DATABASE_URL
 from tests.identity.unit.fakes import FakeAuditRecordSink
+
+# One per test run, shared by every service instance in this module.
+_REFRESH_TOKEN_PEPPER = secrets.token_urlsafe(32)
 
 pytestmark = pytest.mark.asyncio
 
@@ -116,6 +120,7 @@ class _Env:
 
     def auth(self) -> AuthenticationService:
         return AuthenticationService(
+            policy=AuthPolicy(refresh_token_pepper=_REFRESH_TOKEN_PEPPER),
             uow_factory=self.make_uow,
             password_hasher=PasswordHashingService(),
             token_service=JwtTokenService(signing_key="a" * 32),

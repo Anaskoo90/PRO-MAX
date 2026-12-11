@@ -3,6 +3,8 @@ sessions, and refresh tokens must not work for a non-active account."""
 
 from __future__ import annotations
 
+import secrets
+
 import pytest
 from app.identity.application.authentication import AuthenticationService, AuthPolicy
 from app.identity.application.user_management import UserManagementService
@@ -25,7 +27,7 @@ from tests.identity.unit.fakes import FakeAuditRecordSink, FakeUnitOfWork
 
 pytestmark = pytest.mark.asyncio
 
-_POLICY = AuthPolicy()
+_POLICY = AuthPolicy(refresh_token_pepper=secrets.token_urlsafe(32))
 
 
 def _management(uow: FakeUnitOfWork) -> UserManagementService:

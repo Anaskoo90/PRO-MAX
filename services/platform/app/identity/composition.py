@@ -126,7 +126,9 @@ class IdentityModule:
 
         self.dispatcher = EventDispatcher()
         self.password_hasher = PasswordHashingService()
-        self.token_service = JwtTokenService(signing_key=settings.jwt_signing_key)
+        self.token_service = JwtTokenService(
+            signing_key=settings.jwt_signing_key.get_secret_value()
+        )
         token_hash_pepper = settings.token_hash_pepper.get_secret_value()
         self.encryption = FieldEncryptionService(
             settings.field_encryption_key.get_secret_value().encode()
