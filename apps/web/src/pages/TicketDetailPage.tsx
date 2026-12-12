@@ -11,6 +11,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketDetailPage.module.css";
+import { TicketOrders } from "../orders/TicketOrders";
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -208,6 +209,8 @@ export function TicketDetailPage() {
                 ))}
               </ul>
             )}
+
+            {orgId && <TicketOrders orgId={orgId} ticketId={ticket.id} />}
           </>
         )
       )}

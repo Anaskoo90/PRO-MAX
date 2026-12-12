@@ -28,6 +28,7 @@ from app.identity.presentation.deps import (
 from app.ticket_system.application.ticket_attachments import TicketAttachmentService
 from app.ticket_system.application.ticket_categories import TicketCategoryService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
+from app.ticket_system.application.orders import OrderService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 
 
@@ -45,3 +46,7 @@ def get_ticket_message_service() -> TicketMessageService:
 
 def get_ticket_attachment_service() -> TicketAttachmentService:
     raise NotImplementedError("TicketAttachmentService dependency not wired")
+
+
+def get_order_service() -> OrderService:
+    raise NotImplementedError("OrderService dependency not wired")

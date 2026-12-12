@@ -17,7 +17,10 @@ from app.ticket_system.domain.entities import (
     TicketMessage,
 )
 from app.ticket_system.infrastructure import mappers
+from app.ticket_system.domain.orders import FulfillmentStatus, Order, PaymentStatus
 from app.ticket_system.infrastructure.orm_models import (
+    OrderNumberSequenceOrmModel,
+    OrderOrmModel,
     TicketAttachmentOrmModel,
     TicketAuditLogOrmModel,
     TicketCategoryOrmModel,
@@ -388,3 +391,80 @@ class SqlAlchemyTicketAuditLogRepository:
         stmt = stmt.order_by(TicketAuditLogOrmModel.occurred_at.desc()).limit(limit)
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.audit_log_to_domain(r) for r in rows]
+
+
+_ORDER_FIELDS = (
+    "id", "org_id", "order_number", "ticket_id", "customer_discord_user_id", "title", "amount", "currency",
+    "assignee_user_id", "notes", "created_by_user_id", "created_at", "updated_at",
+)
+
+
+class SqlAlchemyOrderRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(row: OrderOrmModel) -> Order:
+        return Order(
+            id=row.id, org_id=row.org_id, order_number=row.order_number, ticket_id=row.ticket_id,
+            customer_discord_user_id=row.customer_discord_user_id, title=row.title, amount=row.amount,
+            currency=row.currency, payment_status=PaymentStatus(row.payment_status),
+            fulfillment_status=FulfillmentStatus(row.fulfillment_status), assignee_user_id=row.assignee_user_id,
+            notes=row.notes, created_by_user_id=row.created_by_user_id, created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def next_order_number(self, org_id) -> int:
+        stmt = (
+            pg_insert(OrderNumberSequenceOrmModel)
+            .values(org_id=org_id, next_number=1)
+            .on_conflict_do_update(
+                index_elements=[OrderNumberSequenceOrmModel.org_id],
+                set_={"next_number": OrderNumberSequenceOrmModel.next_number + 1},
+            )
+            .returning(OrderNumberSequenceOrmModel.next_number)
+        )
+        return (await self._session.execute(stmt)).scalar_one()
+
+    async def get_by_id(self, order_id) -> Order | None:
+        row = await self._session.get(OrderOrmModel, order_id)
+        return self._to_domain(row) if row else None
+
+    async def search(
+        self, *, org_id, ticket_id=None, payment_status=None, fulfillment_status=None, assignee_user_id=None,
+        page: int = 1, page_size: int = 20,
+    ) -> tuple[list[Order], int]:
+        conditions = [OrderOrmModel.org_id == org_id]
+        if ticket_id is not None:
+            conditions.append(OrderOrmModel.ticket_id == ticket_id)
+        if payment_status:
+            conditions.append(OrderOrmModel.payment_status == payment_status)
+        if fulfillment_status:
+            conditions.append(OrderOrmModel.fulfillment_status == fulfillment_status)
+        if assignee_user_id is not None:
+            conditions.append(OrderOrmModel.assignee_user_id == assignee_user_id)
+        total = (await self._session.execute(select(func.count()).select_from(OrderOrmModel).where(*conditions))).scalar_one()
+        stmt = (
+            select(OrderOrmModel).where(*conditions)
+            .order_by(OrderOrmModel.order_number.desc())
+            .offset((page - 1) * page_size).limit(page_size)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [self._to_domain(r) for r in rows], total
+
+    async def add(self, order: Order) -> None:
+        self._session.add(
+            OrderOrmModel(
+                **{name: getattr(order, name) for name in _ORDER_FIELDS},
+                payment_status=order.payment_status.value, fulfillment_status=order.fulfillment_status.value,
+            )
+        )
+
+    async def update(self, order: Order) -> None:
+        row = await self._session.get(OrderOrmModel, order.id)
+        if row is None:
+            return
+        for name in _ORDER_FIELDS:
+            setattr(row, name, getattr(order, name))
+        row.payment_status = order.payment_status.value
+        row.fulfillment_status = order.fulfillment_status.value

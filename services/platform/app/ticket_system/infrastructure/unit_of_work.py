@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ticket_system.infrastructure.outbox import SqlAlchemyOutboxWriter
 from app.ticket_system.infrastructure.repositories import (
+    SqlAlchemyOrderRepository,
     SqlAlchemyTicketAttachmentRepository,
     SqlAlchemyTicketAuditLogRepository,
     SqlAlchemyTicketCategoryRepository,
@@ -21,6 +22,7 @@ class TicketUnitOfWork:
         self._session_factory = session_factory
         self.session: AsyncSession | None = None
         self.tickets: SqlAlchemyTicketRepository | None = None
+        self.orders: SqlAlchemyOrderRepository | None = None
         self.ticket_categories: SqlAlchemyTicketCategoryRepository | None = None
         self.ticket_messages: SqlAlchemyTicketMessageRepository | None = None
         self.audit_logs: SqlAlchemyTicketAuditLogRepository | None = None
@@ -30,6 +32,7 @@ class TicketUnitOfWork:
     async def __aenter__(self) -> TicketUnitOfWork:
         self.session = self._session_factory()
         self.tickets = SqlAlchemyTicketRepository(self.session)
+        self.orders = SqlAlchemyOrderRepository(self.session)
         self.ticket_categories = SqlAlchemyTicketCategoryRepository(self.session)
         self.ticket_messages = SqlAlchemyTicketMessageRepository(self.session)
         self.audit_logs = SqlAlchemyTicketAuditLogRepository(self.session)

@@ -102,6 +102,39 @@ export interface TaskComment {
   is_deleted: boolean;
 }
 
+export interface Order {
+  id: string;
+  order_number: number;
+  ticket_id: string | null;
+  customer_discord_user_id: string | null;
+  title: string;
+  amount: string;
+  currency: string;
+  payment_status: "pending" | "received" | "refunded";
+  fulfillment_status: "new" | "in_progress" | "delivered" | "cancelled";
+  assignee_user_id: string | null;
+  notes: string;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrderInput {
+  title: string;
+  amount: string;
+  currency: string;
+  ticket_id?: string | null;
+  assignee_user_id?: string | null;
+  notes?: string;
+}
+
+export type OrderPatch = Partial<
+  Pick<Order, "title" | "amount" | "currency" | "payment_status" | "fulfillment_status" | "notes" | "assignee_user_id" | "ticket_id">
+>;
+
+export const PAYMENT_STATUSES = ["pending", "received", "refunded"] as const;
+export const FULFILLMENT_STATUSES = ["new", "in_progress", "delivered", "cancelled"] as const;
+
 export interface Automation {
   id: string;
   project_id: string;
@@ -275,6 +308,24 @@ export function createWorkApi(client: ApiClient) {
       ),
     unassignTask: (taskId: string, userId: string) =>
       client.delete<void>(`${v1}/tasks/${taskId}/assignments/${userId}`),
+
+    // Orders
+    listOrders: (
+      orgId: string,
+      params: { page?: number; ticket_id?: string; payment_status?: string; fulfillment_status?: string } = {},
+    ) => {
+      const query = new URLSearchParams({ page: String(params.page ?? 1), page_size: "20" });
+      if (params.ticket_id) query.set("ticket_id", params.ticket_id);
+      if (params.payment_status) query.set("payment_status", params.payment_status);
+      if (params.fulfillment_status) query.set("fulfillment_status", params.fulfillment_status);
+      return client.get<PagedResponse<Order>>(`${v1}/organizations/${orgId}/orders?${query}`);
+    },
+    createOrder: (orgId: string, input: OrderInput) =>
+      data(client.post<DataResponse<Order>>(`${v1}/organizations/${orgId}/orders`, input)),
+    getOrder: (orgId: string, orderId: string) =>
+      data(client.get<DataResponse<Order>>(`${v1}/organizations/${orgId}/orders/${orderId}`)),
+    updateOrder: (orgId: string, orderId: string, patch: OrderPatch) =>
+      data(client.patch<DataResponse<Order>>(`${v1}/organizations/${orgId}/orders/${orderId}`, patch)),
 
     // Comments
     listComments: (taskId: string) => data(client.get<DataResponse<TaskComment[]>>(`${v1}/tasks/${taskId}/comments`)),
