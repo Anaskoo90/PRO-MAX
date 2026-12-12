@@ -50,7 +50,7 @@ jobs:
           docker run -d --name api --network gd --network-alias api \
             -v "$RUNNER_TEMP/echo.py:/echo.py:ro" python:3.12-alpine python /echo.py
           docker run -d --name web --network gd -p 127.0.0.1:8080:8080 \
-            --read-only --tmpfs /etc/nginx/conf.d --tmpfs /tmp \
+            --read-only --tmpfs /etc/nginx/conf.d:uid=101,gid=101 --tmpfs /tmp:uid=101,gid=101 \
             --cap-drop ALL --security-opt no-new-privileges:true guilddesk-web:ci
           ok=""
           for _ in $(seq 1 30); do

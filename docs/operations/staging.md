@@ -31,7 +31,8 @@ browser ── HTTPS ──> TLS terminator ──> web (nginx :8080) ── /ap
 `infrastructure/docker/docker-compose.yml` is for local development only. Its `web` profile
 (`docker compose --profile web up`) runs the same web image locally at `http://localhost:8080`,
 with the read-only root filesystem it needs in staging: tmpfs mounts on `/etc/nginx/conf.d` (the
-config is rendered there at start) and `/tmp`.
+config is rendered there at start) and `/tmp`, both owned by the image's nginx user, uid and gid
+101. With a root-owned mount nginx starts with no site at all, and its health check fails.
 
 ## 2. Decisions and accounts [Owner]
 
