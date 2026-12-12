@@ -26,7 +26,8 @@ x-platform-environment: &platform-environment
   GUILDDESK_SECRET_TOKEN_HASH_PEPPER: local-compose-token-hash-pepper-change-me
   GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
   API_VERSION: v1
-  CORS_ALLOWED_ORIGINS: '["http://localhost:5173"]'
+  # 8080: the optional `web` profile. Cookie sign-in is refused from any origin not listed here.
+  CORS_ALLOWED_ORIGINS: '["http://localhost:5173", "http://localhost:8080"]'
   WEB_APP_BASE_URL: http://localhost:5173
   SMTP_HOST: mailpit
   SMTP_PORT: 1025
@@ -202,6 +203,37 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
+    restart: unless-stopped
+
+  # The built web app behind nginx, with /api/ forwarded to the api service on the same origin.
+  # Optional: `docker compose --profile web up`. Sign-in works because CORS_ALLOWED_ORIGINS above
+  # lists http://localhost:8080; emailed links still point at WEB_APP_BASE_URL (port 5173).
+  # See docs/operations/staging.md.
+  web:
+    profiles: ["web"]
+    image: guilddesk-web:local
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      GUILDDESK_API_UPSTREAM: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    init: true
+    # Read-only root filesystem: the image writes its rendered config and temp files only here.
+    read_only: true
+    # Owned by the image's nginx user (101), which renders its config there at start.
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101
+      - /tmp:uid=101,gid=101
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
     restart: unless-stopped
 
 volumes:
