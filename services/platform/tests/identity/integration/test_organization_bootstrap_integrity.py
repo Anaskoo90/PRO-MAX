@@ -20,7 +20,7 @@ from app.platform_core.errors.handlers import _map_status_code
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.security.hashing import PasswordHashingService
 from app.platform_core.shared_kernel.types import OrgId
-from sqlalchemy import func, select
+from sqlalchemy import text, func, select
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,7 +73,12 @@ async def test_owner_gets_the_owner_role_and_the_user_registered_event_matches(u
 
 
 async def test_registration_fails_safely_when_the_owner_role_is_missing(uow) -> None:
-    # Deliberately NOT seeded: no 'org_owner' system role exists.
+    # Deliberately NOT seeded: no 'org_owner' system role exists. Other suites (the HTTP
+    # sweep) seed the shared test database for real; hide that role inside this test's own
+    # transaction, which is rolled back, so the test does not depend on test order.
+    await uow.session.execute(
+        text("UPDATE identity.roles SET name = 'org_owner_hidden_by_test' WHERE name = 'org_owner' AND org_id IS NULL")
+    )
     registration = _registration()
 
     with pytest.raises(OwnerRoleNotConfiguredError) as excinfo:

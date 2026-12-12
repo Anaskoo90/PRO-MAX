@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import delete as sa_delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.workflow_engine.domain.audit import WorkflowAuditEventCategory, WorkflowAuditLogRecord
@@ -392,6 +392,13 @@ class SqlAlchemyWorkflowChecklistItemRepository:
     async def delete(self, item_id: EntityId) -> None:
         row = await self._session.get(WorkflowChecklistItemOrmModel, item_id)
         if row is not None:
+            # Its completions mean nothing without it: remove them first (they reference it),
+            # or deleting an item someone already ticked fails with a foreign-key error.
+            await self._session.execute(
+                sa_delete(WorkflowChecklistCompletionOrmModel).where(
+                    WorkflowChecklistCompletionOrmModel.checklist_item_id == item_id
+                )
+            )
             await self._session.delete(row)
 
 

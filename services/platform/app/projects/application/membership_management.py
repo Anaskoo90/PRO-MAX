@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.events.integration_event import append_domain_events_to_outbox
+from app.platform_core.logging.logger import get_logger
 from app.platform_core.notifications.dispatcher import (
     NotificationChannel,
     NotificationDispatcher,
@@ -45,6 +46,9 @@ def _to_dto(m: ProjectMembership) -> ProjectMembershipDTO:
         id=m.id, project_id=m.project_id, user_id=m.user_id, role=m.role.value, status=m.status.value,
         invited_by=m.invited_by, invited_at=m.invited_at, joined_at=m.joined_at,
     )
+
+
+_logger = get_logger(__name__)
 
 
 class ProjectMembershipService:
@@ -108,15 +112,20 @@ class ProjectMembershipService:
             # WorkspaceService.add_member/remove_member.
             await self._dispatcher.dispatch(event)
 
-        await self._notification_dispatcher.dispatch(
-            NotificationRequest(
-                org_id=project.org_id, channel=NotificationChannel.EMAIL, recipient=target_user.email,
-                recipient_user_id=target_user.id,
-                subject=f"You've been invited to the project '{project.name}'",
-                body=f"You were invited as {role.value} on '{project.name}'. Sign in to GuildDesk to accept.",
-                in_app_body=f"You were invited as {role.value} on '{project.name}'.",
+        # The invitation is already committed: a missing or failing email provider must not
+        # turn it into a 500 (the invitee still sees it in the project and the in-app inbox).
+        try:
+            await self._notification_dispatcher.dispatch(
+                NotificationRequest(
+                    org_id=project.org_id, channel=NotificationChannel.EMAIL, recipient=target_user.email,
+                    recipient_user_id=target_user.id,
+                    subject=f"You've been invited to the project '{project.name}'",
+                    body=f"You were invited as {role.value} on '{project.name}'. Sign in to GuildDesk to accept.",
+                    in_app_body=f"You were invited as {role.value} on '{project.name}'.",
+                )
             )
-        )
+        except Exception:  # noqa: BLE001 - logged; never undoes the committed invitation
+            await _logger.aexception("project_invite_notify_failed", project_id=str(project_id))
         return _to_dto(membership)
 
     async def accept_invite(self, *, project_id: EntityId, user_id: UserId) -> ProjectMembershipDTO:

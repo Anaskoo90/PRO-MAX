@@ -43,10 +43,13 @@ class WorkflowStateService:
         await self._authorization.assert_can_manage(project_id=workflow.project_id, org_id=workflow.org_id, user_id=actor_user_id)
         return workflow
 
-    async def _clear_existing_initial(self, uow, workflow_id: EntityId) -> None:
+    async def _clear_existing_initial(self, uow, workflow_id: EntityId, *, keep: EntityId | None = None) -> None:
+        # `keep` is the state about to become initial: updating it here as well (through a
+        # second copy) would bump its version and make the caller's own update fail as a
+        # false "modified concurrently" conflict.
         states = await uow.states.list_for_workflow(workflow_id)
         for state in states:
-            if state.is_initial:
+            if state.is_initial and state.id != keep:
                 state.set_initial(False)
                 await uow.states.update(state)
 
@@ -119,7 +122,7 @@ class WorkflowStateService:
     async def set_initial(self, *, state_id: EntityId, actor_user_id: UserId) -> WorkflowStateDTO:
         async with self._uow_factory() as uow:
             state, workflow = await self._load_state_and_authorize(uow, state_id=state_id, actor_user_id=actor_user_id)
-            await self._clear_existing_initial(uow, state.workflow_id)
+            await self._clear_existing_initial(uow, state.workflow_id, keep=state.id)
             state.set_initial(True)
             await uow.states.update(state)
             event = StateUpdated(aggregate_id=state.id)
