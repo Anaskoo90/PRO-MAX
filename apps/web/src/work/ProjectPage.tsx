@@ -10,6 +10,7 @@ import {
   type BoardColumn,
   type Project,
   type ProjectMember,
+  type SwimlaneGroup,
   type Task,
 } from "@guilddesk/api-client";
 import { useAuth } from "../auth/AuthContext";
@@ -26,6 +27,7 @@ interface ProjectView {
   columns: BoardColumn[];
   cards: BoardCard[];
   tasks: Task[];
+  groups: SwimlaneGroup[] | null;
 }
 
 async function loadProject(projectId: string): Promise<ProjectView> {
@@ -42,7 +44,15 @@ async function loadProject(projectId: string): Promise<ProjectView> {
   const [columns, cards] = board
     ? await Promise.all([api.work.listColumns(board.id), api.work.listCards(board.id)])
     : [[], []];
+  const strategy = board?.swimlane_strategy ?? "none";
+  let groups = board && strategy !== "none" && strategy !== "custom" ? await api.work.swimlaneGroups(board.id) : null;
+  if (groups && strategy === "label") {
+    // Label lanes come keyed by label id: show the label's name.
+    const labels = await api.work.listLabels(projectId);
+    groups = groups.map((g) => ({ ...g, label: labels.find((l) => l.id === g.key)?.name ?? g.label }));
+  }
   return {
+    groups,
     project,
     members,
     board,
@@ -92,7 +102,7 @@ export function ProjectPage() {
   }
   if (!value) return null;
 
-  const { project, members, board, columns, cards, tasks } = value;
+  const { project, members, board, columns, cards, tasks, groups } = value;
   const me = members.find((m) => m.user_id === user?.id);
   const isActiveMember = me?.status === "active";
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -100,6 +110,135 @@ export function ProjectPage() {
   const offBoard = tasks.filter((t) => !cardByTask.has(t.id));
   const firstColumn = columns[0] ?? null;
   const inviteOptions = orgMembers.filter((m) => !members.some((pm) => pm.user_id === m.id));
+
+  function renderBoard(inLane: (cardId: string) => boolean, laneLabel?: string) {
+    return (
+          <div className={styles.board} aria-label={laneLabel ? `Board ${laneLabel}` : "Board"}>
+            {columns.map((column) => {
+              const columnCards = cards
+                .filter((c) => c.column_id === column.id && inLane(c.id))
+                .sort((a, b) => a.position - b.position);
+              return (
+                <section
+                  key={column.id}
+                  className={styles.column}
+                  aria-label={`Column ${column.name}`}
+                  data-drop-target={dragOver === column.id ? "true" : undefined}
+                  onDragOver={(e) => {
+                    if (!isActiveMember || !e.dataTransfer.types.includes("application/x-guilddesk-card")) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setDragOver(column.id);
+                  }}
+                  onDragLeave={() => setDragOver((current) => (current === column.id ? null : current))}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(null);
+                    const cardId = e.dataTransfer.getData("application/x-guilddesk-card");
+                    const card = cards.find((c) => c.id === cardId);
+                    if (card && card.column_id !== column.id) {
+                      void run(() => api.work.moveCard(card.id, column.id).then(() => undefined), "Could not move the task.");
+                    }
+                  }}
+                >
+                  <h3>
+                    {tr(column.name)}{" "}
+                    <span className={styles.muted}>
+                      {columnCards.length}
+                      {column.wip_limit ? ` / ${column.wip_limit}` : ""}
+                    </span>
+                  </h3>
+                  {isActiveMember && (
+                    <details>
+                      <summary className={styles.muted}>{tr("Column settings")}</summary>
+                      <form
+                        className={styles.form}
+                        aria-label={`Settings of column ${column.name}`}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = new FormData(e.currentTarget);
+                          const name = String(form.get("name") ?? "").trim();
+                          const wip = String(form.get("wip") ?? "").trim();
+                          void run(async () => {
+                            if (name && name !== column.name) await api.work.renameColumn(column.id, name);
+                            await api.work.setWipLimit(column.id, wip ? Number(wip) : null);
+                          }, "Could not save the column.");
+                        }}
+                      >
+                        <label>
+                          {tr("Column name")}
+                          <input name="name" defaultValue={column.name} maxLength={100} />
+                        </label>
+                        <label>
+                          {tr("Limit (WIP)")}
+                          <input name="wip" type="number" min={1} max={999} defaultValue={column.wip_limit ?? ""} />
+                        </label>
+                        <button type="submit" disabled={busy}>
+                          {tr("Save column")}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.secondary}
+                          disabled={busy || columnCards.length > 0}
+                          title={columnCards.length > 0 ? tr("Move its tasks out first") : undefined}
+                          onClick={() => {
+                            if (window.confirm(tr("Delete this column?"))) {
+                              void run(() => api.work.deleteColumn(column.id), "Could not delete the column.");
+                            }
+                          }}
+                        >
+                          {tr("Delete column")}
+                        </button>
+                      </form>
+                    </details>
+                  )}
+                  {columnCards.map((card) => {
+                    const task = taskById.get(card.task_id);
+                    if (!task) return null;
+                    return (
+                      <article
+                        key={card.id}
+                        className={styles.card}
+                        aria-label={`Task ${task.title}`}
+                        draggable={isActiveMember && !busy}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("application/x-guilddesk-card", card.id);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                      >
+                        <Link to={`/tasks/${task.id}`}>{task.title}</Link>
+                        <span>
+                          <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{tr(task.priority)}</span>
+                        </span>
+                        {isActiveMember && (
+                          <label className={styles.muted}>
+                            {tr("Move to")}{" "}
+                            <select
+                              className={styles.inlineSelect}
+                              aria-label={`Move ${task.title}`}
+                              value={column.id}
+                              disabled={busy}
+                              onChange={(e) =>
+                                void run(() => api.work.moveCard(card.id, e.target.value).then(() => undefined), "Could not move the task.")
+                              }
+                            >
+                              {columns.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {tr(c.name)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </article>
+                    );
+                  })}
+                </section>
+              );
+            })}
+          </div>
+    );
+  }
 
   function createTask(event: FormEvent) {
     event.preventDefault();
@@ -132,7 +271,7 @@ export function ProjectPage() {
       <div className={styles.header}>
         <h1>{project.name}</h1>
         <span>
-          <Link to={`/projects/${project.id}/automations`}><T>Automations</T></Link> · <Link to="/work"><T>All projects</T></Link>
+          <Link to={`/projects/${project.id}/automations`}><T>Automations</T></Link> · <Link to={`/projects/${project.id}/sprints`}><T>Sprints</T></Link> · <Link to="/work"><T>All projects</T></Link>
         </span>
       </div>
       {project.description && <p className={styles.muted}>{project.description}</p>}
@@ -174,131 +313,44 @@ export function ProjectPage() {
         </form>
       )}
 
-      {board ? (
-        <div className={styles.board} aria-label="Board">
-          {columns.map((column) => {
-            const columnCards = cards
-              .filter((c) => c.column_id === column.id)
-              .sort((a, b) => a.position - b.position);
-            return (
-              <section
-                key={column.id}
-                className={styles.column}
-                aria-label={`Column ${column.name}`}
-                data-drop-target={dragOver === column.id ? "true" : undefined}
-                onDragOver={(e) => {
-                  if (!isActiveMember || !e.dataTransfer.types.includes("application/x-guilddesk-card")) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  setDragOver(column.id);
-                }}
-                onDragLeave={() => setDragOver((current) => (current === column.id ? null : current))}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(null);
-                  const cardId = e.dataTransfer.getData("application/x-guilddesk-card");
-                  const card = cards.find((c) => c.id === cardId);
-                  if (card && card.column_id !== column.id) {
-                    void run(() => api.work.moveCard(card.id, column.id).then(() => undefined), "Could not move the task.");
-                  }
-                }}
-              >
-                <h3>
-                  {tr(column.name)}{" "}
-                  <span className={styles.muted}>
-                    {columnCards.length}
-                    {column.wip_limit ? ` / ${column.wip_limit}` : ""}
-                  </span>
-                </h3>
-                {isActiveMember && (
-                  <details>
-                    <summary className={styles.muted}>{tr("Column settings")}</summary>
-                    <form
-                      className={styles.form}
-                      aria-label={`Settings of column ${column.name}`}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const form = new FormData(e.currentTarget);
-                        const name = String(form.get("name") ?? "").trim();
-                        const wip = String(form.get("wip") ?? "").trim();
-                        void run(async () => {
-                          if (name && name !== column.name) await api.work.renameColumn(column.id, name);
-                          await api.work.setWipLimit(column.id, wip ? Number(wip) : null);
-                        }, "Could not save the column.");
-                      }}
-                    >
-                      <label>
-                        {tr("Column name")}
-                        <input name="name" defaultValue={column.name} maxLength={100} />
-                      </label>
-                      <label>
-                        {tr("Limit (WIP)")}
-                        <input name="wip" type="number" min={1} max={999} defaultValue={column.wip_limit ?? ""} />
-                      </label>
-                      <button type="submit" disabled={busy}>
-                        {tr("Save column")}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.secondary}
-                        disabled={busy || columnCards.length > 0}
-                        title={columnCards.length > 0 ? tr("Move its tasks out first") : undefined}
-                        onClick={() => {
-                          if (window.confirm(tr("Delete this column?"))) {
-                            void run(() => api.work.deleteColumn(column.id), "Could not delete the column.");
-                          }
-                        }}
-                      >
-                        {tr("Delete column")}
-                      </button>
-                    </form>
-                  </details>
-                )}
-                {columnCards.map((card) => {
-                  const task = taskById.get(card.task_id);
-                  if (!task) return null;
-                  return (
-                    <article
-                      key={card.id}
-                      className={styles.card}
-                      aria-label={`Task ${task.title}`}
-                      draggable={isActiveMember && !busy}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("application/x-guilddesk-card", card.id);
-                        e.dataTransfer.effectAllowed = "move";
-                      }}
-                    >
-                      <Link to={`/tasks/${task.id}`}>{task.title}</Link>
-                      <span>
-                        <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{tr(task.priority)}</span>
-                      </span>
-                      {isActiveMember && (
-                        <label className={styles.muted}>
-                          {tr("Move to")}{" "}
-                          <select
-                            className={styles.inlineSelect}
-                            aria-label={`Move ${task.title}`}
-                            value={column.id}
-                            disabled={busy}
-                            onChange={(e) =>
-                              void run(() => api.work.moveCard(card.id, e.target.value).then(() => undefined), "Could not move the task.")
-                            }
-                          >
-                            {columns.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {tr(c.name)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </article>
-                  );
-                })}
-              </section>
-            );
-          })}
+      {board && isActiveMember && (
+        <div className={styles.form}>
+          <label>
+            {tr("Group rows by")}
+            <select
+              aria-label="Group rows by"
+              value={board.swimlane_strategy === "custom" ? "none" : (board.swimlane_strategy ?? "none")}
+              disabled={busy}
+              onChange={(e) =>
+                void run(() => api.work.setSwimlaneStrategy(board.id, e.target.value).then(() => undefined), "Could not change the grouping.")
+              }
+            >
+              {["none", "assignee", "priority", "label"].map((v) => (
+                <option key={v} value={v}>
+                  {tr(`group_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
+      )}
+      {board ? (
+        groups && groups.length > 0 ? (
+          <div aria-label="Swimlanes">
+            {groups.map((g) => (
+              <section key={g.key} aria-label={`Swimlane ${g.label}`}>
+                <h3>
+                  {board?.swimlane_strategy === "assignee" && g.key !== "unassigned"
+                    ? memberName(orgMembers, g.key)
+                    : tr(g.label)}
+                </h3>
+                {renderBoard((id) => g.card_ids.includes(id), g.label)}
+              </section>
+            ))}
+          </div>
+        ) : (
+          renderBoard(() => true)
+        )
       ) : (
         isActiveMember && (
           <div className={styles.notice}>

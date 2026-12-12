@@ -180,10 +180,30 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     step.get_by_role("button", name="Add action").click()
     expect(step.get_by_text(re.compile("Notify Mo Mate"))).to_be_visible()
 
+    # The escalation needs a ticked checklist item and a teammate's approval.
+    gates = owner.get_by_label("Gates of Move to Escalated")
+    gates.get_by_role("textbox", name="Checklist item").fill("Customer was told")
+    gates.get_by_role("button", name="Add item").click()
+    expect(gates.get_by_text("Customer was told")).to_be_visible()
+    gates.get_by_label("Requires approval for Move to Escalated").click()  # saved, then re-rendered checked
+    expect(gates.get_by_label("Requires approval for Move to Escalated")).to_be_checked()
+
     owner.goto(task_url)
     automation = owner.get_by_label("Automation Escalation")
     automation.get_by_role("button", name="Start this automation").click()
     expect(automation.get_by_text("Current step: Open")).to_be_visible()
+    run_step = automation.get_by_role("button", name="Move to Escalated")
+    expect(run_step).to_be_disabled()  # checklist and approval first
+    automation.get_by_role("button", name="Mark done").click()
+    expect(automation.get_by_text("☑ Customer was told")).to_be_visible()
+    automation.get_by_role("button", name="Ask for approval").click()
+    expect(automation.get_by_text(re.compile("Waiting for approval"))).to_be_visible()
+    expect(automation.get_by_role("button", name="Approve")).to_have_count(0)  # not your own request
+    mate.goto(task_url)
+    mate.get_by_label("Automation Escalation").get_by_role("button", name="Approve").click()
+    expect(mate.get_by_label("Automation Escalation").get_by_text("Approved", exact=True)).to_be_visible()
+    owner.reload()
+    automation = owner.get_by_label("Automation Escalation")
     automation.get_by_role("button", name="Move to Escalated").click()
     expect(automation.get_by_text("Current step: Escalated")).to_be_visible()
     expect(owner.get_by_label("History of Escalation").get_by_text("Open → Escalated")).to_be_visible()
@@ -231,6 +251,31 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     entries = owner.get_by_role("table", name="Audit log entries")
     for action in ("project created", "task created", "task assigned", "workflow created", "task comment added"):
         expect(entries.get_by_text(action, exact=True).first).to_be_visible()
+
+    # 7a. Sprints and swimlanes.
+    owner.goto(project_url)
+    owner.get_by_role("link", name="Sprints", exact=True).click()
+    owner.get_by_label("Sprint name").fill("Sprint 1")
+    owner.get_by_label("Sprint goal").fill("Refund help")
+    owner.get_by_role("button", name="Create sprint").click()
+    sprint = owner.get_by_role("region", name="Sprint Sprint 1")
+    sprint.get_by_label("Task for Sprint 1").select_option(label="Write the refund FAQ")
+    sprint.get_by_role("button", name="Add to sprint").click()
+    expect(sprint.get_by_role("link", name="Write the refund FAQ")).to_be_visible()
+    sprint.get_by_label("Points for Write the refund FAQ").fill("5")
+    sprint.get_by_label("Points for Write the refund FAQ").blur()
+    expect(sprint.get_by_text(re.compile("Points: 5"))).to_be_visible()
+    sprint.get_by_role("button", name="Start sprint").click()
+    expect(sprint.get_by_text("active")).to_be_visible()
+    sprint.get_by_role("button", name="Complete sprint").click()
+    expect(sprint.get_by_text("completed")).to_be_visible()
+    expect(sprint.get_by_text(re.compile("Velocity:"))).to_be_visible()
+    owner.goto(project_url)
+    owner.get_by_label("Group rows by").select_option("priority")
+    expect(owner.get_by_role("region", name=re.compile("^Swimlane critical", re.I))).to_be_visible()
+    owner.get_by_label("Group rows by").select_option("none")
+    expect(owner.get_by_label("Board", exact=True)).to_be_visible()
+    owner.get_by_role("link", name="Audit log").click()
 
     # 7b. Arabic interface: right to left, translated, still signed in; then back to English.
     owner.get_by_role("button", name="العربية").click()

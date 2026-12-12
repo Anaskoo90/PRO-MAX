@@ -494,6 +494,23 @@ class WorkflowExecutionService:
 
     # --- Required Checklist Completion (transition rule) ---
 
+    async def gate_status(
+        self, *, transition_id: EntityId, task_id: EntityId, actor_user_id: UserId
+    ) -> tuple[WorkflowApprovalRequestDTO | None, list[EntityId]]:
+        """What a task still needs before a transition: its latest approval request (if any)
+        and the checklist items already ticked. Read only."""
+        async with self._uow_factory() as uow:
+            _transition, workflow = await self._load_transition_for_execution(
+                uow, transition_id=transition_id, actor_user_id=actor_user_id
+            )
+            await self._load_task_for_workflow(workflow=workflow, task_id=task_id)
+            approval = await uow.approvals.get_latest_for_task(transition_id, task_id)
+            completions = await uow.checklist_completions.list_for_task(transition_id, task_id)
+            return (
+                _approval_to_dto(approval) if approval is not None else None,
+                [c.checklist_item_id for c in completions],
+            )
+
     async def complete_checklist_item(self, *, item_id: EntityId, task_id: EntityId, actor_user_id: UserId) -> None:
         async with self._uow_factory() as uow:
             item = await uow.checklist_items.get_by_id(item_id)

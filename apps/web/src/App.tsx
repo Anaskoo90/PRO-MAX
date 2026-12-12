@@ -27,6 +27,7 @@ import { CommissionsPage } from "./orders/CommissionsPage";
 import { ProjectPage } from "./work/ProjectPage";
 import { TaskPage } from "./work/TaskPage";
 import { AutomationsPage } from "./work/AutomationsPage";
+import { SprintsPage } from "./work/SprintsPage";
 import { NotificationsPage } from "./work/NotificationsPage";
 import { AuditLogPage } from "./work/AuditLogPage";
 
@@ -60,12 +61,16 @@ export function App() {
                   />
                   <Route path="orders" element={<OrdersPage />} />
                   <Route path="orders/:orderId" element={<OrderPage />} />
-              <Route path="commissions" element={<CommissionsPage />} />
+                  <Route path="commissions" element={<CommissionsPage />} />
                   <Route path="work" element={<WorkPage />} />
                   <Route path="projects/:projectId" element={<ProjectPage />} />
                   <Route
                     path="projects/:projectId/automations"
                     element={<AutomationsPage />}
+                  />
+                  <Route
+                    path="projects/:projectId/sprints"
+                    element={<SprintsPage />}
                   />
                   <Route path="tasks/:taskId" element={<TaskPage />} />
                   <Route path="notifications" element={<NotificationsPage />} />
