@@ -138,6 +138,30 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     mine.get_by_role("button", name="Delete comment").click()
     expect(mate_comments.get_by_text("Typo, ignore")).to_have_count(0)
 
+    # 4c. Labels, subtasks and "blocked by".
+    owner.goto(task_url)
+    labels = owner.get_by_role("region", name="Labels")
+    labels.get_by_label("New label").fill("Urgent")
+    labels.get_by_role("button", name="Create label").click()
+    expect(labels.get_by_text("Urgent")).to_be_visible()
+    subtasks = owner.get_by_role("region", name="Subtasks")
+    subtasks.get_by_label("New subtask").fill("Draft the answers")
+    subtasks.get_by_role("button", name="Add subtask").click()
+    expect(subtasks.get_by_role("link", name="Draft the answers")).to_be_visible()
+    blocked = owner.get_by_role("region", name="Blocked by")
+    blocked.get_by_label("Waits for").select_option(label="Draft the answers")
+    blocked.get_by_role("button", name="Add", exact=True).click()
+    expect(blocked.get_by_role("link", name="Draft the answers")).to_be_visible()
+    expect(blocked.get_by_text("Not done")).to_be_visible()
+
+    # 4d. Column settings: a WIP limit shows next to the count.
+    owner.goto(project_url)
+    review = owner.get_by_label("Board").get_by_role("region", name="Column Review")
+    review.get_by_text("Column settings").click()
+    review.get_by_label("Limit (WIP)").fill("3")
+    review.get_by_role("button", name="Save column").click()
+    expect(review.get_by_text("0 / 3")).to_be_visible()
+
     # 5. Automation: Open -> Escalated raises the priority and notifies the teammate.
     owner.goto(project_url)
     owner.get_by_role("link", name="Automations").click()

@@ -204,8 +204,56 @@ export function ProjectPage() {
                 }}
               >
                 <h3>
-                  {tr(column.name)} <span className={styles.muted}>{columnCards.length}</span>
+                  {tr(column.name)}{" "}
+                  <span className={styles.muted}>
+                    {columnCards.length}
+                    {column.wip_limit ? ` / ${column.wip_limit}` : ""}
+                  </span>
                 </h3>
+                {isActiveMember && (
+                  <details>
+                    <summary className={styles.muted}>{tr("Column settings")}</summary>
+                    <form
+                      className={styles.form}
+                      aria-label={`Settings of column ${column.name}`}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const form = new FormData(e.currentTarget);
+                        const name = String(form.get("name") ?? "").trim();
+                        const wip = String(form.get("wip") ?? "").trim();
+                        void run(async () => {
+                          if (name && name !== column.name) await api.work.renameColumn(column.id, name);
+                          await api.work.setWipLimit(column.id, wip ? Number(wip) : null);
+                        }, "Could not save the column.");
+                      }}
+                    >
+                      <label>
+                        {tr("Column name")}
+                        <input name="name" defaultValue={column.name} maxLength={100} />
+                      </label>
+                      <label>
+                        {tr("Limit (WIP)")}
+                        <input name="wip" type="number" min={1} max={999} defaultValue={column.wip_limit ?? ""} />
+                      </label>
+                      <button type="submit" disabled={busy}>
+                        {tr("Save column")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        disabled={busy || columnCards.length > 0}
+                        title={columnCards.length > 0 ? tr("Move its tasks out first") : undefined}
+                        onClick={() => {
+                          if (window.confirm(tr("Delete this column?"))) {
+                            void run(() => api.work.deleteColumn(column.id), "Could not delete the column.");
+                          }
+                        }}
+                      >
+                        {tr("Delete column")}
+                      </button>
+                    </form>
+                  </details>
+                )}
                 {columnCards.map((card) => {
                   const task = taskById.get(card.task_id);
                   if (!task) return null;
