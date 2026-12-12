@@ -102,6 +102,13 @@ export interface TaskComment {
   is_deleted: boolean;
 }
 
+export interface Label {
+  id: string;
+  project_id: string;
+  name: string;
+  color: string;
+}
+
 export interface Order {
   id: string;
   order_number: number;
@@ -308,6 +315,29 @@ export function createWorkApi(client: ApiClient) {
       ),
     unassignTask: (taskId: string, userId: string) =>
       client.delete<void>(`${v1}/tasks/${taskId}/assignments/${userId}`),
+
+    // Labels, subtasks, dependencies, archive
+    listLabels: (projectId: string) => data(client.get<DataResponse<Label[]>>(`${v1}/projects/${projectId}/labels`)),
+    createLabel: (projectId: string, name: string, color: string) =>
+      data(client.post<DataResponse<Label>>(`${v1}/projects/${projectId}/labels`, { name, color })),
+    taskLabels: (taskId: string) => data(client.get<DataResponse<Label[]>>(`${v1}/tasks/${taskId}/labels`)),
+    attachLabel: (taskId: string, labelId: string) => client.post<unknown>(`${v1}/tasks/${taskId}/labels/${labelId}`),
+    detachLabel: (taskId: string, labelId: string) => client.delete<void>(`${v1}/tasks/${taskId}/labels/${labelId}`),
+    subtasks: (taskId: string) => data(client.get<DataResponse<Task[]>>(`${v1}/tasks/${taskId}/subtasks`)),
+    setParent: (taskId: string, parentTaskId: string | null) =>
+      data(client.put<DataResponse<Task>>(`${v1}/tasks/${taskId}/parent`, { parent_task_id: parentTaskId })),
+    blockedBy: (taskId: string) => data(client.get<DataResponse<Task[]>>(`${v1}/tasks/${taskId}/blocked-by`)),
+    addDependency: (taskId: string, dependsOnTaskId: string) =>
+      client.post<unknown>(`${v1}/tasks/${taskId}/dependencies`, { depends_on_task_id: dependsOnTaskId }),
+    removeDependency: (taskId: string, dependsOnTaskId: string) =>
+      client.delete<void>(`${v1}/tasks/${taskId}/dependencies/${dependsOnTaskId}`),
+    archiveTask: (taskId: string) => client.post<unknown>(`${v1}/tasks/${taskId}/archive`),
+    restoreTask: (taskId: string) => client.post<unknown>(`${v1}/tasks/${taskId}/restore`),
+    renameColumn: (columnId: string, name: string) => client.patch<unknown>(`${v1}/columns/${columnId}`, { name }),
+    setWipLimit: (columnId: string, wipLimit: number | null) =>
+      client.put<unknown>(`${v1}/columns/${columnId}/wip-limit`, { wip_limit: wipLimit }),
+    deleteColumn: (columnId: string) => client.delete<void>(`${v1}/columns/${columnId}`),
+    archiveProject: (projectId: string) => client.post<unknown>(`${v1}/projects/${projectId}/archive`),
 
     // Orders
     listOrders: (

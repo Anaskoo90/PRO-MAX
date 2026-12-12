@@ -105,6 +105,12 @@ export function WorkPage() {
               navigate(`/projects/${project.id}`);
             }, "Could not create the project.")
           }
+          onArchive={(projectId) =>
+            run(async () => {
+              await api.work.archiveProject(projectId);
+              reload();
+            }, "Could not archive the project.")
+          }
           onAddMember={(userId, label) =>
             run(async () => {
               await api.work.addWorkspaceMember(workspace.id, userId);
@@ -124,6 +130,7 @@ function WorkspaceSection(props: {
   memberOptions: { id: string; display_name: string; email: string }[];
   onCreateProject: (name: string) => void;
   onAddMember: (userId: string, label: string) => void;
+  onArchive: (projectId: string) => void;
 }) {
   const { workspace, projects, busy, memberOptions } = props;
   const [projectName, setProjectName] = useState("");
@@ -139,7 +146,19 @@ function WorkspaceSection(props: {
           {projects.map((project) => (
             <li key={project.id}>
               <Link to={`/projects/${project.id}`}>{project.name}</Link>
-              <span className={styles.badge}>{project.status}</span>
+              <span>
+                <span className={styles.badge}>{tr(project.status)}</span>{" "}
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(tr("Archive this project? It disappears from this list."))) props.onArchive(project.id);
+                  }}
+                >
+                  {tr("Archive")}
+                </button>
+              </span>
             </li>
           ))}
         </ul>

@@ -19,6 +19,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 import { TaskComments } from "./TaskComments";
+import { TaskExtras } from "./TaskExtras";
 import { T, dateLocale, tr } from "../i18n/I18n";
 
 const ALL_STATUSES = Object.keys(STATUS_LABELS);
@@ -281,6 +282,12 @@ export function TaskPage() {
           )}
         </section>
       </div>
+
+      <TaskExtras
+        task={task}
+        canManage={members.some((m) => m.user_id === user?.id && m.status === "active" && ["owner", "admin", "contributor"].includes(m.role))}
+        onChanged={reload}
+      />
 
       <TaskComments
         taskId={task.id}

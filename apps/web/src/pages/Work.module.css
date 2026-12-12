@@ -190,3 +190,12 @@
   border: 1px solid var(--color-border);
   margin-bottom: 12px;
 }
+
+.linkButton {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 0 0 4px;
+  font-size: 14px;
+}
