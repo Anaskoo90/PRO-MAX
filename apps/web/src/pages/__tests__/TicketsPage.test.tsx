@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +46,11 @@ describe("TicketsPage", () => {
       total_pages: 1,
     });
 
-    render(<TicketsPage />);
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
 
     expect(await screen.findByText("Need help")).toBeInTheDocument();
     expect(api.tickets.search).toHaveBeenCalledWith("org-1", {
@@ -59,7 +64,11 @@ describe("TicketsPage", () => {
   it("shows an empty state when there are no matching tickets", async () => {
     vi.mocked(api.tickets.search).mockResolvedValue({ data: [], page: 1, page_size: 20, total: 0, total_pages: 0 });
 
-    render(<TicketsPage />);
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
 
     expect(await screen.findByText(/no tickets match/i)).toBeInTheDocument();
   });
@@ -74,7 +83,11 @@ describe("TicketsPage", () => {
       total_pages: 1,
     });
 
-    render(<TicketsPage />);
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
     await screen.findByText("Need help");
 
     await user.selectOptions(screen.getByLabelText(/status/i), "open");
@@ -99,7 +112,11 @@ describe("TicketsPage", () => {
       total_pages: 2,
     });
 
-    render(<TicketsPage />);
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
     await screen.findByText("Need help");
 
     expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
@@ -114,5 +131,17 @@ describe("TicketsPage", () => {
         sort: "-created_at",
       });
     });
+  });
+
+  it("links each ticket to its conversation page", async () => {
+    vi.mocked(api.tickets.search).mockResolvedValue({ data: [SAMPLE_TICKET], page: 1, page_size: 20, total: 1, total_pages: 1 });
+
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("link", { name: SAMPLE_TICKET.title })).toHaveAttribute("href", `/tickets/${SAMPLE_TICKET.id}`);
   });
 });

@@ -1,0 +1,216 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  ApiRequestError,
+  type TicketAttachment,
+  type TicketDetail,
+  type TicketMessage,
+} from "@guilddesk/api-client";
+import { useAuth } from "../auth/AuthContext";
+import { api } from "../api/apiClient";
+import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
+import { StatusBadge } from "../components/StatusBadge";
+import styles from "./TicketDetailPage.module.css";
+
+/** Image types previewed inline. SVG is excluded: it can carry script. */
+const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+function who(discordUserId: string | null, userId: string | null): string {
+  if (discordUserId) return `Discord user ${discordUserId}`;
+  if (userId) return "GuildDesk staff";
+  return "Unknown";
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function AttachmentRow({ orgId, attachment }: { orgId: string; attachment: TicketAttachment }) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!PREVIEWABLE.has(attachment.content_type)) return;
+    let url: string | null = null;
+    let cancelled = false;
+    api.ticketDetail
+      .downloadAttachment(orgId, attachment.ticket_id, attachment.id)
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setPreviewUrl(url);
+      })
+      .catch(() => undefined); // the download button still works
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [orgId, attachment]);
+
+  async function handleDownload(): Promise<void> {
+    setError(null);
+    try {
+      const blob = await api.ticketDetail.downloadAttachment(orgId, attachment.ticket_id, attachment.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = attachment.filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Couldn't download this file.");
+    }
+  }
+
+  return (
+    <li className={styles.attachment}>
+      {previewUrl && <img src={previewUrl} alt={attachment.filename} className={styles.preview} />}
+      <div>
+        <div>{attachment.filename}</div>
+        <div className={styles.muted}>
+          {formatSize(attachment.size_bytes)} · {who(attachment.uploaded_by_discord_user_id, attachment.uploaded_by_user_id)} ·{" "}
+          {new Date(attachment.created_at).toLocaleString()}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <button type="button" onClick={() => void handleDownload()}>
+        Download
+      </button>
+    </li>
+  );
+}
+
+/**
+ * /tickets/:ticketId — a ticket's details, its whole conversation (as archived from Discord,
+ * oldest first) and its attachments. Read-only: tickets are claimed, transferred and closed in
+ * Discord, where the bot keeps the channel and the archive in step.
+ */
+export function TicketDetailPage() {
+  const { user } = useAuth();
+  const orgId = user?.org_id;
+  const { ticketId } = useParams<{ ticketId: string }>();
+  const [ticket, setTicket] = useState<TicketDetail | null>(null);
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  useEffect(() => {
+    if (!orgId || !ticketId) return;
+    let cancelled = false;
+    setIsLoading(true);
+    setError(null);
+    setNotFound(false);
+    Promise.all([
+      api.ticketDetail.get(orgId, ticketId),
+      api.ticketDetail.listAllMessages(orgId, ticketId),
+      api.ticketDetail.listAttachments(orgId, ticketId),
+    ])
+      .then(([ticketResult, messageResult, attachmentResult]) => {
+        if (cancelled) return;
+        setTicket(ticketResult);
+        setMessages(messageResult);
+        setAttachments(attachmentResult);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiRequestError && err.status === 404) {
+          setNotFound(true);
+        } else {
+          setError(err instanceof ApiRequestError ? err.message : "Failed to load this ticket.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, ticketId, reloadToken]);
+
+  return (
+    <div>
+      <Link to="/tickets" className={styles.backLink}>
+        ← Back to tickets
+      </Link>
+      {isLoading ? (
+        <LoadingState label="Loading ticket…" />
+      ) : notFound ? (
+        <>
+          <h1>Ticket not found</h1>
+          <p>This ticket doesn't exist in your organization.</p>
+        </>
+      ) : error ? (
+        <ErrorState message={error} onRetry={() => setReloadToken((n) => n + 1)} />
+      ) : (
+        ticket && orgId && (
+          <>
+            <h1>
+              #{ticket.ticket_number} {ticket.title}
+            </h1>
+            <dl className={styles.meta}>
+              <dt>Status</dt>
+              <dd>
+                <StatusBadge status={ticket.status} />
+              </dd>
+              <dt>Opened by</dt>
+              <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id)}</dd>
+              <dt>Claimed by</dt>
+              <dd>
+                {ticket.claimed_by_discord_user_id || ticket.claimed_by_user_id
+                  ? who(ticket.claimed_by_discord_user_id, ticket.claimed_by_user_id)
+                  : "Nobody yet"}
+              </dd>
+              <dt>Opened</dt>
+              <dd>{new Date(ticket.created_at).toLocaleString()}</dd>
+              {ticket.closed_at && (
+                <>
+                  <dt>Closed</dt>
+                  <dd>
+                    {new Date(ticket.closed_at).toLocaleString()} by{" "}
+                    {who(ticket.closed_by_discord_user_id, ticket.closed_by_user_id)}
+                  </dd>
+                </>
+              )}
+              <dt>Discord channel</dt>
+              <dd>{ticket.discord_channel_id}</dd>
+            </dl>
+
+            <h2>Conversation</h2>
+            {messages.length === 0 ? (
+              <EmptyState message="No messages yet." />
+            ) : (
+              <ol className={styles.conversation} aria-label="Conversation">
+                {messages.map((message) => (
+                  <li key={message.id} className={message.is_internal ? `${styles.message} ${styles.internal}` : styles.message}>
+                    <div className={styles.messageHeader}>
+                      <span>{who(message.author_discord_user_id, message.author_user_id)}</span>
+                      <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
+                      {message.is_internal && <span>Internal note</span>}
+                    </div>
+                    <p className={styles.messageBody}>{message.body}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            <h2>Attachments</h2>
+            {attachments.length === 0 ? (
+              <EmptyState message="No attachments." />
+            ) : (
+              <ul className={styles.attachments} aria-label="Attachments">
+                {attachments.map((attachment) => (
+                  <AttachmentRow key={attachment.id} orgId={orgId} attachment={attachment} />
+                ))}
+              </ul>
+            )}
+          </>
+        )
+      )}
+    </div>
+  );
+}

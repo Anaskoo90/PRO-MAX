@@ -1,0 +1,108 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ApiRequestError } from "@guilddesk/api-client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../auth/AuthContext", () => ({
+  useAuth: () => ({
+    status: "authenticated",
+    user: { id: "u1", org_id: "org-1", email: "a@b.com", display_name: "A", status: "active", mfa_enabled: false },
+  }),
+}));
+
+vi.mock("../../api/apiClient", () => ({
+  api: {
+    ticketDetail: { get: vi.fn(), listAllMessages: vi.fn(), listAttachments: vi.fn(), downloadAttachment: vi.fn() },
+  },
+}));
+
+import { api } from "../../api/apiClient";
+import { TicketDetailPage } from "../TicketDetailPage";
+
+const TICKET = {
+  id: "t1", org_id: "org-1", ticket_number: 7, title: "Can't log in", status: "claimed", discord_guild_id: "g",
+  discord_channel_id: "c1", category_id: null, opener_discord_user_id: "111", opener_user_id: null,
+  claimed_by_discord_user_id: "222", claimed_by_user_id: null, created_at: "2026-12-12T10:00:00Z",
+  closed_at: null, closed_by_discord_user_id: null, closed_by_user_id: null,
+};
+const MESSAGES = [
+  { id: "m1", ticket_id: "t1", body: "first", author_discord_user_id: "111", author_user_id: null,
+    discord_message_id: "1", is_internal: false, created_at: "2026-12-12T10:00:01Z" },
+  { id: "m2", ticket_id: "t1", body: "second <script>alert(1)</script>", author_discord_user_id: "222",
+    author_user_id: null, discord_message_id: "2", is_internal: false, created_at: "2026-12-12T10:00:02Z" },
+];
+const PNG = { id: "a1", ticket_id: "t1", filename: "shot.png", content_type: "image/png", size_bytes: 2048,
+  uploaded_by_discord_user_id: "111", uploaded_by_user_id: null, created_at: "2026-12-12T10:00:03Z" };
+const SVG = { ...PNG, id: "a2", filename: "logo.svg", content_type: "image/svg+xml" };
+
+beforeEach(() => {
+  vi.mocked(api.ticketDetail.get).mockReset().mockResolvedValue(TICKET);
+  vi.mocked(api.ticketDetail.listAllMessages).mockReset().mockResolvedValue(MESSAGES);
+  vi.mocked(api.ticketDetail.listAttachments).mockReset().mockResolvedValue([PNG, SVG]);
+  vi.mocked(api.ticketDetail.downloadAttachment).mockReset().mockResolvedValue(new Blob(["x"]));
+  globalThis.URL.createObjectURL = vi.fn(() => "blob:preview");
+  globalThis.URL.revokeObjectURL = vi.fn();
+});
+
+function renderPage(path = "/tickets/t1") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("TicketDetailPage", () => {
+  it("shows the ticket, the whole conversation in order, and its attachments", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "#7 Can't log in" })).toBeInTheDocument();
+    const conversation = screen.getByRole("list", { name: "Conversation" });
+    const items = within(conversation).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("p")?.textContent)).toEqual(["first", "second <script>alert(1)</script>"]);
+    expect(document.querySelector("script")).toBeNull(); // message text is rendered as text, never HTML
+    expect(screen.getByText("Discord user 222", { selector: "dd" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Attachments" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("previews raster images but never SVG", async () => {
+    renderPage();
+    await screen.findByRole("img", { name: "shot.png" });
+
+    expect(screen.queryByRole("img", { name: "logo.svg" })).toBeNull();
+    expect(api.ticketDetail.downloadAttachment).toHaveBeenCalledWith("org-1", "t1", "a1");
+    expect(api.ticketDetail.downloadAttachment).not.toHaveBeenCalledWith("org-1", "t1", "a2");
+  });
+
+  it("downloads an attachment with the signed-in user's own request", async () => {
+    renderPage();
+    await screen.findByText("logo.svg");
+    const row = screen.getByText("logo.svg").closest("li") as HTMLElement;
+
+    await userEvent.setup().click(within(row).getByRole("button", { name: "Download" }));
+
+    expect(api.ticketDetail.downloadAttachment).toHaveBeenCalledWith("org-1", "t1", "a2");
+  });
+
+  it("says a ticket from elsewhere or a bad link is not found", async () => {
+    vi.mocked(api.ticketDetail.get).mockRejectedValue(
+      new ApiRequestError(404, { code: "NOT_FOUND", message: "Resource not found", correlation_id: null, details: [] }),
+    );
+
+    renderPage("/tickets/not-a-uuid");
+
+    expect(await screen.findByRole("heading", { name: "Ticket not found" })).toBeInTheDocument();
+  });
+
+  it("offers a retry when loading fails for another reason", async () => {
+    vi.mocked(api.ticketDetail.get).mockRejectedValueOnce(new Error("boom"));
+
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("heading", { name: "#7 Can't log in" })).toBeInTheDocument();
+  });
+});

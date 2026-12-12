@@ -5,6 +5,8 @@ import { LoginPage } from "./auth/LoginPage";
 import { FindOrganizationPage } from "./auth/FindOrganizationPage";
 import { ResetPasswordPage } from "./auth/ResetPasswordPage";
 import { VerifyEmailPage } from "./auth/VerifyEmailPage";
+import { SignUpPage } from "./auth/SignUpPage";
+import { AcceptInvitationPage } from "./auth/AcceptInvitationPage";
 import { AppShell } from "./layout/AppShell";
 import { DashboardHomePage } from "./pages/DashboardHomePage";
 import { TicketsPage } from "./pages/TicketsPage";
@@ -13,6 +15,9 @@ import { MemberDetailPage } from "./pages/MemberDetailPage";
 import { RolesPage } from "./pages/RolesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { InvitationsPage } from "./pages/InvitationsPage";
+import { TicketDetailPage } from "./pages/TicketDetailPage";
+import { DiscordPage } from "./pages/DiscordPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 export function App() {
   return (
@@ -23,15 +28,20 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/find-organization" element={<FindOrganizationPage />} />
+          <Route path="/signup" element={<SignUpPage />} />
+          <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
               <Route index element={<DashboardHomePage />} />
               <Route path="tickets" element={<TicketsPage />} />
+              <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
               <Route path="members" element={<MembersPage />} />
               <Route path="members/:userId" element={<MemberDetailPage />} />
               <Route path="roles" element={<RolesPage />} />
               <Route path="invitations" element={<InvitationsPage />} />
+              <Route path="discord" element={<DiscordPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>
         </Routes>
