@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from discord_bot.services.api_client import ApiClient
+from discord_bot.services.api_client import ApiClient, OnNowEntry
 
 
 def _client(handler, *, bot_service_secret: str = "the-secret") -> ApiClient:
@@ -223,3 +223,21 @@ async def test_upload_ticket_attachment_uses_multipart_and_bot_secret() -> None:
     )
 
     assert result.ok is True
+
+
+async def test_staff_on_now_calls_the_bot_endpoint_with_the_secret() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/discord/staff/on-now"
+        assert request.url.params["discord_guild_id"] == "111"
+        assert request.url.params["tz"] == "Africa/Cairo"
+        assert request.headers["X-GuildDesk-Bot-Secret"] == "the-secret"
+        return httpx.Response(200, json={"data": [{"display_name": "Mo", "start_time": "09:00", "end_time": "17:00"}]})
+
+    result = await _client(handler).staff_on_now(discord_guild_id="111", tz="Africa/Cairo")
+    assert result.ok and result.entries == [OnNowEntry("Mo", "09:00", "17:00")]
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"code": "x", "message": "Discord guild '111' is not linked"})
+
+    result = await _client(failing).staff_on_now(discord_guild_id="111")
+    assert not result.ok and "not linked" in result.error_message

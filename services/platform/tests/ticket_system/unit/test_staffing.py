@@ -124,3 +124,53 @@ async def test_managers_edit_shifts_and_decide_members_see_their_own_leave(world
     assert decided.status.value == "approved"
     cancelled = await s.cancel_leave(org_id=org, actor_user_id=mate, leave_id=leave.id)  # approved, not started
     assert cancelled.status.value == "cancelled"
+
+
+class Guilds:
+    def __init__(self, mapping) -> None:
+        self.mapping = mapping
+
+    async def resolve_org_id(self, *, discord_guild_id):
+        return self.mapping.get(discord_guild_id)
+
+
+class Names:
+    def __init__(self, names) -> None:
+        self.names = names  # (org, user) -> name
+
+    async def display_name(self, *, org_id, user_id):
+        return self.names.get((org_id, user_id))
+
+
+@pytest.mark.asyncio
+async def test_bot_sees_who_is_on_now_by_discord_server_with_names_only(world) -> None:
+    from app.ticket_system.domain.exceptions import GuildNotLinkedForTicketsError
+
+    org, boss, mate, uow = world["org"], world["boss"], world["mate"], world["uow"]
+    gone = UserId(new_uuid7())
+    s = StaffingService(uow_factory=lambda: uow, permission_checker=Checker({boss}),
+                        guild_resolver=Guilds({"g1": org}), member_names=Names({(org, mate): "Mo", (org, boss): "Olivia"}))
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=mate, weekday=0, start_time="09:00", end_time="17:00")
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=boss, weekday=0, start_time="08:00", end_time="12:00")
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=gone, weekday=0, start_time="08:00", end_time="18:00")
+    other_org = OrgId(new_uuid7())
+    await uow.staffing.add_shift(Shift.create(org_id=other_org, user_id=UserId(new_uuid7()), weekday=0,
+                                              start_time="00:00", end_time="23:59", created_by_user_id=boss))
+    monday_10_cairo = datetime(2026, 12, 14, 8, 0, tzinfo=UTC)
+
+    entries = await s.on_now_for_guild(discord_guild_id="g1", tz="Africa/Cairo", now=monday_10_cairo)
+    # ends soonest first; a removed member (no name) and another organization's shift are left out
+    assert [(e.display_name, e.start_time, e.end_time) for e in entries] == [("Olivia", "08:00", "12:00"),
+                                                                             ("Mo", "09:00", "17:00")]
+
+    leave = LeaveRequest.create(org_id=org, user_id=mate, start_date=date(2026, 12, 14), end_date=date(2026, 12, 14),
+                                reason="", today=date(2026, 12, 12))
+    leave.decide(approved=True, actor_user_id=boss)
+    await uow.staffing.add_leave(leave)
+    entries = await s.on_now_for_guild(discord_guild_id="g1", tz="Africa/Cairo", now=monday_10_cairo)
+    assert [e.display_name for e in entries] == ["Olivia"]
+
+    with pytest.raises(GuildNotLinkedForTicketsError):
+        await s.on_now_for_guild(discord_guild_id="unknown", tz="UTC")
+    with pytest.raises(InvalidStaffingError):
+        await s.on_now_for_guild(discord_guild_id="g1", tz="Mars/Base")

@@ -67,16 +67,17 @@ class BotClient:
     def __init__(self, base_url: str, headers: dict) -> None:
         self.base_url, self.headers = base_url, headers
 
-    def _send(self, path: str, body: bytes, content_type: str) -> _Response:
-        request = urllib.request.Request(
-            self.base_url + path, data=body, method="POST",
-            headers={**self.headers, "Content-Type": content_type},
-        )
+    def _send(self, path: str, body: bytes | None, content_type: str | None, method: str = "POST") -> _Response:
+        headers = {**self.headers, **({"Content-Type": content_type} if content_type else {})}
+        request = urllib.request.Request(self.base_url + path, data=body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 return _Response(response.status, response.read())
         except urllib.error.HTTPError as error:
             return _Response(error.code, error.read())
+
+    def get(self, path: str) -> _Response:
+        return self._send(path, None, None, method="GET")
 
     def post(self, path: str, json: dict | None = None, data: dict | None = None, files: dict | None = None):
         if files is None:

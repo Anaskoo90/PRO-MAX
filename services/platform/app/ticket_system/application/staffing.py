@@ -4,16 +4,18 @@ leave and see only their own requests."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.platform_core.shared_kernel.types import OrgId, UserId
 from app.platform_core.shared_kernel.utils import utcnow
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
-from app.ticket_system.application.ports import OrgPermissionCheckerPort
+from app.ticket_system.application.ports import GuildResolverPort, OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
-from app.ticket_system.domain.exceptions import InsufficientTicketPermissionError
+from app.ticket_system.domain.exceptions import GuildNotLinkedForTicketsError, InsufficientTicketPermissionError
 from app.ticket_system.domain.staffing import (
     InvalidStaffingError,
     LeaveRequest,
@@ -30,9 +32,25 @@ def zone(name: str | None) -> ZoneInfo:
         raise InvalidStaffingError("Unknown time zone") from exc
 
 
+class MemberNamesPort(Protocol):
+    async def display_name(self, *, org_id: UUID, user_id: UUID) -> str | None:
+        """The member's display name if they are an active member of `org_id`; else None."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class OnNowEntry:
+    display_name: str
+    start_time: str
+    end_time: str
+
+
 class StaffingService:
-    def __init__(self, *, uow_factory, permission_checker: OrgPermissionCheckerPort) -> None:
+    def __init__(self, *, uow_factory, permission_checker: OrgPermissionCheckerPort,
+                 guild_resolver: GuildResolverPort | None = None, member_names: MemberNamesPort | None = None) -> None:
         self._uow_factory = uow_factory
+        self._guild_resolver = guild_resolver
+        self._member_names = member_names
         self._checker = permission_checker
         self._tickets = TicketAuthorization(permission_checker=permission_checker)
 
@@ -91,6 +109,27 @@ class StaffingService:
             shifts = [s for s in await uow.staffing.list_shifts(org_id) if s.covers(local)]
             away = {l.user_id for l in await uow.staffing.list_leave(org_id) if l.covers(local.date())}
         return [s for s in shifts if s.user_id not in away]
+
+    async def on_now_for_guild(self, *, discord_guild_id: str, tz: str | None,
+                               now: datetime | None = None) -> list[OnNowEntry]:
+        """For the Discord bot (trusted by the bot secret): who is on shift now in the organization
+        linked to this Discord server. Names and shift times only - no emails or ids."""
+        if self._guild_resolver is None:
+            raise GuildNotLinkedForTicketsError(discord_guild_id)
+        org_id = await self._guild_resolver.resolve_org_id(discord_guild_id=discord_guild_id)
+        if org_id is None:
+            raise GuildNotLinkedForTicketsError(discord_guild_id)
+        local = (now or utcnow()).astimezone(zone(tz))
+        async with self._uow_factory() as uow:
+            shifts = [s for s in await uow.staffing.list_shifts(org_id) if s.covers(local)]
+            away = {l.user_id for l in await uow.staffing.list_leave(org_id) if l.covers(local.date())}
+        entries = []
+        for shift in sorted((s for s in shifts if s.user_id not in away), key=lambda s: s.end_time):
+            name = await self._member_names.display_name(org_id=org_id, user_id=shift.user_id) if self._member_names else None
+            if name is None:
+                continue  # removed or from another organization
+            entries.append(OnNowEntry(display_name=name, start_time=shift.start_time, end_time=shift.end_time))
+        return entries
 
     async def list_leave(self, *, org_id: OrgId, actor_user_id: UserId) -> list[LeaveRequest]:
         await self._tickets.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")

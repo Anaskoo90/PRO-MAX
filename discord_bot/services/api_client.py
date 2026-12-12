@@ -125,6 +125,20 @@ class UnlinkResult:
     error_message: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class OnNowEntry:
+    display_name: str
+    start_time: str
+    end_time: str
+
+
+@dataclass(frozen=True, slots=True)
+class OnNowResult:
+    ok: bool
+    entries: list[OnNowEntry] = field(default_factory=list)
+    error_message: str | None = None
+
+
 class ApiClient:
     def __init__(
         self,
@@ -456,6 +470,24 @@ class ApiClient:
                 for row in response.json()["data"]
             ],
         )
+
+    async def staff_on_now(self, *, discord_guild_id: str, tz: str = "UTC") -> OnNowResult:
+        """GET /api/v1/discord/staff/on-now — who is on shift now (names and shift times only)."""
+        try:
+            response = await self._http.get(
+                "/api/v1/discord/staff/on-now",
+                params={"discord_guild_id": discord_guild_id, "tz": tz},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return OnNowResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return OnNowResult(ok=False, error_message=self._error_message(response))
+        entries = [
+            OnNowEntry(display_name=e["display_name"], start_time=e["start_time"], end_time=e["end_time"])
+            for e in response.json()["data"]
+        ]
+        return OnNowResult(ok=True, entries=entries)
 
     async def aclose(self) -> None:
         await self._http.aclose()
