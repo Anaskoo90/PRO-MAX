@@ -209,11 +209,36 @@ describe("RolesPage", () => {
     // support only has p1 granted here, so p2's checkbox is the unchecked one.
     const checkboxes = within(customRoleItem).getAllByRole("checkbox");
     const uncheckedBox = checkboxes.find((box) => !(box as HTMLInputElement).checked)!;
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true); // role:assign is high-risk
     await user.click(uncheckedBox);
 
     await waitFor(() => {
       expect(api.roles.grantPermission).toHaveBeenCalledWith("r2", "p2");
     });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("role:assign"));
+    confirm.mockRestore();
+  });
+
+  it("does not grant a high-risk permission when the confirmation is declined", async () => {
+    const user = userEvent.setup();
+    const matrixWithPartialGrant = {
+      ...SAMPLE_MATRIX,
+      roles: [SAMPLE_MATRIX.roles[0], { ...SAMPLE_MATRIX.roles[1], permission_ids: ["p1"] }],
+    };
+    vi.mocked(api.roles.getPermissionMatrix).mockResolvedValue(matrixWithPartialGrant);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    render(<RolesPage />);
+    await screen.findByRole("table");
+    const customRoleItem = screen.getAllByRole("listitem").find((item) => item.textContent?.includes("support"))!;
+    await user.click(within(customRoleItem).getByRole("button", { name: "Edit permissions" }));
+    const uncheckedBox = within(customRoleItem)
+      .getAllByRole("checkbox")
+      .find((box) => !(box as HTMLInputElement).checked)!;
+    await user.click(uncheckedBox);
+
+    expect(api.roles.grantPermission).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it("disables permission checkboxes for a system role", async () => {
