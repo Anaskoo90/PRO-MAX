@@ -7,7 +7,9 @@ relevant category's staff_discord_role_ids."""
 from __future__ import annotations
 
 
-from fastapi import Depends, File, Form, UploadFile
+from uuid import UUID
+
+from fastapi import Depends, File, Form, Query, UploadFile
 
 from app.platform_core.api.pagination import PageParams, page_params
 from app.platform_core.api.responses import DataResponse, PagedResponse
@@ -27,6 +29,8 @@ from app.ticket_system.presentation.schemas import (
     CreateTicketMessageViaBotRequest,
     CreateTicketViaBotRequest,
     OpenTicketSyncStateResponse,
+    ArchivedIdsRequest,
+    ArchivedIdsResponse,
     TicketAttachmentResponse,
     TicketCategoryResponse,
     TicketMessageResponse,
@@ -54,7 +58,7 @@ def _to_category_response(dto) -> TicketCategoryResponse:
     return TicketCategoryResponse(
         id=dto.id, org_id=dto.org_id, discord_guild_id=dto.discord_guild_id, name=dto.name,
         discord_category_channel_id=dto.discord_category_channel_id,
-        staff_discord_role_ids=dto.staff_discord_role_ids, is_active=dto.is_active,
+        staff_discord_role_ids=dto.staff_discord_role_ids, is_active=dto.is_active, version=dto.version,
     )
 
 
@@ -313,8 +317,32 @@ async def create_ticket_category_via_bot(
 )
 async def list_active_tickets_for_sync_via_bot(
     discord_guild_id: str,
+    after_ticket_id: UUID | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[list[OpenTicketSyncStateResponse]]:
-    """The bot's backfill checkpoint: which ticket channels to re-read, and from which message."""
-    states = await service.active_ticket_sync_state_from_bot(discord_guild_id=discord_guild_id)
+    """The bot's backfill checkpoint: which ticket channels to re-read, and from which message.
+    One page at a time: pass the last ticket_id as `after_ticket_id`; a short page is the last."""
+    states = await service.active_ticket_sync_state_from_bot(
+        discord_guild_id=discord_guild_id, after_ticket_id=after_ticket_id, limit=limit
+    )
     return DataResponse(data=[OpenTicketSyncStateResponse(**state) for state in states])
+
+
+@router.post(
+    "/discord/tickets/by-channel/{discord_channel_id}/archived",
+    response_model=DataResponse[ArchivedIdsResponse],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def archived_ids_via_bot(
+    discord_channel_id: str,
+    request: ArchivedIdsRequest,
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[ArchivedIdsResponse]:
+    """Which of these Discord message/attachment IDs the channel's ticket already holds (the
+    bot asks page by page while backfilling, so nothing large is ever sent)."""
+    messages, attachments = await service.archived_ids_from_bot(
+        discord_channel_id=discord_channel_id, message_ids=request.message_ids,
+        attachment_ids=request.attachment_ids,
+    )
+    return DataResponse(data=ArchivedIdsResponse(message_ids=sorted(messages), attachment_ids=sorted(attachments)))

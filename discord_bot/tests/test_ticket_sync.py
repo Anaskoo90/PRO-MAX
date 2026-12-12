@@ -11,6 +11,7 @@ import discord
 from discord_bot.services.api_client import (
     ActiveTicketsResult,
     ActiveTicketSyncState,
+    ArchivedIdsResult,
     TicketAttachmentResult,
     TicketData,
     TicketMessageResult,
@@ -59,7 +60,22 @@ def _api():
             claimed_by_discord_user_id=None))
     )
     api.list_active_tickets_for_sync = AsyncMock()
+    # What the archive holds; archived_ids answers per history page from these.
+    api.held_messages, api.held_attachments = set(), set()
+
+    async def archived_ids(*, discord_channel_id, message_ids, attachment_ids):
+        assert len(message_ids) <= 100  # one Discord history page at a time
+        return ArchivedIdsResult(ok=True, message_ids=frozenset(api.held_messages & set(message_ids)),
+                                 attachment_ids=frozenset(api.held_attachments & set(attachment_ids)))
+
+    api.archived_ids = AsyncMock(side_effect=archived_ids)
     return api
+
+
+def _ticket(api, last_id, *, messages=(), attachments=()) -> ActiveTicketSyncState:
+    api.held_messages |= set(messages)
+    api.held_attachments |= set(attachments)
+    return ActiveTicketSyncState(ticket_id="t", discord_channel_id="222", last_discord_message_id=last_id)
 
 
 def _sync(api):
@@ -163,10 +179,7 @@ async def test_backfill_looks_back_six_hours_before_the_checkpoint_and_skips_wha
     checkpoint = _snowflake(10 * HOUR_MS)
     api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
         ok=True,
-        tickets=[ActiveTicketSyncState(
-            ticket_id="t", discord_channel_id="222", last_discord_message_id=str(checkpoint),
-            archived_discord_message_ids=frozenset({str(checkpoint)}),
-        )],
+        tickets=[_ticket(api, str(checkpoint), messages={str(checkpoint)})],
     )
     newer_a, newer_b = checkpoint + 1, checkpoint + 3
     guild, channel = _guild_with_channel(
@@ -177,6 +190,7 @@ async def test_backfill_looks_back_six_hours_before_the_checkpoint_and_skips_wha
 
     assert replayed == 2
     assert channel.calls["after"].id == _snowflake(4 * HOUR_MS) and channel.calls["oldest_first"] is True
+    assert channel.calls["limit"] is None  # reads to the present, not just the first 1000
     sent = [call.kwargs["discord_message_id"] for call in api.add_ticket_message_by_channel.await_args_list]
     assert sent == [str(newer_a), str(newer_b)]
     assert all(call.kwargs["sent_at"] is not None for call in api.add_ticket_message_by_channel.await_args_list)
@@ -188,10 +202,7 @@ async def test_backfill_recovers_a_message_that_failed_while_a_later_one_succeed
     first, missed, later = _snowflake(HOUR_MS), _snowflake(HOUR_MS + 1000), _snowflake(HOUR_MS + 2000)
     api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
         ok=True,
-        tickets=[ActiveTicketSyncState(
-            ticket_id="t", discord_channel_id="222", last_discord_message_id=str(later),
-            archived_discord_message_ids=frozenset({str(first), str(later)}),
-        )],
+        tickets=[_ticket(api, str(later), messages={str(first), str(later)})],
     )
     guild, _ = _guild_with_channel([_message(first), _message(missed), _message(later)])
 
@@ -205,10 +216,7 @@ async def test_backfill_uploads_a_missing_attachment_of_an_archived_message_with
     saved, lost = _attachment(70), _attachment(71)
     api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
         ok=True,
-        tickets=[ActiveTicketSyncState(
-            ticket_id="t", discord_channel_id="222", last_discord_message_id=str(mid),
-            archived_discord_message_ids=frozenset({str(mid)}), archived_discord_attachment_ids=frozenset({"70"}),
-        )],
+        tickets=[_ticket(api, str(mid), messages={str(mid)}, attachments={"70"})],
     )
     guild, _ = _guild_with_channel([_message(mid, "see attached", attachments=[saved, lost])])
 
@@ -226,10 +234,7 @@ async def test_backfill_does_not_download_a_fully_archived_message_again() -> No
     attachment = _attachment(80)
     api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
         ok=True,
-        tickets=[ActiveTicketSyncState(
-            ticket_id="t", discord_channel_id="222", last_discord_message_id=str(mid),
-            archived_discord_message_ids=frozenset({str(mid)}), archived_discord_attachment_ids=frozenset({"80"}),
-        )],
+        tickets=[_ticket(api, str(mid), messages={str(mid)}, attachments={"80"})],
     )
     guild, _ = _guild_with_channel([_message(mid, attachments=[attachment])])
 
@@ -245,10 +250,7 @@ async def test_an_attachment_refused_for_good_is_not_downloaded_on_every_pass() 
     api.upload_ticket_attachment_by_channel.return_value = TicketAttachmentResult(ok=False, retryable=False)
     api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
         ok=True,
-        tickets=[ActiveTicketSyncState(
-            ticket_id="t", discord_channel_id="222", last_discord_message_id=str(mid),
-            archived_discord_message_ids=frozenset({str(mid)}),
-        )],
+        tickets=[_ticket(api, str(mid), messages={str(mid)})],
     )
     guild, _ = _guild_with_channel([_message(mid, attachments=[attachment])])
     sync = _sync(api)
@@ -325,3 +327,32 @@ async def test_overlapping_backfill_passes_do_not_run_twice() -> None:
 
     assert second == 0
     assert api.list_active_tickets_for_sync.await_count == 1
+
+
+async def test_backfill_reads_past_a_thousand_messages_and_checks_one_page_at_a_time() -> None:
+    """A busy ticket: 1000 bot messages then 250 member messages after the checkpoint. All of the
+    member messages are reached, and the archive is asked about them in pages of at most 100."""
+    api = _api()
+    checkpoint = _snowflake(HOUR_MS)
+    api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(
+        ok=True, tickets=[_ticket(api, str(checkpoint), messages={str(checkpoint)})])
+    bots = [_message(checkpoint + i, bot=True) for i in range(1, 1001)]
+    members = [_message(checkpoint + 1000 + i) for i in range(1, 251)]
+    api.held_messages |= {str(m.id) for m in members[:30]}  # some were archived live
+    guild, _ = _guild_with_channel([_message(checkpoint), *bots, *members])
+
+    assert await _sync(api).backfill_guild(guild) == 220
+    pages = [len(c.kwargs["message_ids"]) for c in api.archived_ids.await_args_list]
+    assert pages == [100, 100, 51]  # the checkpoint message plus 250, never bot messages
+
+
+async def test_a_failed_page_check_replays_nothing_and_leaves_the_page_to_the_next_pass() -> None:
+    api = _api()
+    api.archived_ids = AsyncMock(return_value=ArchivedIdsResult(ok=False, error_message="down"))
+    attachment = _attachment(5)
+    api.list_active_tickets_for_sync.return_value = ActiveTicketsResult(ok=True, tickets=[_ticket(api, None)])
+    guild, _ = _guild_with_channel([_message(1, attachments=[attachment])])
+
+    assert await _sync(api).backfill_guild(guild) == 0
+    attachment.read.assert_not_awaited()
+    api.add_ticket_message_by_channel.assert_not_awaited()

@@ -32,16 +32,20 @@ function CategoryRow({
   const [name, setName] = useState(category.name);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isStale, setIsStale] = useState(false);
 
   async function apply(change: { name?: string; is_active?: boolean }): Promise<void> {
     setIsBusy(true);
     setError(null);
+    setIsStale(false);
     try {
-      onChanged(await api.ticketCategories.update(orgId, category.id, change));
+      onChanged(await api.ticketCategories.update(orgId, category.id, { ...change, expected_version: category.version }));
       setIsEditing(false);
     } catch (err) {
+      const stale = err instanceof ApiRequestError && err.status === 409;
+      setIsStale(stale);
       setError(
-        err instanceof ApiRequestError && err.status === 409
+        stale
           ? "Someone else changed this category. Reload the page and try again."
           : messageOf(err, "Couldn't update this category."),
       );
@@ -98,7 +102,16 @@ function CategoryRow({
           </>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          {isStale && (
+            <button type="button" onClick={() => window.location.reload()}>
+              <T>Reload</T>
+            </button>
+          )}
+        </p>
+      )}
     </li>
   );
 }

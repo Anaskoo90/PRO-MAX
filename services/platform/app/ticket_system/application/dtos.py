@@ -36,6 +36,7 @@ class TicketCategoryDTO:
     discord_category_channel_id: str
     staff_discord_role_ids: list[str]
     is_active: bool
+    version: int = 1
 
 
 @dataclass(frozen=True, slots=True)

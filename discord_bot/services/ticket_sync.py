@@ -5,11 +5,13 @@ One code path serves live messages (on_message) and recovery (backfill):
 - Transient failures (API unreachable, 5xx, 429) are retried with exponential backoff. A
   permanent refusal (4xx: not a ticket channel, closed ticket, conflicting data) is not retried.
 - Anything still missing is recovered by backfill: on start, after a reconnect, and every few
-  minutes, each open ticket channel is re-read from a look-back window before the newest message
-  the archive already holds (the API's checkpoint). The API also lists the Discord message and
-  attachment IDs it already holds, so only real gaps are replayed: a message that failed while a
-  later one succeeded, or an attachment whose message text was saved. Replays are safe anyway,
-  because the API stores each Discord message and attachment ID at most once.
+  minutes, every open ticket channel (the API lists them page by page) is re-read from a
+  look-back window before the newest message the archive already holds (the API's checkpoint)
+  up to the present. For each page of 100 messages the bot asks the API which message and
+  attachment IDs it already holds, so only real gaps are replayed (a message that failed while a
+  later one succeeded, or an attachment whose message text was saved) and no request grows with
+  the channel. Replays are safe anyway, because the API stores each Discord message and
+  attachment ID at most once.
 - Replayed messages carry Discord's own send time, so the web transcript keeps its order.
 
 Nothing here logs message text, attachment contents or secrets: only IDs and outcomes.
@@ -29,7 +31,8 @@ _logger = logging.getLogger("discord_bot.services.ticket_sync")
 
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 DEFAULT_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.0, 2.0)
-BACKFILL_HISTORY_LIMIT = 1000
+# Messages checked against the archive per API call (Discord's own history page size).
+BACKFILL_PAGE_SIZE = 100
 # How far before the checkpoint backfill looks for gaps. Live retries and a pass every few minutes
 # leave gaps only minutes old, so six hours is generous while keeping each pass small.
 BACKFILL_LOOKBACK_MS = 6 * 60 * 60 * 1000
@@ -185,8 +188,9 @@ class TicketMessageSync:
         return SyncOutcome(is_ticket_channel=is_ticket_channel, complete=complete)
 
     async def backfill_guild(self, guild: discord.Guild) -> int:
-        """Re-reads every open ticket channel of `guild` after its checkpoint. Returns the number of
-        messages replayed. Safe to run at any time and concurrently with live traffic."""
+        """Re-reads every open ticket channel of `guild` from the look-back point to the present.
+        Returns the number of messages replayed. Safe to run at any time and concurrently with
+        live traffic."""
         state = await self._api.list_active_tickets_for_sync(discord_guild_id=str(guild.id))
         if not state.ok:
             _logger.warning("ticket_backfill_checkpoint_failed", extra={"discord_guild_id": str(guild.id)})
@@ -197,32 +201,56 @@ class TicketMessageSync:
             if channel is None or not hasattr(channel, "history"):
                 continue
             after = _lookback_start(ticket.last_discord_message_id)
-            archived_messages = ticket.archived_discord_message_ids
-            archived_attachments = ticket.archived_discord_attachment_ids
             try:
-                async for message in channel.history(limit=BACKFILL_HISTORY_LIMIT, after=after, oldest_first=True):
+                page: list[discord.Message] = []
+                # limit=None: discord.py fetches 100 at a time until the present, however many
+                # messages (bots' included) arrived since the look-back point.
+                async for message in channel.history(limit=None, after=after, oldest_first=True):
                     if message.author.bot:
                         continue
-                    text_archived = str(message.id) in archived_messages or not message.content.strip()
-                    attachments_done = all(
-                        str(a.id) in archived_attachments or str(a.id) in self._refused_attachment_ids
-                        for a in message.attachments
-                    )
-                    if text_archived and attachments_done:
-                        continue
-                    await self.sync_message(
-                        message,
-                        replay=True,
-                        text_archived=str(message.id) in archived_messages,
-                        archived_attachment_ids=archived_attachments,
-                    )
-                    replayed += 1
+                    page.append(message)
+                    if len(page) == BACKFILL_PAGE_SIZE:
+                        replayed += await self._replay_page(ticket.discord_channel_id, page)
+                        page = []
+                if page:
+                    replayed += await self._replay_page(ticket.discord_channel_id, page)
             except discord.HTTPException:
                 _logger.warning(
                     "ticket_backfill_channel_failed", extra={"discord_channel_id": ticket.discord_channel_id}
                 )
         if replayed:
             _logger.info("ticket_backfill_replayed", extra={"discord_guild_id": str(guild.id), "count": replayed})
+        return replayed
+
+    async def _replay_page(self, discord_channel_id: str, page: list[discord.Message]) -> int:
+        """Ask the API which of this page's messages and attachments it holds; replay the rest."""
+        held = await _with_retry(
+            lambda: self._api.archived_ids(
+                discord_channel_id=discord_channel_id,
+                message_ids=[str(m.id) for m in page],
+                attachment_ids=[str(a.id) for m in page for a in m.attachments],
+            ),
+            delays=self._delays,
+            sleep=self._sleep,
+        )
+        if not held.ok:
+            # Without knowing what is held we would re-download every attachment: leave this page
+            # to the next pass rather than replaying it blindly.
+            _logger.warning("ticket_backfill_page_check_failed", extra={"discord_channel_id": discord_channel_id})
+            return 0
+        replayed = 0
+        for message in page:
+            text_archived = str(message.id) in held.message_ids
+            attachments_done = all(
+                str(a.id) in held.attachment_ids or str(a.id) in self._refused_attachment_ids
+                for a in message.attachments
+            )
+            if (text_archived or not message.content.strip()) and attachments_done:
+                continue
+            await self.sync_message(
+                message, replay=True, text_archived=text_archived, archived_attachment_ids=held.attachment_ids,
+            )
+            replayed += 1
         return replayed
 
     async def backfill_all(self, guilds: Sequence[discord.Guild]) -> int:

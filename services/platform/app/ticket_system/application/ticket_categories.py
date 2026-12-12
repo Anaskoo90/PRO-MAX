@@ -26,6 +26,8 @@ create_category_from_bot's org resolution for exactly this reason.
 
 from __future__ import annotations
 
+from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
@@ -44,6 +46,7 @@ def _to_dto(category: TicketCategory) -> TicketCategoryDTO:
         id=category.id, org_id=category.org_id, discord_guild_id=category.discord_guild_id, name=category.name,
         discord_category_channel_id=category.discord_category_channel_id,
         staff_discord_role_ids=list(category.staff_discord_role_ids), is_active=category.is_active,
+        version=category.version,
     )
 
 
@@ -150,16 +153,20 @@ class TicketCategoryService:
 
     async def update_category(
         self, *, org_id: OrgId, actor_user_id: UserId, category_id: EntityId, name: str | None = None,
-        is_active: bool | None = None,
+        is_active: bool | None = None, expected_version: int | None = None,
     ) -> TicketCategoryDTO:
         """Rename and/or (de)activate. Optimistic versioning: two concurrent edits cannot both
-        apply; the loser gets ConcurrencyConflictError (409) and re-reads."""
+        apply; the loser gets ConcurrencyConflictError (409) and re-reads. With
+        `expected_version` (the version the editor's page loaded), an edit made from a stale
+        page also gets 409 instead of silently overwriting someone else's change."""
         await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="manage_categories")
         async with self._uow_factory() as uow:
             category = await uow.ticket_categories.get_by_id(category_id)
             if category is None or category.org_id != org_id:
                 raise TicketCategoryNotFoundError(category_id)
             await self._assert_guild_owned_by_org(discord_guild_id=category.discord_guild_id, org_id=org_id)
+            if expected_version is not None and expected_version != category.version:
+                raise ConcurrencyConflictError("TicketCategory", category_id)
             changes: dict[str, object] = {}
             if name is not None and name.strip() != category.name:
                 changes["name"] = {"from": category.name, "to": name.strip()}

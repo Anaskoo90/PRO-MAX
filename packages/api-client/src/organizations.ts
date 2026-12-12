@@ -75,9 +75,8 @@ export function createOrganizationsApi(client: ApiClient) {
 
     /** POST /users/{id}/suspend (user:manage_status). The organization owner cannot be suspended. */
     async suspendMember(userId: string, reason: string): Promise<UserProfile> {
-      const response = await client.post<DataResponse<UserProfile>>(
-        `/api/v1/users/${userId}/suspend?reason=${encodeURIComponent(reason)}`,
-      );
+      // In the body, not the URL: query strings end up in proxy and access logs.
+      const response = await client.post<DataResponse<UserProfile>>(`/api/v1/users/${userId}/suspend`, { reason });
       return response.data;
     },
 

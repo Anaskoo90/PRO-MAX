@@ -283,3 +283,30 @@ async def test_create_category_from_bot_requires_no_guilddesk_permission(context
     )
 
     assert category.name == "Billing"
+
+
+async def test_an_edit_from_a_stale_page_gets_a_conflict_instead_of_overwriting(context) -> None:
+    from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
+
+    uow, org_id, actor_id = context
+    service = _make_service(uow)
+    created = await service.create_category(
+        org_id=org_id, actor_user_id=actor_id, discord_guild_id="111", name="Billing",
+        discord_category_channel_id="222", staff_discord_role_ids=["role-1"],
+    )
+    assert created.version == 1
+    # Another admin saved a rename meanwhile (the stored version moved on).
+    uow.ticket_categories.categories[created.id].version = 2
+
+    with pytest.raises(ConcurrencyConflictError):
+        await service.update_category(org_id=org_id, actor_user_id=actor_id, category_id=created.id,
+                                      name="Payments", expected_version=1)
+    assert uow.ticket_categories.categories[created.id].name == "Billing"
+
+    updated = await service.update_category(org_id=org_id, actor_user_id=actor_id, category_id=created.id,
+                                            name="Payments", expected_version=2)
+    assert updated.name == "Payments"
+    # Older clients that send no version still work.
+    renamed = await service.update_category(org_id=org_id, actor_user_id=actor_id, category_id=created.id,
+                                            name="Billing & payments")
+    assert renamed.name == "Billing & payments"
