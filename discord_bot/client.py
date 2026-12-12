@@ -28,7 +28,12 @@ _logger = logging.getLogger("discord_bot.client")
 # while the bot and API are both up.
 BACKFILL_INTERVAL_SECONDS = 300
 
-_ENABLED_EXTENSIONS: tuple[str, ...] = ("discord_bot.cogs.ping", "discord_bot.cogs.setup", "discord_bot.cogs.tickets")
+_ENABLED_EXTENSIONS: tuple[str, ...] = (
+    "discord_bot.cogs.ping",
+    "discord_bot.cogs.setup",
+    "discord_bot.cogs.tickets",
+    "discord_bot.cogs.staff",
+)
 
 
 class GuildDeskBot(commands.Bot):

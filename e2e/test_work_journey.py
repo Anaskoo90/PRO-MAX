@@ -18,7 +18,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
-from test_mvp_journey import PASSWORD, RUN, WEB, browser, sign_in, sign_up, to_web, wait_for_link  # noqa: F401
+from test_mvp_journey import API, BOT, PASSWORD, RUN, WEB, BotClient, browser, sign_in, sign_up, to_web, wait_for_link  # noqa: F401
 
 SLUG = f"work-{RUN}"
 OWNER = f"work-owner-{RUN}@example.com"
@@ -277,6 +277,21 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     shift_form.get_by_role("button", name="Add shift").click()
     expect(owner.get_by_role("region", name="On now").get_by_text("Mo Mate")).to_be_visible()
     expect(owner.get_by_role("table", name="Shift table").get_by_text("00:00–23:59")).to_be_visible()
+    # The Discord bot's /on-now asks the API by server: link a server, then ask.
+    owner.get_by_role("link", name="Discord", exact=True).click()
+    owner.get_by_role("button", name="Create setup code").click()
+    code = owner.locator("p").filter(has_text=re.compile(r"^[A-Za-z0-9-]{6,}$")).first.inner_text().strip()
+    work_guild = str(2 * 10**17 + int(RUN, 16) % 10**17)
+    bot = BotClient(API, BOT)
+    assert bot.post("/api/v1/discord/setup/complete", json={
+        "code": code, "discord_guild_id": work_guild, "discord_guild_name": f"Work Server {RUN}",
+        "discord_user_id": "500000000000000002"}).status_code in (200, 201)
+    on_now = bot.get(f"/api/v1/discord/staff/on-now?discord_guild_id={work_guild}&tz=UTC")
+    assert on_now.status_code == 200, on_now.text
+    assert [e["display_name"] for e in on_now.json()["data"]] == ["Mo Mate"]
+    assert set(on_now.json()["data"][0]) == {"display_name", "start_time", "end_time"}  # no emails or ids
+    assert bot.get("/api/v1/discord/staff/on-now?discord_guild_id=1&tz=UTC").status_code == 422  # unknown server
+    owner.get_by_role("link", name="Schedule", exact=True).click()
     mate.get_by_role("link", name="Schedule", exact=True).click()
     expect(mate.get_by_role("form", name="Add shift")).to_have_count(0)  # managers only
     mate.get_by_label("Leave from").fill(tomorrow)

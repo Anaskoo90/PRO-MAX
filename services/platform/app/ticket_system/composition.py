@@ -34,6 +34,7 @@ from app.ticket_system.application.ticket_lifecycle import TicketLifecycleServic
 from app.ticket_system.application.orders import OrderService
 from app.ticket_system.application.commissions import CommissionService
 from app.ticket_system.application.staffing import StaffingService
+from app.ticket_system.infrastructure.identity_names_adapter import IdentityMemberNamesAdapter
 from app.ticket_system.application.ticket_messages import TicketMessageService
 from app.ticket_system.domain.audit import TicketAuditEventCategory
 from app.ticket_system.infrastructure.discord_integration_adapter import (
@@ -81,7 +82,10 @@ class TicketSystemModule:
 
         self.order_service = OrderService(uow_factory=uow_factory, permission_checker=permission_checker)
         self.commission_service = CommissionService(uow_factory=uow_factory, permission_checker=permission_checker)
-        self.staffing_service = StaffingService(uow_factory=uow_factory, permission_checker=permission_checker)
+        self.staffing_service = StaffingService(
+            uow_factory=uow_factory, permission_checker=permission_checker, guild_resolver=guild_resolver,
+            member_names=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
+        )
         self.ticket_lifecycle_service = TicketLifecycleService(
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             guild_resolver=guild_resolver,

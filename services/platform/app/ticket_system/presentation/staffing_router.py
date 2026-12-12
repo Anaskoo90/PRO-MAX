@@ -132,3 +132,23 @@ async def cancel_leave(org_id: str, leave_id: str, tz: str = _TZ, claims: TokenC
     leave = await service.cancel_leave(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id,
                                        leave_id=path_uuid(leave_id), tz=tz)
     return DataResponse(data=_leave(leave))
+
+
+class OnNowEntryResponse(BaseModel):
+    display_name: str
+    start_time: str
+    end_time: str
+
+
+@router.get(
+    "/discord/staff/on-now",
+    response_model=DataResponse[list[OnNowEntryResponse]],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+    tags=["tickets-bot"],
+)
+async def on_now_for_bot(discord_guild_id: str = Query(min_length=1, max_length=32), tz: str = _TZ,
+                         service: StaffingService = Service):
+    """Bot-facing: who is on shift now in the organization linked to this Discord server."""
+    entries = await service.on_now_for_guild(discord_guild_id=discord_guild_id, tz=tz)
+    return DataResponse(data=[OnNowEntryResponse(display_name=e.display_name, start_time=e.start_time,
+                                                 end_time=e.end_time) for e in entries])
