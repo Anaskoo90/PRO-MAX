@@ -19,6 +19,7 @@ from __future__ import annotations
 import email
 import os
 import re
+import string
 import time
 import uuid
 from email import policy
@@ -35,7 +36,13 @@ API = os.environ.get("E2E_API", "http://127.0.0.1:8000")
 WEB = os.environ.get("E2E_WEB", "http://localhost:5173")
 BOT = {"X-GuildDesk-Bot-Secret": os.environ.get("E2E_BOT_SECRET", "dev-only-change-me")}
 MAIL = Path(os.environ.get("E2E_MAIL_DIR", "/tmp/guilddesk-e2e-mail"))
-PASSWORD = "Aa1!" + uuid.uuid4().hex  # generated per run; satisfies the password rules
+def _per_run_passphrase() -> str:
+    """A fresh value each run that meets the password rules (upper, lower, digit, symbol, 12+)."""
+    token = uuid.uuid4().hex
+    return string.ascii_uppercase[int(token[0], 16)] + token + string.punctuation[0]
+
+
+PASSWORD = _per_run_passphrase()
 RUN = uuid.uuid4().hex[:8]
 # Discord snowflakes are unique across the whole database: derive this run's IDs from RUN.
 SNOWFLAKE = 1_300_000_000_000_000_000 + (int(RUN, 16) % 10**12) * 1000
