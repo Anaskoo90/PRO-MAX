@@ -6,6 +6,7 @@ import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./MemberDetailPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 export function MemberDetailPage() {
   const { user } = useAuth();
@@ -77,9 +78,9 @@ export function MemberDetailPage() {
   return (
     <div>
       <Link to="/members" className={styles.backLink}>
-        ← Back to members
+        <T>← Back to members</T>
       </Link>
-      <h1>Member details</h1>
+      <h1><T>Member details</T></h1>
 
       {error && <ErrorState message={error} />}
 
@@ -89,17 +90,17 @@ export function MemberDetailPage() {
         member && (
           <div className={styles.card}>
             <dl className={styles.detailList}>
-              <dt>Name</dt>
+              <dt><T>Name</T></dt>
               <dd>{member.display_name}</dd>
-              <dt>Email</dt>
+              <dt><T>Email</T></dt>
               <dd>{member.email}</dd>
-              <dt>Status</dt>
+              <dt><T>Status</T></dt>
               <dd>
                 <StatusBadge status={member.status} />
               </dd>
-              <dt>Multi-factor authentication</dt>
-              <dd>{member.mfa_enabled ? "Enabled" : "Not enabled"}</dd>
-              <dt>Roles</dt>
+              <dt><T>Multi-factor authentication</T></dt>
+              <dd>{member.mfa_enabled ? tr("Enabled") : tr("Not enabled")}</dd>
+              <dt><T>Roles</T></dt>
               <dd>
                 {roles && roles.length > 0 ? (
                   <ul className={styles.roleList}>
@@ -108,21 +109,21 @@ export function MemberDetailPage() {
                     ))}
                   </ul>
                 ) : (
-                  <span className={styles.noRoles}>No roles assigned</span>
+                  <span className={styles.noRoles}><T>No roles assigned</T></span>
                 )}
               </dd>
             </dl>
             <p className={styles.hint}>
-              To assign or remove roles for this member, use the <Link to="/roles">Roles</Link> page.
+              <T>To assign or remove roles for this member, use the</T> <Link to="/roles"><T>Roles</T></Link> <T>page.</T>
             </p>
             {member.id !== user?.id && member.status === "active" && (
               <button type="button" onClick={() => void changeStatus("suspend")} disabled={isChangingStatus}>
-                Suspend member
+                <T>Suspend member</T>
               </button>
             )}
             {member.status === "suspended" && (
               <button type="button" onClick={() => void changeStatus("reactivate")} disabled={isChangingStatus}>
-                Reactivate member
+                <T>Reactivate member</T>
               </button>
             )}
             {statusError && <p role="alert">{statusError}</p>}

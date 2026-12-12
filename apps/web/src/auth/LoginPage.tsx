@@ -4,6 +4,7 @@ import { ApiRequestError } from "@guilddesk/api-client";
 import { useAuth } from "./AuthContext";
 import { returnPathFromState } from "./returnPath";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 type Step = { kind: "credentials" } | { kind: "mfa"; challengeToken: string };
 
@@ -62,10 +63,10 @@ export function LoginPage() {
     return (
       <div className={styles.page}>
         <form className={styles.card} onSubmit={handleMfaSubmit}>
-          <h1>Verify your identity</h1>
-          <p className={styles.hint}>Enter the 6-digit code from your authenticator app.</p>
+          <h1><T>Verify your identity</T></h1>
+          <p className={styles.hint}><T>Enter the 6-digit code from your authenticator app.</T></p>
           <label className={styles.field}>
-            Verification code
+            <T>Verification code</T>
             <input
               value={code}
               onChange={(event) => setCode(event.target.value)}
@@ -77,7 +78,7 @@ export function LoginPage() {
           </label>
           {error && <p className={styles.error}>{error}</p>}
           <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Verifying…" : "Verify"}
+            {isSubmitting ? tr("Verifying…") : tr("Verify")}
           </button>
         </form>
       </div>
@@ -87,9 +88,9 @@ export function LoginPage() {
   return (
     <div className={styles.page}>
       <form className={styles.card} onSubmit={handleCredentialsSubmit}>
-        <h1>Sign in to GuildDesk</h1>
+        <h1><T>Sign in to GuildDesk</T></h1>
         <label className={styles.field}>
-          Organization
+          <T>Organization</T>
           <input
             value={orgSlug}
             onChange={(event) => setOrgSlug(event.target.value)}
@@ -101,15 +102,15 @@ export function LoginPage() {
         <p className={styles.hint}>
           Your organization's slug.{" "}
           <Link to="/find-organization" state={{ email: email.trim() }}>
-            Forgot your organization?
+            <T>Forgot your organization?</T>
           </Link>
         </p>
         <label className={styles.field}>
-          Email
+          <T>Email</T>
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
         <label className={styles.field}>
-          Password
+          <T>Password</T>
           <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
         </label>
         {error && <p className={styles.error}>{error}</p>}
@@ -117,20 +118,20 @@ export function LoginPage() {
           <p className={styles.hint}>
             Your email address isn't verified yet.{" "}
             <Link to="/verify-email" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
-              Send a new verification link
+              <T>Send a new verification link</T>
             </Link>
           </p>
         )}
         <button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Signing in…" : "Sign in"}
+          {isSubmitting ? tr("Signing in…") : tr("Sign in")}
         </button>
         <div className={styles.links}>
-          <Link to="/signup">Create an organization</Link>
+          <Link to="/signup"><T>Create an organization</T></Link>
           <Link to="/reset-password" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
-            Forgot your password?
+            <T>Forgot your password?</T>
           </Link>
           <Link to="/verify-email" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
-            Didn't get the verification email?
+            <T>Didn't get the verification email?</T>
           </Link>
         </div>
       </form>

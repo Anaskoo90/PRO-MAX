@@ -7,7 +7,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad, useOrgMembers } from "../work/workUtils";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
-import { T, tr } from "../i18n/I18n";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 export function OrderPage() {
   const { orderId = "" } = useParams();
@@ -144,7 +144,7 @@ export function OrderPage() {
                 {o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}><T>From a ticket</T></Link> : "Not linked to a ticket"}
                 {o.customer_discord_user_id ? ` · customer Discord ID ${o.customer_discord_user_id}` : ""}
                 {" · created "}
-                {new Date(o.created_at).toLocaleString()}
+                {new Date(o.created_at).toLocaleString(dateLocale())}
               </p>
               <button
                 type="button"

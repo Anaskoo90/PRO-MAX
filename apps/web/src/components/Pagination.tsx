@@ -1,4 +1,5 @@
 import styles from "./Pagination.module.css";
+import { T, tr } from "../i18n/I18n";
 
 interface PaginationProps {
   page: number;
@@ -11,13 +12,13 @@ export function Pagination({ page, totalPages, total, onPageChange }: Pagination
   return (
     <div className={styles.pagination}>
       <button disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-        Previous
+        <T>Previous</T>
       </button>
       <span className={styles.summary}>
-        Page {page} of {Math.max(totalPages, 1)} · {total} total
+        {tr("Page")} {page} {tr("of")} {Math.max(totalPages, 1)} · {total} {tr("total")}
       </span>
       <button disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>
-        Next
+        <T>Next</T>
       </button>
     </div>
   );

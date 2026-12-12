@@ -4,6 +4,7 @@ import { ApiRequestError } from "@guilddesk/api-client";
 import { api } from "../api/apiClient";
 import { prefillFromState } from "./urlToken";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 /**
  * "Forgot your organization?": the organizations an address can sign in to are emailed to that
@@ -33,26 +34,26 @@ export function FindOrganizationPage() {
   return (
     <div className={styles.page}>
       <form className={styles.card} onSubmit={(event) => void handleSubmit(event)}>
-        <h1>Find your organization</h1>
+        <h1><T>Find your organization</T></h1>
         <p className={styles.hint}>
           We'll email you the organizations this address can sign in to, with the name to enter on the
           sign-in page.
         </p>
         <label className={styles.field}>
-          Email
+          <T>Email</T>
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
         {error && <p className={styles.error}>{error}</p>}
         {sent && (
           <p role="status">
-            If this address has a GuildDesk account, we've sent it the list of its organizations. Check your inbox.
+            <T>If this address has a GuildDesk account, we've sent it the list of its organizations. Check your inbox.</T>
           </p>
         )}
         <button type="submit" disabled={isBusy}>
-          {isBusy ? "Sending…" : "Email me my organizations"}
+          {isBusy ? tr("Sending…") : tr("Email me my organizations")}
         </button>
         <p className={styles.hint}>
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login"><T>Back to sign in</T></Link>
         </p>
       </form>
     </div>

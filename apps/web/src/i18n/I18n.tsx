@@ -42,6 +42,11 @@ export function tr(text: string): string {
   return currentLanguage === "ar" ? (AR[text] ?? text) : text;
 }
 
+/** Locale for dates and times: Arabic (Egypt) in Arabic, the browser's own otherwise. */
+export function dateLocale(): string | undefined {
+  return currentLanguage === "ar" ? "ar-EG" : undefined;
+}
+
 const I18nContext = createContext<I18nValue>({
   language: "en",
   setLanguage: () => undefined,

@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./InvitationsPage.module.css";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 const DEFAULT_INVITATION_ROLE = "member";
 
@@ -94,7 +95,7 @@ export function InvitationsPage() {
 
   return (
     <div>
-      <h1>Invitations</h1>
+      <h1><T>Invitations</T></h1>
 
       <form className={styles.createForm} onSubmit={(event) => void handleCreate(event)}>
         <input
@@ -106,10 +107,10 @@ export function InvitationsPage() {
           required
         />
         <select value={roleId} onChange={(event) => setRoleId(event.target.value)} aria-label="Role for invitation">
-          {roles.length === 0 && <option value="">No roles available</option>}
+          {roles.length === 0 && <option value="">{tr("No roles available")}</option>}
           {roles.length > 0 && !roleId && (
             <option value="" disabled>
-              Select a role
+              <T>Select a role</T>
             </option>
           )}
           {roles.map((role) => (
@@ -119,7 +120,7 @@ export function InvitationsPage() {
           ))}
         </select>
         <button type="submit" disabled={isCreating || !email.trim() || !roleId}>
-          {isCreating ? "Sending…" : "Send invitation"}
+          {isCreating ? tr("Sending…") : tr("Send invitation")}
         </button>
       </form>
       {createError && <ErrorState message={createError} />}
@@ -135,10 +136,10 @@ export function InvitationsPage() {
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Email</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th>Expires</th>
+              <th><T>Email</T></th>
+              <th><T>Role</T></th>
+              <th><T>Status</T></th>
+              <th><T>Expires</T></th>
               <th />
             </tr>
           </thead>
@@ -148,14 +149,14 @@ export function InvitationsPage() {
                 <td>{invitation.email}</td>
                 <td>{roleName(invitation.role_id)}</td>
                 <td>{invitation.status}</td>
-                <td>{new Date(invitation.expires_at).toLocaleDateString()}</td>
+                <td>{new Date(invitation.expires_at).toLocaleDateString(dateLocale())}</td>
                 <td>
                   <button
                     type="button"
                     onClick={() => void handleRevoke(invitation)}
                     disabled={revokingId === invitation.id}
                   >
-                    {revokingId === invitation.id ? "Revoking…" : "Revoke"}
+                    {revokingId === invitation.id ? tr("Revoking…") : tr("Revoke")}
                   </button>
                 </td>
               </tr>

@@ -5,6 +5,7 @@ import { api } from "../api/apiClient";
 import { passwordProblems } from "./formRules";
 import { takeTokenFromUrl } from "./urlToken";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 function messageOf(err: unknown): string {
   if (err instanceof ApiRequestError) {
@@ -56,9 +57,9 @@ export function AcceptInvitationPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card}>
-          <h1>Invitation link missing</h1>
-          <p>Open the link from your invitation email again, or ask for a new invitation.</p>
-          <Link to="/login">Go to sign in</Link>
+          <h1><T>Invitation link missing</T></h1>
+          <p><T>Open the link from your invitation email again, or ask for a new invitation.</T></p>
+          <Link to="/login"><T>Go to sign in</T></Link>
         </div>
       </div>
     );
@@ -68,13 +69,13 @@ export function AcceptInvitationPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card} role="status">
-          <h1>You're in</h1>
+          <h1><T>You're in</T></h1>
           <p>
-            Your account <strong>{joinedEmail}</strong> is ready. Sign in with your organization's sign-in name and your
+            <T>Your account</T> <strong>{joinedEmail}</strong> is ready. Sign in with your organization's sign-in name and your
             new password.
           </p>
           <Link to="/login" state={{ email: joinedEmail }}>
-            Go to sign in
+            <T>Go to sign in</T>
           </Link>
         </div>
       </div>
@@ -84,18 +85,18 @@ export function AcceptInvitationPage() {
   return (
     <div className={styles.page}>
       <form className={styles.card} onSubmit={(event) => void handleSubmit(event)}>
-        <h1>Join your team on GuildDesk</h1>
+        <h1><T>Join your team on GuildDesk</T></h1>
         <label className={styles.field}>
-          Your name
+          <T>Your name</T>
           <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={200} required />
         </label>
         <label className={styles.field}>
-          Password
+          <T>Password</T>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
         </label>
         {problems.length > 0 && <p className={styles.hint}>Still needed: {problems.join(", ")}.</p>}
         <label className={styles.field}>
-          Confirm password
+          <T>Confirm password</T>
           <input
             type="password"
             value={confirmPassword}
@@ -106,7 +107,7 @@ export function AcceptInvitationPage() {
         </label>
         {error && <p className={styles.error}>{error}</p>}
         <button type="submit" disabled={isBusy}>
-          {isBusy ? "Joining…" : "Accept invitation"}
+          {isBusy ? tr("Joining…") : tr("Accept invitation")}
         </button>
       </form>
     </div>

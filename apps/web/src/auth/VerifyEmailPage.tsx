@@ -4,6 +4,7 @@ import { ApiRequestError } from "@guilddesk/api-client";
 import { api } from "../api/apiClient";
 import { prefillFromState, takeTokenFromUrl } from "./urlToken";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof ApiRequestError ? err.message : fallback;
@@ -58,9 +59,9 @@ export function VerifyEmailPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card}>
-          <h1>Email verified</h1>
-          <p role="status">Your email address is verified. You can sign in now.</p>
-          <Link to="/login">Go to sign in</Link>
+          <h1><T>Email verified</T></h1>
+          <p role="status"><T>Your email address is verified. You can sign in now.</T></p>
+          <Link to="/login"><T>Go to sign in</T></Link>
         </div>
       </div>
     );
@@ -69,25 +70,25 @@ export function VerifyEmailPage() {
   return (
     <div className={styles.page}>
       <div className={styles.card}>
-        <h1>Verify your email address</h1>
+        <h1><T>Verify your email address</T></h1>
         {token && !verifyError && (
           <>
-            <p className={styles.hint}>Confirm that this is your email address to finish setting up your account.</p>
+            <p className={styles.hint}><T>Confirm that this is your email address to finish setting up your account.</T></p>
             <button type="button" className={styles.primary} onClick={() => void handleVerify()} disabled={isBusy}>
-              {isBusy ? "Verifying…" : "Verify my email"}
+              {isBusy ? tr("Verifying…") : tr("Verify my email")}
             </button>
           </>
         )}
         {verifyError && <p className={styles.error}>{verifyError}</p>}
         {(!token || verifyError) && (
           <form onSubmit={(event) => void handleResend(event)}>
-            <p className={styles.hint}>Get a new verification link.</p>
+            <p className={styles.hint}><T>Get a new verification link.</T></p>
             <label className={styles.field}>
-              Organization
+              <T>Organization</T>
               <input value={orgSlug} onChange={(event) => setOrgSlug(event.target.value)} placeholder="acme" required />
             </label>
             <label className={styles.field}>
-              Email
+              <T>Email</T>
               <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
             </label>
             {sendError && <p className={styles.error}>{sendError}</p>}
@@ -98,12 +99,12 @@ export function VerifyEmailPage() {
               </p>
             )}
             <button type="submit" disabled={isBusy}>
-              {isBusy ? "Sending…" : "Send verification link"}
+              {isBusy ? tr("Sending…") : tr("Send verification link")}
             </button>
           </form>
         )}
         <p className={styles.hint}>
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login"><T>Back to sign in</T></Link>
         </p>
       </div>
     </div>

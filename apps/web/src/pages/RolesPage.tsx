@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./RolesPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 interface PermissionGroup {
   resource: string;
@@ -222,7 +223,7 @@ export function RolesPage() {
       <h1>Roles &amp; Permissions</h1>
 
       <section className={styles.section}>
-        <h2>Permission matrix</h2>
+        <h2><T>Permission matrix</T></h2>
         {matrixError ? (
           <ErrorState message={matrixError} onRetry={() => void loadMatrix()} />
         ) : isLoadingMatrix ? (
@@ -234,7 +235,7 @@ export function RolesPage() {
             <table className={styles.matrix}>
               <thead>
                 <tr>
-                  <th>Permission</th>
+                  <th><T>Permission</T></th>
                   {matrix.roles.map((role) => (
                     <th key={role.id}>{role.name}</th>
                   ))}
@@ -265,14 +266,14 @@ export function RolesPage() {
       </section>
 
       <section className={styles.section}>
-        <h2>Manage roles</h2>
+        <h2><T>Manage roles</T></h2>
 
         <form className={styles.createRoleForm} onSubmit={(event) => void handleCreateRole(event)}>
           <input
             type="text"
             value={newRoleName}
             onChange={(event) => setNewRoleName(event.target.value)}
-            placeholder="New role name"
+            placeholder={tr("New role name")}
             aria-label="New role name"
             required
           />
@@ -280,11 +281,11 @@ export function RolesPage() {
             type="text"
             value={newRoleDescription}
             onChange={(event) => setNewRoleDescription(event.target.value)}
-            placeholder="Description (optional)"
+            placeholder={tr("Description (optional)")}
             aria-label="New role description"
           />
           <button type="submit" disabled={isCreatingRole || !newRoleName.trim()}>
-            {isCreatingRole ? "Creating…" : "Create role"}
+            {isCreatingRole ? tr("Creating…") : tr("Create role")}
           </button>
         </form>
         {createRoleError && <ErrorState message={createRoleError} />}
@@ -315,7 +316,7 @@ export function RolesPage() {
                     ) : (
                       <span className={styles.roleAdminName}>
                         {role.name}
-                        {role.is_system_role && <span className={styles.systemBadge}>System</span>}
+                        {role.is_system_role && <span className={styles.systemBadge}><T>System</T></span>}
                       </span>
                     )}
 
@@ -324,12 +325,12 @@ export function RolesPage() {
                         type="button"
                         onClick={() => setExpandedRoleId(isExpanded ? null : role.id)}
                       >
-                        {isExpanded ? "Hide permissions" : "Edit permissions"}
+                        {isExpanded ? tr("Hide permissions") : tr("Edit permissions")}
                       </button>
                       {!role.is_system_role && (
                         <>
                           <button type="button" disabled={isBusy} onClick={() => startEditingRole(role)}>
-                            Rename
+                            <T>Rename</T>
                           </button>
                           <button
                             type="button"
@@ -337,7 +338,7 @@ export function RolesPage() {
                             className={styles.dangerButton}
                             onClick={() => void handleDeleteRole(role)}
                           >
-                            Delete
+                            <T>Delete</T>
                           </button>
                         </>
                       )}
@@ -373,13 +374,13 @@ export function RolesPage() {
       </section>
 
       <section className={styles.section}>
-        <h2>Assign or remove a member's roles</h2>
+        <h2><T>Assign or remove a member's roles</T></h2>
         <div className={styles.memberPicker}>
           <input
             type="search"
             value={memberQuery}
             onChange={(event) => setMemberQuery(event.target.value)}
-            placeholder="Search members by name or email…"
+            placeholder={tr("Search members by name or email…")}
           />
           {memberResults.length > 0 && (
             <ul className={styles.memberResults}>
@@ -397,7 +398,7 @@ export function RolesPage() {
         {selectedMember && (
           <div className={styles.memberRoles}>
             <p>
-              Managing roles for <strong>{selectedMember.display_name}</strong> ({selectedMember.email})
+              <T>Managing roles for</T> <strong>{selectedMember.display_name}</strong> ({selectedMember.email})
             </p>
             {assignError && <ErrorState message={assignError} />}
             {memberRoleIds === null || !matrix ? (

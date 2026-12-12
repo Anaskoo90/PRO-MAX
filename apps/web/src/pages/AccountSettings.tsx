@@ -4,6 +4,7 @@ import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { describeError } from "./accountSettingsHelpers";
 import styles from "./SettingsPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmailChangeToken?: string }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -126,10 +127,10 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
   return (
     <div className={styles.securityLayout}>
       <section className={styles.securitySection} aria-labelledby="account-username">
-        <h2 id="account-username">Username</h2>
+        <h2 id="account-username"><T>Username</T></h2>
         <form className={styles.form} onSubmit={(event) => void handleUsername(event)}>
           <label className={styles.field}>
-            Username
+            <T>Username</T>
             <input
               value={username}
               onChange={(event) => setUsername(event.target.value)}
@@ -140,24 +141,24 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             />
           </label>
           <p className={styles.hint}>
-            3–32 characters: letters, digits, “.”, “_” or “-”. Unique in your organization.
+            <T>3–32 characters: letters, digits, “.”, “_” or “-”. Unique in your organization.</T>
           </p>
           {usernameError && <ErrorState message={usernameError} />}
           {usernameSuccess && <p className={styles.success}>{usernameSuccess}</p>}
           <button type="submit" disabled={isSavingUsername || !username.trim()}>
-            {isSavingUsername ? "Saving…" : "Save username"}
+            {isSavingUsername ? tr("Saving…") : tr("Save username")}
           </button>
         </form>
       </section>
 
       <section className={styles.securitySection} aria-labelledby="account-email">
-        <h2 id="account-email">Email address</h2>
+        <h2 id="account-email"><T>Email address</T></h2>
         <p className={styles.readOnlyRow}>
-          Current: <strong>{profile.email}</strong>
+          <T>Current:</T> <strong>{profile.email}</strong>
         </p>
         <form className={styles.form} onSubmit={(event) => void handleRequestEmailChange(event)}>
           <label className={styles.field}>
-            New email address
+            <T>New email address</T>
             <input
               type="email"
               value={newEmail}
@@ -167,7 +168,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             />
           </label>
           <label className={styles.field}>
-            Current password
+            <T>Current password</T>
             <input
               type="password"
               value={emailPassword}
@@ -177,21 +178,21 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             />
           </label>
           <button type="submit" disabled={isEmailPending || !newEmail.trim() || !emailPassword}>
-            {isEmailPending ? "Sending…" : "Send confirmation link"}
+            {isEmailPending ? tr("Sending…") : tr("Send confirmation link")}
           </button>
         </form>
         <form className={styles.form} onSubmit={(event) => void handleConfirmEmailChange(event)}>
           <label className={styles.field}>
-            Confirmation code from the email
+            <T>Confirmation code from the email</T>
             <input value={emailToken} onChange={(event) => setEmailToken(event.target.value)} autoComplete="off" />
           </label>
           <button type="submit" disabled={isEmailPending || !emailToken.trim()}>
-            {isEmailPending ? "Confirming…" : "Confirm new email"}
+            {isEmailPending ? tr("Confirming…") : tr("Confirm new email")}
           </button>
         </form>
         {initialEmailChangeToken && emailToken === initialEmailChangeToken && !emailSuccess && !emailError && (
           <p className={styles.readOnlyRow}>
-            The code from your confirmation email is filled in. Press “Confirm new email” to finish.
+            <T>The code from your confirmation email is filled in. Press “Confirm new email” to finish.</T>
           </p>
         )}
         {emailError && <ErrorState message={emailError} />}
@@ -199,10 +200,10 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
       </section>
 
       <section className={styles.securitySection} aria-labelledby="account-password">
-        <h2 id="account-password">Password</h2>
+        <h2 id="account-password"><T>Password</T></h2>
         <form className={styles.form} onSubmit={(event) => void handlePassword(event)}>
           <label className={styles.field}>
-            Current password
+            <T>Current password</T>
             <input
               type="password"
               value={currentPassword}
@@ -212,7 +213,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             />
           </label>
           <label className={styles.field}>
-            New password
+            <T>New password</T>
             <input
               type="password"
               value={newPassword}
@@ -222,7 +223,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             />
           </label>
           <label className={styles.field}>
-            Confirm new password
+            <T>Confirm new password</T>
             <input
               type="password"
               value={confirmPassword}
@@ -234,7 +235,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
           {passwordError && <ErrorState message={passwordError} />}
           {passwordSuccess && <p className={styles.success}>{passwordSuccess}</p>}
           <button type="submit" disabled={isPasswordPending || !currentPassword || !newPassword}>
-            {isPasswordPending ? "Changing…" : "Change password"}
+            {isPasswordPending ? tr("Changing…") : tr("Change password")}
           </button>
         </form>
       </section>
