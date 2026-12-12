@@ -6,7 +6,6 @@ relevant category's staff_discord_role_ids."""
 
 from __future__ import annotations
 
-from uuid import UUID
 
 from fastapi import Depends, File, Form, UploadFile
 
@@ -33,6 +32,7 @@ from app.ticket_system.presentation.schemas import (
     TicketResponse,
     TransferTicketViaBotRequest,
 )
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["tickets-bot"])
 
@@ -129,7 +129,7 @@ async def list_ticket_messages_via_bot(
     service: TicketMessageService = Depends(deps.get_ticket_message_service),
 ) -> PagedResponse[TicketMessageResponse]:
     messages, total = await service.list_messages_from_bot(
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         offset=page.offset,
         limit=page.page_size,
     )
@@ -155,7 +155,7 @@ async def add_ticket_message_via_bot(
     service: TicketMessageService = Depends(deps.get_ticket_message_service),
 ) -> DataResponse[TicketMessageResponse]:
     message = await service.add_message_from_bot(
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         body=request.body,
         author_discord_user_id=request.author_discord_user_id,
         discord_message_id=request.discord_message_id,
@@ -221,7 +221,7 @@ async def claim_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.claim_ticket_from_bot(
-        ticket_id=UUID(ticket_id), claimant=TicketActor(discord_user_id=request.claimant_discord_user_id),
+        ticket_id=path_uuid(ticket_id), claimant=TicketActor(discord_user_id=request.claimant_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -235,7 +235,7 @@ async def unclaim_ticket_via_bot(
     ticket_id: str,
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
-    ticket = await service.unclaim_ticket_from_bot(ticket_id=UUID(ticket_id))
+    ticket = await service.unclaim_ticket_from_bot(ticket_id=path_uuid(ticket_id))
     return DataResponse(data=_to_response(ticket))
 
 
@@ -250,7 +250,7 @@ async def transfer_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.transfer_ticket_from_bot(
-        ticket_id=UUID(ticket_id), new_claimant=TicketActor(discord_user_id=request.new_claimant_discord_user_id),
+        ticket_id=path_uuid(ticket_id), new_claimant=TicketActor(discord_user_id=request.new_claimant_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -266,7 +266,7 @@ async def close_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.close_ticket_from_bot(
-        ticket_id=UUID(ticket_id), actor=TicketActor(discord_user_id=request.closed_by_discord_user_id),
+        ticket_id=path_uuid(ticket_id), actor=TicketActor(discord_user_id=request.closed_by_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 

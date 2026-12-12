@@ -14,6 +14,7 @@ from app.identity.application.rbac_engine import PermissionEvaluator
 from app.identity.presentation import deps
 from app.platform_core.errors.api_exceptions import ForbiddenError
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 
 def require_permission(resource: str, action: str):
@@ -36,7 +37,7 @@ def assert_path_org_matches_claims(org_id: str, claims: TokenClaims) -> UUID:
     organization. Every route keyed by a path org_id must call this too,
     or a permission holder in one org can act on any other org's data
     just by changing the URL. Mirrors ticket_system's identical helper."""
-    parsed = UUID(org_id)
+    parsed = path_uuid(org_id)
     if parsed != claims.org_id:
         raise ForbiddenError("Path organization does not match the authenticated user's organization")
     return parsed

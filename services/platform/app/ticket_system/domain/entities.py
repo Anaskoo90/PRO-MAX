@@ -355,3 +355,12 @@ class TicketCategory(EventRecordingMixin):
             discord_category_channel_id=discord_category_channel_id,
             staff_discord_role_ids=staff_discord_role_ids,
         )
+
+    def rename(self, name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise ValueError("A ticket category needs a name")
+        self.name = name
+
+    def set_active(self, active: bool) -> None:
+        self.is_active = active

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
 
 from fastapi import Depends
 
@@ -22,6 +21,7 @@ from app.identity.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["teams"])
 
@@ -76,7 +76,7 @@ async def update_team(
 ) -> DataResponse[TeamResponse]:
     team = await service.update_team(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
+        team_id=path_uuid(team_id),
         name=request.name,
         description=request.description,
         actor_user_id=claims.subject_user_id,
@@ -96,7 +96,7 @@ async def set_team_parent(
 ) -> DataResponse[TeamResponse]:
     team = await service.set_parent(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
+        team_id=path_uuid(team_id),
         parent_team_id=request.parent_team_id,
         actor_user_id=claims.subject_user_id,
     )
@@ -114,7 +114,7 @@ async def delete_team(
 ) -> None:
     await service.delete_team(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
+        team_id=path_uuid(team_id),
         actor_user_id=claims.subject_user_id,
     )
 
@@ -131,7 +131,7 @@ async def add_team_member(
 ) -> DataResponse[TeamMembershipResponse]:
     membership = await service.add_member(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
+        team_id=path_uuid(team_id),
         user_id=request.user_id,
         team_role=TeamRole(request.team_role),
         actor_user_id=claims.subject_user_id,
@@ -145,7 +145,7 @@ async def list_team_members(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TeamService = Depends(deps.get_team_service),
 ) -> DataResponse[list[TeamMembershipResponse]]:
-    memberships = await service.list_members_for_org(org_id=claims.org_id, team_id=UUID(team_id))
+    memberships = await service.list_members_for_org(org_id=claims.org_id, team_id=path_uuid(team_id))
     return DataResponse(data=[_membership_response(m) for m in memberships])
 
 
@@ -162,8 +162,8 @@ async def update_team_member_role(
 ) -> DataResponse[TeamMembershipResponse]:
     membership = await service.update_member_role(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
-        user_id=UUID(user_id),
+        team_id=path_uuid(team_id),
+        user_id=path_uuid(user_id),
         team_role=TeamRole(request.team_role),
         actor_user_id=claims.subject_user_id,
     )
@@ -182,7 +182,7 @@ async def remove_team_member(
 ) -> None:
     await service.remove_member(
         org_id=claims.org_id,
-        team_id=UUID(team_id),
-        user_id=UUID(user_id),
+        team_id=path_uuid(team_id),
+        user_id=path_uuid(user_id),
         actor_user_id=claims.subject_user_id,
     )

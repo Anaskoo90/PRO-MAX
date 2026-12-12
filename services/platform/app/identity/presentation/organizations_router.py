@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
 
 from fastapi import Depends, Request
 
@@ -27,6 +26,7 @@ from app.platform_core.api.sorting import UnsortableFieldError, parse_sort
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["organizations"])
 
@@ -175,7 +175,7 @@ async def get_organization_member(
     service: OrganizationManagementService = Depends(deps.get_organization_management_service),
 ) -> DataResponse[UserProfileResponse]:
     parsed_org_id = assert_path_org_matches_claims(org_id, claims)
-    member = await service.get_member(org_id=parsed_org_id, user_id=UUID(user_id))
+    member = await service.get_member(org_id=parsed_org_id, user_id=path_uuid(user_id))
     return DataResponse(data=_to_member_response(member))
 
 

@@ -20,6 +20,7 @@ from app.platform_core.api.pagination import PageParams, page_params
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["organization-invitations"])
 
@@ -86,12 +87,11 @@ async def revoke_invitation(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: OrganizationInvitationService = Depends(deps.get_organization_invitation_service),
 ) -> None:
-    from uuid import UUID
 
     parsed_org_id = assert_path_org_matches_claims(org_id, claims)
     await service.revoke_invitation(
         org_id=parsed_org_id,
-        invitation_id=UUID(invitation_id),
+        invitation_id=path_uuid(invitation_id),
         actor_user_id=claims.subject_user_id,
     )
 

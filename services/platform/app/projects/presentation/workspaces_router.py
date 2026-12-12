@@ -21,6 +21,7 @@ from app.projects.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["workspaces"])
 
@@ -152,4 +153,4 @@ async def remove_workspace_member(
     service: WorkspaceService = Depends(deps.get_workspace_service),
 ) -> None:
     await service.assert_belongs_to_org(org_id=claims.org_id, workspace_id=UUID(workspace_id))
-    await service.remove_member(workspace_id=UUID(workspace_id), actor_user_id=claims.subject_user_id, target_user_id=UUID(user_id))
+    await service.remove_member(workspace_id=UUID(workspace_id), actor_user_id=claims.subject_user_id, target_user_id=path_uuid(user_id))

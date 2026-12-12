@@ -1,8 +1,9 @@
 """
-Ticket Category submodule. Deliberately minimal — create/list/get only, no
-update/delete yet, since nothing in Phase 1B's scope needs to edit or
-retire a category once created; add those when a real caller needs them,
-same discipline as everywhere else in this context.
+Ticket Category submodule: create, list, get and update (rename,
+deactivate, reactivate). There is no hard delete: existing tickets keep
+their category, and a deactivated category is refused when a new ticket is
+opened (TicketLifecycleService._create), which also retires its panel
+button.
 
 create_category is web-app-facing (JWT + ticket:manage_categories).
 create_category_from_bot mirrors ticket_lifecycle.py's bot-facing methods
@@ -145,6 +146,38 @@ class TicketCategoryService:
                 discord_guild_id=category.discord_guild_id,
                 org_id=category.org_id,
             )
+            return _to_dto(category)
+
+    async def update_category(
+        self, *, org_id: OrgId, actor_user_id: UserId, category_id: EntityId, name: str | None = None,
+        is_active: bool | None = None,
+    ) -> TicketCategoryDTO:
+        """Rename and/or (de)activate. Optimistic versioning: two concurrent edits cannot both
+        apply; the loser gets ConcurrencyConflictError (409) and re-reads."""
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="manage_categories")
+        async with self._uow_factory() as uow:
+            category = await uow.ticket_categories.get_by_id(category_id)
+            if category is None or category.org_id != org_id:
+                raise TicketCategoryNotFoundError(category_id)
+            await self._assert_guild_owned_by_org(discord_guild_id=category.discord_guild_id, org_id=org_id)
+            changes: dict[str, object] = {}
+            if name is not None and name.strip() != category.name:
+                changes["name"] = {"from": category.name, "to": name.strip()}
+                category.rename(name)
+            if is_active is not None and is_active != category.is_active:
+                changes["is_active"] = {"from": category.is_active, "to": is_active}
+                category.set_active(is_active)
+            if not changes:
+                return _to_dto(category)
+            await uow.ticket_categories.update(category)
+            await uow.audit_logs.add(
+                TicketAuditLogRecord.create(
+                    org_id=org_id, category=TicketAuditEventCategory.TICKET_CHANGE,
+                    action="ticket_category_updated", actor_user_id=actor_user_id, resource_type="ticket_category",
+                    resource_id=str(category.id), metadata=changes,
+                )
+            )
+            await uow.commit()
             return _to_dto(category)
 
     async def _create(
