@@ -189,6 +189,26 @@ export interface CommissionStatement {
   changed_since_approval: boolean;
 }
 
+export interface StaffShift {
+  id: string;
+  user_id: string;
+  weekday: number;
+  start_time: string;
+  end_time: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  created_at: string;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+}
+
 export interface Order {
   id: string;
   order_number: number;
@@ -462,6 +482,30 @@ export function createWorkApi(client: ApiClient) {
       client.put<unknown>(`${v1}/columns/${columnId}/wip-limit`, { wip_limit: wipLimit }),
     deleteColumn: (columnId: string) => client.delete<void>(`${v1}/columns/${columnId}`),
     archiveProject: (projectId: string) => client.post<unknown>(`${v1}/projects/${projectId}/archive`),
+
+    // Shifts and leave
+    listShifts: (orgId: string) => data(client.get<DataResponse<StaffShift[]>>(`${v1}/organizations/${orgId}/shifts`)),
+    addShift: (orgId: string, input: { user_id: string; weekday: number; start_time: string; end_time: string }) =>
+      data(client.post<DataResponse<StaffShift>>(`${v1}/organizations/${orgId}/shifts`, input)),
+    deleteShift: (orgId: string, shiftId: string) => client.delete<void>(`${v1}/organizations/${orgId}/shifts/${shiftId}`),
+    onNow: (orgId: string, tz: string) =>
+      data(client.get<DataResponse<StaffShift[]>>(`${v1}/organizations/${orgId}/staff/on-now?tz=${encodeURIComponent(tz)}`)),
+    listLeave: (orgId: string) => data(client.get<DataResponse<LeaveRequest[]>>(`${v1}/organizations/${orgId}/leave-requests`)),
+    requestLeave: (orgId: string, input: { start_date: string; end_date: string; reason: string }, tz: string) =>
+      data(
+        client.post<DataResponse<LeaveRequest>>(
+          `${v1}/organizations/${orgId}/leave-requests?tz=${encodeURIComponent(tz)}`,
+          input,
+        ),
+      ),
+    decideLeave: (orgId: string, leaveId: string, approved: boolean) =>
+      data(client.post<DataResponse<LeaveRequest>>(`${v1}/organizations/${orgId}/leave-requests/${leaveId}/decide`, { approved })),
+    cancelLeave: (orgId: string, leaveId: string, tz: string) =>
+      data(
+        client.post<DataResponse<LeaveRequest>>(
+          `${v1}/organizations/${orgId}/leave-requests/${leaveId}/cancel?tz=${encodeURIComponent(tz)}`,
+        ),
+      ),
 
     // Commissions (recorded and calculated only)
     listCommissionRules: (orgId: string) =>

@@ -246,6 +246,31 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     expect(mate.get_by_role("region", name="Statement of Mo Mate").get_by_text("Commission: 20.00 EGP")).to_be_visible()
     expect(mate.get_by_role("form", name="Set commission rule")).to_have_count(0)
 
+    # 6c. Schedule: a shift covering now puts the teammate "on now"; their leave gets approved.
+    import datetime as _dt
+    today = _dt.datetime.now()
+    tomorrow = (today + _dt.timedelta(days=1)).date().isoformat()
+    owner.get_by_role("link", name="Schedule", exact=True).click()
+    shift_form = owner.get_by_role("form", name="Add shift")
+    shift_form.get_by_label("Shift member").select_option(label="Mo Mate")
+    shift_form.get_by_label("Shift day").select_option(str(today.weekday()))
+    shift_form.get_by_label("Shift start").fill("00:00")
+    shift_form.get_by_label("Shift end").fill("23:59")
+    shift_form.get_by_role("button", name="Add shift").click()
+    expect(owner.get_by_role("region", name="On now").get_by_text("Mo Mate")).to_be_visible()
+    expect(owner.get_by_role("table", name="Shift table").get_by_text("00:00–23:59")).to_be_visible()
+    mate.get_by_role("link", name="Schedule", exact=True).click()
+    expect(mate.get_by_role("form", name="Add shift")).to_have_count(0)  # managers only
+    mate.get_by_label("Leave from").fill(tomorrow)
+    mate.get_by_label("Leave to").fill(tomorrow)
+    mate.get_by_label("Leave reason").fill("Exam")
+    mate.get_by_role("button", name="Request leave").click()
+    expect(mate.get_by_role("listitem", name="Leave of Mo Mate").get_by_text("Pending")).to_be_visible()
+    owner.reload()
+    leave = owner.get_by_role("listitem", name="Leave of Mo Mate")
+    leave.get_by_role("button", name="Approve").click()
+    expect(leave.get_by_text("Approved")).to_be_visible()
+
     # 7. The audit log records the work.
     owner.get_by_role("link", name="Audit log").click()
     entries = owner.get_by_role("table", name="Audit log entries")
@@ -266,9 +291,9 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     sprint.get_by_label("Points for Write the refund FAQ").blur()
     expect(sprint.get_by_text(re.compile("Points: 5"))).to_be_visible()
     sprint.get_by_role("button", name="Start sprint").click()
-    expect(sprint.get_by_text("active")).to_be_visible()
+    expect(sprint.get_by_text("Active", exact=True)).to_be_visible()
     sprint.get_by_role("button", name="Complete sprint").click()
-    expect(sprint.get_by_text("completed")).to_be_visible()
+    expect(sprint.get_by_text("Completed", exact=True)).to_be_visible()
     expect(sprint.get_by_text(re.compile("Velocity:"))).to_be_visible()
     owner.goto(project_url)
     owner.get_by_label("Group rows by").select_option("priority")

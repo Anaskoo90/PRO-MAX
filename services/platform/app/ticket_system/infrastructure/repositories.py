@@ -18,8 +18,11 @@ from app.ticket_system.domain.entities import (
 )
 from app.ticket_system.infrastructure import mappers
 from app.ticket_system.domain.commissions import CommissionKind, CommissionRule
+from app.ticket_system.domain.staffing import LeaveRequest, LeaveStatus, Shift
 from app.ticket_system.domain.orders import FulfillmentStatus, Order, PaymentStatus
 from app.ticket_system.infrastructure.orm_models import (
+    LeaveRequestOrmModel,
+    ShiftOrmModel,
     CommissionApprovalOrmModel,
     CommissionRuleOrmModel,
     OrderNumberSequenceOrmModel,
@@ -536,3 +539,59 @@ class SqlAlchemyCommissionRepository:
             ))
         else:
             row.totals, row.approved_by_user_id, row.approved_at = totals, approved_by, approved_at
+
+
+class SqlAlchemyStaffingRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _shift(r: ShiftOrmModel) -> Shift:
+        return Shift(id=r.id, org_id=r.org_id, user_id=r.user_id, weekday=r.weekday, start_time=r.start_time,
+                     end_time=r.end_time, created_by_user_id=r.created_by_user_id, created_at=r.created_at)
+
+    @staticmethod
+    def _leave(r: LeaveRequestOrmModel) -> LeaveRequest:
+        return LeaveRequest(id=r.id, org_id=r.org_id, user_id=r.user_id, start_date=r.start_date, end_date=r.end_date,
+                            reason=r.reason, status=LeaveStatus(r.status), created_at=r.created_at,
+                            decided_by_user_id=r.decided_by_user_id, decided_at=r.decided_at)
+
+    async def list_shifts(self, org_id) -> list[Shift]:
+        stmt = select(ShiftOrmModel).where(ShiftOrmModel.org_id == org_id).order_by(
+            ShiftOrmModel.weekday, ShiftOrmModel.start_time)
+        return [self._shift(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def get_shift(self, shift_id) -> Shift | None:
+        r = await self._session.get(ShiftOrmModel, shift_id)
+        return self._shift(r) if r else None
+
+    async def add_shift(self, s: Shift) -> None:
+        self._session.add(ShiftOrmModel(id=s.id, org_id=s.org_id, user_id=s.user_id, weekday=s.weekday,
+                                        start_time=s.start_time, end_time=s.end_time,
+                                        created_by_user_id=s.created_by_user_id, created_at=s.created_at))
+
+    async def delete_shift(self, shift_id) -> None:
+        r = await self._session.get(ShiftOrmModel, shift_id)
+        if r is not None:
+            await self._session.delete(r)
+
+    async def list_leave(self, org_id, *, user_id=None) -> list[LeaveRequest]:
+        conditions = [LeaveRequestOrmModel.org_id == org_id]
+        if user_id is not None:
+            conditions.append(LeaveRequestOrmModel.user_id == user_id)
+        stmt = select(LeaveRequestOrmModel).where(*conditions).order_by(LeaveRequestOrmModel.start_date.desc())
+        return [self._leave(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def get_leave(self, leave_id) -> LeaveRequest | None:
+        r = await self._session.get(LeaveRequestOrmModel, leave_id)
+        return self._leave(r) if r else None
+
+    async def add_leave(self, l: LeaveRequest) -> None:
+        self._session.add(LeaveRequestOrmModel(id=l.id, org_id=l.org_id, user_id=l.user_id, start_date=l.start_date,
+                                               end_date=l.end_date, reason=l.reason, status=l.status.value,
+                                               created_at=l.created_at))
+
+    async def update_leave(self, l: LeaveRequest) -> None:
+        r = await self._session.get(LeaveRequestOrmModel, l.id)
+        if r is not None:
+            r.status, r.decided_by_user_id, r.decided_at = l.status.value, l.decided_by_user_id, l.decided_at
