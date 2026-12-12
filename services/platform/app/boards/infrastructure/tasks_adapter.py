@@ -59,6 +59,16 @@ class TasksTaskContextAdapter:
         except InvalidTaskStatusTransitionError as exc:
             raise TaskStatusRejectedError(str(exc)) from exc
 
+    async def check_task_status_change(self, *, task_id: UUID, status: str) -> None:
+        try:
+            tasks_status = TasksTaskStatus(status)
+        except ValueError as exc:
+            raise TaskStatusRejectedError(f"'{status}' is not a recognized task status") from exc
+        try:
+            await self._task_lifecycle_service.check_status_change(task_id=task_id, status=tasks_status)
+        except InvalidTaskStatusTransitionError as exc:
+            raise TaskStatusRejectedError(str(exc)) from exc
+
     async def list_assignee_ids(self, *, task_id: UUID) -> list[UUID]:
         assignments = await self._task_assignment_service.list_assignments(task_id=task_id)
         return [a.user_id for a in assignments]

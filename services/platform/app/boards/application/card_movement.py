@@ -68,8 +68,13 @@ class CardMovementService:
             if await uow.board_cards.get_by_task(board_id, task_id) is not None:
                 raise TaskAlreadyOnBoardError()
 
+            target_column = None
             if column_id is not None:
-                await self._assert_wip_limit_not_exceeded(uow, column_id, board_id=board.id)
+                target_column = await self._assert_wip_limit_not_exceeded(uow, column_id, board_id=board.id)
+                if target_column.mapped_task_status is not None:
+                    await self._tasks_context.check_task_status_change(
+                        task_id=task_id, status=target_column.mapped_task_status
+                    )
                 existing_cards = await uow.board_cards.list_for_column(column_id)
                 position = compute_position_between(existing_cards[-1].position if existing_cards else None, None)
             else:
@@ -89,7 +94,12 @@ class CardMovementService:
             await append_domain_events_to_outbox(uow.outbox, [event], org_id=board.org_id)
             await uow.commit()
             await self._dispatcher.dispatch(event)
-            return _to_dto(card)
+        # A card placed in a column takes that column's mapped status, as a move does.
+        if target_column is not None and target_column.mapped_task_status is not None:
+            await self._tasks_context.change_task_status(
+                task_id=task_id, actor_user_id=actor_user_id, status=target_column.mapped_task_status
+            )
+        return _to_dto(card)
 
     async def remove_task_from_board(self, *, card_id: EntityId, actor_user_id: UserId) -> None:
         async with self._uow_factory() as uow:
@@ -139,6 +149,12 @@ class CardMovementService:
                 target_column = await self._assert_wip_limit_not_exceeded(
                     uow, column_id, board_id=board.id
                 )
+                if target_column.mapped_task_status is not None:
+                    # Before anything changes: a move the task's workflow would reject
+                    # is refused whole (422), never left half-done.
+                    await self._tasks_context.check_task_status_change(
+                        task_id=card.task_id, status=target_column.mapped_task_status
+                    )
             if swimlane_id is not None:
                 swimlane = await uow.swimlanes.get_by_id(swimlane_id)
                 if swimlane is None or swimlane.board_id != board.id:
@@ -172,16 +188,14 @@ class CardMovementService:
 
             await self._dispatcher.dispatch(event)
 
-        # Status sync happens after the board-side transaction commits,
-        # via Tasks' own TaskLifecycleService (which enforces that
-        # context's configured workflow) — a rejected status transition
-        # there does not undo the successful board move; it's surfaced to
-        # the caller as a distinct, catchable error.
+        # Status sync after the board-side commit, via Tasks' own lifecycle service
+        # (which enforces the project's workflow). The transition was checked before
+        # the move; a rejection here can only come from a concurrent status change,
+        # and is surfaced as the same 422.
         if target_column is not None and target_column.mapped_task_status is not None:
-            try:
-                await self._tasks_context.change_task_status(task_id=card.task_id, actor_user_id=actor_user_id, status=target_column.mapped_task_status)
-            except TaskStatusRejectedError:
-                raise
+            await self._tasks_context.change_task_status(
+                task_id=card.task_id, actor_user_id=actor_user_id, status=target_column.mapped_task_status
+            )
 
         return _to_dto(card)
 

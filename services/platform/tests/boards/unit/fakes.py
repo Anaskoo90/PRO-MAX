@@ -250,6 +250,10 @@ class FakeTasksContext:
                 status=status, priority=existing.priority,
             )
 
+    async def check_task_status_change(self, *, task_id, status: str) -> None:
+        if status in self._reject_statuses:
+            raise TaskStatusRejectedError(f"'{status}' rejected by Tasks")
+
     async def list_assignee_ids(self, *, task_id) -> list:
         return self.assignee_ids.get(task_id, [])
 
