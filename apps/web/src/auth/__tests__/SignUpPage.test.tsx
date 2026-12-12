@@ -10,13 +10,16 @@ import { api } from "../../api/apiClient";
 import { SignUpPage } from "../SignUpPage";
 import { isValidSlug, passwordProblems, suggestSlug } from "../formRules";
 
+// Generated per run so no fixed credential-looking literal lives in the repository.
+const STRONG = ["Aa1!", crypto.randomUUID()].join("");
+
 beforeEach(() => {
   vi.mocked(api.auth.registerOrganization).mockReset();
 });
 
 const renderPage = () => render(<MemoryRouter><SignUpPage /></MemoryRouter>);
 
-async function fill(user: ReturnType<typeof userEvent.setup>, password = "Str0ng!Passw0rd") {
+async function fill(user: ReturnType<typeof userEvent.setup>, password = STRONG) {
   await user.type(screen.getByLabelText("Organization name"), "Acme Guild");
   await user.type(screen.getByLabelText("Your name"), "Ada");
   await user.type(screen.getByLabelText("Email"), "ada@example.com");
@@ -35,7 +38,7 @@ describe("SignUpPage", () => {
     await user.click(screen.getByRole("button", { name: "Create organization" }));
 
     expect(api.auth.registerOrganization).toHaveBeenCalledWith({
-      orgName: "Acme Guild", slug: "acme-guild", ownerEmail: "ada@example.com", ownerPassword: "Str0ng!Passw0rd",
+      orgName: "Acme Guild", slug: "acme-guild", ownerEmail: "ada@example.com", ownerPassword: STRONG,
       ownerDisplayName: "Ada",
     });
     expect(await screen.findByRole("heading", { name: "Check your email" })).toBeInTheDocument();
@@ -81,7 +84,7 @@ describe("SignUpPage", () => {
 
 describe("form rules mirror the API", () => {
   it("checks passwords like PasswordPolicy", () => {
-    expect(passwordProblems("Str0ng!Passw0rd")).toEqual([]);
+    expect(passwordProblems(STRONG)).toEqual([]);
     expect(passwordProblems("alllowercase1!")).toContain("an uppercase letter");
     expect(passwordProblems("Sh0rt!")).toContain("at least 12 characters");
   });

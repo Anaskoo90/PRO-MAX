@@ -35,7 +35,7 @@ API = os.environ.get("E2E_API", "http://127.0.0.1:8000")
 WEB = os.environ.get("E2E_WEB", "http://localhost:5173")
 BOT = {"X-GuildDesk-Bot-Secret": os.environ.get("E2E_BOT_SECRET", "dev-only-change-me")}
 MAIL = Path(os.environ.get("E2E_MAIL_DIR", "/tmp/guilddesk-e2e-mail"))
-PASSWORD = "E2e!Passw0rd-" + uuid.uuid4().hex[:6]
+PASSWORD = "Aa1!" + uuid.uuid4().hex  # generated per run; satisfies the password rules
 RUN = uuid.uuid4().hex[:8]
 # Discord snowflakes are unique across the whole database: derive this run's IDs from RUN.
 SNOWFLAKE = 1_300_000_000_000_000_000 + (int(RUN, 16) % 10**12) * 1000
@@ -166,7 +166,7 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
     sign_in(page, slug, owner_mail)
 
     # 2. Web-based Discord linking: a one-time setup code ...
-    page.get_by_role("link", name="Discord").click()
+    page.get_by_role("link", name="Discord", exact=True).click()
     page.get_by_role("button", name="Create setup code").click()
     code = page.locator("p").filter(has_text=re.compile(r"^[A-Za-z0-9-]{6,}$")).first.inner_text().strip()
 
@@ -223,7 +223,7 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
                         json={"closed_by_discord_user_id": "900000000000000002"}).status_code == 200
 
     # 4. The web dashboard shows the ticket, its whole conversation in order, and the attachment.
-    page.get_by_role("link", name="Tickets").click()
+    page.get_by_role("link", name="Tickets", exact=True).click()
     page.get_by_role("link", name="Refund for order 42").click()
     expect(page.get_by_role("heading", name=re.compile("Refund for order 42"))).to_be_visible()
     bodies = page.get_by_role("list", name="Conversation").locator("li p").all_inner_texts()
@@ -235,7 +235,7 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
     assert download.value.suggested_filename == "receipt.png"
 
     # 5. Category management: rename, then deactivate (confirmed).
-    page.get_by_role("link", name="Discord").click()
+    page.get_by_role("link", name="Discord", exact=True).click()
     categories = page.get_by_role("list", name=f"Ticket categories in E2E Server {RUN}")
     categories.get_by_role("button", name="Rename").click()
     categories.get_by_role("textbox").fill("Payments")
@@ -247,7 +247,7 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
 
     # 6. Team onboarding: invite (default role member), accept from the email, teammate signs in.
     mate_mail = f"mate-{RUN}@example.com"
-    page.get_by_role("link", name="Invitations").click()
+    page.get_by_role("link", name="Invitations", exact=True).click()
     expect(page.get_by_label("Role for invitation")).to_have_value(re.compile(".+"))
     assert page.get_by_label("Role for invitation").locator("option:checked").inner_text() == "member"
     page.get_by_label("Email to invite").fill(mate_mail)
@@ -264,7 +264,7 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
     mate.get_by_role("button", name="Accept invitation").click()
     expect(mate.get_by_role("heading", name="You're in")).to_be_visible()
     sign_in(mate, slug, mate_mail)
-    mate.get_by_role("link", name="Tickets").click()
+    mate.get_by_role("link", name="Tickets", exact=True).click()
     expect(mate.get_by_role("link", name="Refund for order 42")).to_be_visible()
 
     # 7. Isolation: a member of another organization cannot open this ticket.

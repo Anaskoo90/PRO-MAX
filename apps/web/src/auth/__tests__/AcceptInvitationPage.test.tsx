@@ -9,6 +9,9 @@ vi.mock("../../api/apiClient", () => ({ api: { auth: { acceptInvitation: vi.fn()
 import { api } from "../../api/apiClient";
 import { AcceptInvitationPage } from "../AcceptInvitationPage";
 
+// Generated per run so no fixed credential-looking literal lives in the repository.
+const STRONG = ["Aa1!", crypto.randomUUID()].join("");
+
 beforeEach(() => {
   vi.mocked(api.auth.acceptInvitation).mockReset();
   window.history.replaceState(null, "", "/accept-invitation?token=secret-token-123");
@@ -26,11 +29,11 @@ describe("AcceptInvitationPage", () => {
     expect(window.location.search).toBe("");
 
     await user.type(screen.getByLabelText("Your name"), "New");
-    await user.type(screen.getByLabelText("Password"), "Str0ng!Passw0rd");
-    await user.type(screen.getByLabelText("Confirm password"), "Str0ng!Passw0rd");
+    await user.type(screen.getByLabelText("Password"), STRONG);
+    await user.type(screen.getByLabelText("Confirm password"), STRONG);
     await user.click(screen.getByRole("button", { name: "Accept invitation" }));
 
-    expect(api.auth.acceptInvitation).toHaveBeenCalledWith("secret-token-123", "Str0ng!Passw0rd", "New");
+    expect(api.auth.acceptInvitation).toHaveBeenCalledWith("secret-token-123", STRONG, "New");
     expect(await screen.findByRole("heading", { name: "You're in" })).toBeInTheDocument();
   });
 
@@ -42,8 +45,8 @@ describe("AcceptInvitationPage", () => {
     renderPage();
 
     await user.type(screen.getByLabelText("Your name"), "New");
-    await user.type(screen.getByLabelText("Password"), "Str0ng!Passw0rd");
-    await user.type(screen.getByLabelText("Confirm password"), "Str0ng!Passw0rd");
+    await user.type(screen.getByLabelText("Password"), STRONG);
+    await user.type(screen.getByLabelText("Confirm password"), STRONG);
     await user.click(screen.getByRole("button", { name: "Accept invitation" }));
 
     expect(await screen.findByText("This invitation is no longer valid")).toBeInTheDocument();
