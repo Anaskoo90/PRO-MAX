@@ -266,3 +266,43 @@ class OrderOrmModel(TicketSystemBase):
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    commission_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    commission_amount = mapped_column(Numeric(12, 2), nullable=True)
+    commission_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+
+
+class CommissionRuleOrmModel(TicketSystemBase):
+    __tablename__ = "commission_rules"
+    __table_args__ = (
+        CheckConstraint("kind IN ('percent','fixed')", name="ck_commission_rules_kind"),
+        CheckConstraint("value >= 0", name="ck_commission_rules_value"),
+        CheckConstraint("kind <> 'percent' OR value <= 100", name="ck_commission_rules_percent"),
+        CheckConstraint("kind <> 'fixed' OR currency ~ '^[A-Z]{3}$'", name="ck_commission_rules_currency"),
+        {"schema": "ticket_system"},
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    value = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    updated_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CommissionApprovalOrmModel(TicketSystemBase):
+    """A manager's approval of one person's statement for one month, with the totals approved."""
+
+    __tablename__ = "commission_approvals"
+    __table_args__ = (
+        CheckConstraint("month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'", name="ck_commission_approvals_month"),
+        {"schema": "ticket_system"},
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    totals = mapped_column(JSONB, nullable=False)
+    approved_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

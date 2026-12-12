@@ -117,6 +117,12 @@ export function OrderPage() {
             </label>
           </div>
           <p className={styles.muted}><T>Payments are only recorded here. GuildDesk never charges or moves money.</T></p>
+          {o.commission_amount && o.commission_user_id && (
+            <p aria-label="Recorded commission">
+              {tr("Commission")}: {formatMoney(o.commission_amount, o.commission_currency ?? o.currency)} ·{" "}
+              {members.find((m) => m.id === o.commission_user_id)?.display_name ?? ""}
+            </p>
+          )}
         </section>
         <section className={styles.section} aria-label="Order details">
           <h2><T>Details</T></h2>

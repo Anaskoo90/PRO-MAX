@@ -58,6 +58,10 @@ class OrderResponse(BaseModel):
     created_by_user_id: UUID
     created_at: datetime
     updated_at: datetime
+    paid_at: datetime | None = None
+    commission_user_id: UUID | None = None
+    commission_amount: str | None = None
+    commission_currency: str | None = None
 
 
 def _to_response(dto: OrderDTO) -> OrderResponse:
@@ -66,7 +70,10 @@ def _to_response(dto: OrderDTO) -> OrderResponse:
         customer_discord_user_id=dto.customer_discord_user_id, title=dto.title, amount=f"{dto.amount:.2f}",
         currency=dto.currency, payment_status=dto.payment_status, fulfillment_status=dto.fulfillment_status,
         assignee_user_id=dto.assignee_user_id, notes=dto.notes, created_by_user_id=dto.created_by_user_id,
-        created_at=dto.created_at, updated_at=dto.updated_at,
+        created_at=dto.created_at, updated_at=dto.updated_at, paid_at=dto.paid_at,
+        commission_user_id=dto.commission_user_id,
+        commission_amount=f"{dto.commission_amount:.2f}" if dto.commission_amount is not None else None,
+        commission_currency=dto.commission_currency,
     )
 
 

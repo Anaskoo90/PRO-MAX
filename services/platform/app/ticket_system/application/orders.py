@@ -38,6 +38,10 @@ class OrderDTO:
     created_by_user_id: UUID
     created_at: datetime
     updated_at: datetime
+    paid_at: datetime | None = None
+    commission_user_id: UUID | None = None
+    commission_amount: Decimal | None = None
+    commission_currency: str | None = None
 
 
 def _to_dto(order: Order) -> OrderDTO:
@@ -47,7 +51,8 @@ def _to_dto(order: Order) -> OrderDTO:
         currency=order.currency, payment_status=order.payment_status.value,
         fulfillment_status=order.fulfillment_status.value, assignee_user_id=order.assignee_user_id,
         notes=order.notes, created_by_user_id=order.created_by_user_id, created_at=order.created_at,
-        updated_at=order.updated_at,
+        updated_at=order.updated_at, paid_at=order.paid_at, commission_user_id=order.commission_user_id,
+        commission_amount=order.commission_amount, commission_currency=order.commission_currency,
     )
 
 
@@ -153,6 +158,15 @@ class OrderService:
             if ticket_id is not _UNSET:
                 customer = await self._ticket_customer(uow, org_id=org_id, ticket_id=ticket_id)  # type: ignore[arg-type]
                 order.link_ticket(ticket_id, customer)  # type: ignore[arg-type]
+            if (
+                "payment_status" in order.changes and order.payment_status.value == "received"
+                and order.commission_user_id is None and order.assignee_user_id is not None
+            ):
+                # Snapshot the handler's commission with their rule as it is now.
+                rule = await uow.commissions.get_rule(org_id, order.assignee_user_id)
+                if rule is not None:
+                    amount, currency = rule.commission_for(amount=order.amount, currency=order.currency)
+                    order.record_commission(user_id=order.assignee_user_id, amount=amount, currency=currency)
             if order.changes:
                 await uow.orders.update(order)
                 await uow.audit_logs.add(

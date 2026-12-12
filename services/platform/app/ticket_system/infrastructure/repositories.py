@@ -17,8 +17,11 @@ from app.ticket_system.domain.entities import (
     TicketMessage,
 )
 from app.ticket_system.infrastructure import mappers
+from app.ticket_system.domain.commissions import CommissionKind, CommissionRule
 from app.ticket_system.domain.orders import FulfillmentStatus, Order, PaymentStatus
 from app.ticket_system.infrastructure.orm_models import (
+    CommissionApprovalOrmModel,
+    CommissionRuleOrmModel,
     OrderNumberSequenceOrmModel,
     OrderOrmModel,
     TicketAttachmentOrmModel,
@@ -396,6 +399,7 @@ class SqlAlchemyTicketAuditLogRepository:
 _ORDER_FIELDS = (
     "id", "org_id", "order_number", "ticket_id", "customer_discord_user_id", "title", "amount", "currency",
     "assignee_user_id", "notes", "created_by_user_id", "created_at", "updated_at",
+    "paid_at", "commission_user_id", "commission_amount", "commission_currency",
 )
 
 
@@ -411,7 +415,8 @@ class SqlAlchemyOrderRepository:
             currency=row.currency, payment_status=PaymentStatus(row.payment_status),
             fulfillment_status=FulfillmentStatus(row.fulfillment_status), assignee_user_id=row.assignee_user_id,
             notes=row.notes, created_by_user_id=row.created_by_user_id, created_at=row.created_at,
-            updated_at=row.updated_at,
+            updated_at=row.updated_at, paid_at=row.paid_at, commission_user_id=row.commission_user_id,
+            commission_amount=row.commission_amount, commission_currency=row.commission_currency,
         )
 
     async def next_order_number(self, org_id) -> int:
@@ -452,6 +457,17 @@ class SqlAlchemyOrderRepository:
         rows = (await self._session.execute(stmt)).scalars().all()
         return [self._to_domain(r) for r in rows], total
 
+    async def paid_in(self, *, org_id, start, end, user_id=None) -> list[Order]:
+        """Orders whose payment was received in [start, end) with a recorded commission."""
+        conditions = [
+            OrderOrmModel.org_id == org_id, OrderOrmModel.paid_at >= start, OrderOrmModel.paid_at < end,
+            OrderOrmModel.commission_user_id.is_not(None),
+        ]
+        if user_id is not None:
+            conditions.append(OrderOrmModel.commission_user_id == user_id)
+        stmt = select(OrderOrmModel).where(*conditions).order_by(OrderOrmModel.paid_at, OrderOrmModel.order_number)
+        return [self._to_domain(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
     async def add(self, order: Order) -> None:
         self._session.add(
             OrderOrmModel(
@@ -468,3 +484,55 @@ class SqlAlchemyOrderRepository:
             setattr(row, name, getattr(order, name))
         row.payment_status = order.payment_status.value
         row.fulfillment_status = order.fulfillment_status.value
+
+
+class SqlAlchemyCommissionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _rule(row: CommissionRuleOrmModel) -> CommissionRule:
+        return CommissionRule(
+            org_id=row.org_id, user_id=row.user_id, kind=CommissionKind(row.kind), value=row.value,
+            currency=row.currency, updated_by_user_id=row.updated_by_user_id, updated_at=row.updated_at,
+        )
+
+    async def get_rule(self, org_id, user_id) -> CommissionRule | None:
+        row = await self._session.get(CommissionRuleOrmModel, (org_id, user_id))
+        return self._rule(row) if row else None
+
+    async def list_rules(self, org_id) -> list[CommissionRule]:
+        stmt = select(CommissionRuleOrmModel).where(CommissionRuleOrmModel.org_id == org_id)
+        return [self._rule(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def save_rule(self, rule: CommissionRule) -> None:
+        row = await self._session.get(CommissionRuleOrmModel, (rule.org_id, rule.user_id))
+        if row is None:
+            self._session.add(CommissionRuleOrmModel(
+                org_id=rule.org_id, user_id=rule.user_id, kind=rule.kind.value, value=rule.value,
+                currency=rule.currency, updated_by_user_id=rule.updated_by_user_id, updated_at=rule.updated_at,
+            ))
+        else:
+            row.kind, row.value, row.currency = rule.kind.value, rule.value, rule.currency
+            row.updated_by_user_id, row.updated_at = rule.updated_by_user_id, rule.updated_at
+
+    async def delete_rule(self, org_id, user_id) -> None:
+        row = await self._session.get(CommissionRuleOrmModel, (org_id, user_id))
+        if row is not None:
+            await self._session.delete(row)
+
+    async def list_approvals(self, org_id, month: str) -> dict:
+        stmt = select(CommissionApprovalOrmModel).where(
+            CommissionApprovalOrmModel.org_id == org_id, CommissionApprovalOrmModel.month == month
+        )
+        return {r.user_id: r for r in (await self._session.execute(stmt)).scalars().all()}
+
+    async def approve(self, *, org_id, user_id, month: str, totals: dict, approved_by, approved_at) -> None:
+        row = await self._session.get(CommissionApprovalOrmModel, (org_id, user_id, month))
+        if row is None:
+            self._session.add(CommissionApprovalOrmModel(
+                org_id=org_id, user_id=user_id, month=month, totals=totals,
+                approved_by_user_id=approved_by, approved_at=approved_at,
+            ))
+        else:
+            row.totals, row.approved_by_user_id, row.approved_at = totals, approved_by, approved_at

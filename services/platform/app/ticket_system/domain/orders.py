@@ -104,6 +104,10 @@ class Order:
     assignee_user_id: UserId | None = None
     notes: str = ""
     customer_discord_user_id: str | None = None
+    paid_at: datetime | None = None
+    commission_user_id: UserId | None = None
+    commission_amount: Decimal | None = None
+    commission_currency: str | None = None
     changes: list[str] = field(default_factory=list, repr=False)
 
     @classmethod
@@ -153,8 +157,24 @@ class Order:
             return
         if target == PaymentStatus.REFUNDED and self.payment_status != PaymentStatus.RECEIVED:
             raise InvalidOrderError("Only a received payment can be marked as refunded")
+        previous = self.payment_status
         self.payment_status = target
+        if target == PaymentStatus.RECEIVED and previous == PaymentStatus.PENDING:
+            self.paid_at = utcnow()
+        elif target == PaymentStatus.PENDING:
+            self.paid_at = None
+            self.clear_commission()
         self._changed("payment_status")
+
+    def record_commission(self, *, user_id: UserId, amount: Decimal, currency: str) -> None:
+        """Snapshot of the handler's commission when the payment is received."""
+        self.commission_user_id, self.commission_amount, self.commission_currency = user_id, amount, currency
+        self._changed("commission")
+
+    def clear_commission(self) -> None:
+        if self.commission_user_id is not None:
+            self.commission_user_id = self.commission_amount = self.commission_currency = None
+            self._changed("commission")
 
     def set_fulfillment_status(self, status: str) -> None:
         try:
