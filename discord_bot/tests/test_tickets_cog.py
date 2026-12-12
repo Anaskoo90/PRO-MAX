@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 
 from discord_bot.cogs.tickets import TicketsCog
+from discord_bot.services.ticket_sync import TicketMessageSync
 from discord_bot.services.api_client import (
     TicketAttachmentResult,
     TicketCategoriesResult,
@@ -36,6 +37,7 @@ def _bot() -> MagicMock:
             ),
         )
     )
+    bot.ticket_sync = TicketMessageSync(bot.api_client, retry_delays=())
     return bot
 
 
@@ -146,6 +148,7 @@ async def test_human_ticket_channel_message_is_archived() -> None:
         body="Need help",
         author_discord_user_id="333",
         discord_message_id="444",
+        sent_at=None,
     )
 
 

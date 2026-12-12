@@ -51,6 +51,15 @@ class CreateTicketMessageViaBotRequest(BaseModel):
     author_discord_user_id: str = Field(min_length=1, max_length=64)
     discord_message_id: str = Field(min_length=1, max_length=64)
     is_internal: bool = False
+    # Discord's own send time, sent when a message is replayed after an outage so the
+    # transcript keeps its order. Timezone-aware; bounded server-side.
+    sent_at: datetime | None = None
+
+
+class OpenTicketSyncStateResponse(BaseModel):
+    ticket_id: UUID
+    discord_channel_id: str
+    last_discord_message_id: str | None
 
 
 class TicketResponse(BaseModel):

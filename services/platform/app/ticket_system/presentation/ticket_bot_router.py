@@ -26,6 +26,7 @@ from app.ticket_system.presentation.schemas import (
     CreateTicketCategoryRequest,
     CreateTicketMessageViaBotRequest,
     CreateTicketViaBotRequest,
+    OpenTicketSyncStateResponse,
     TicketAttachmentResponse,
     TicketCategoryResponse,
     TicketMessageResponse,
@@ -160,6 +161,7 @@ async def add_ticket_message_via_bot(
         author_discord_user_id=request.author_discord_user_id,
         discord_message_id=request.discord_message_id,
         is_internal=request.is_internal,
+        sent_at=request.sent_at,
     )
     return DataResponse(data=_to_message_response(message))
 
@@ -181,6 +183,7 @@ async def add_ticket_message_by_channel_via_bot(
         author_discord_user_id=request.author_discord_user_id,
         discord_message_id=request.discord_message_id,
         is_internal=request.is_internal,
+        sent_at=request.sent_at,
     )
     return DataResponse(data=_to_message_response(message))
 
@@ -301,3 +304,17 @@ async def create_ticket_category_via_bot(
         staff_discord_role_ids=request.staff_discord_role_ids,
     )
     return DataResponse(data=_to_category_response(category))
+
+
+@router.get(
+    "/discord/guilds/{discord_guild_id}/active-tickets",
+    response_model=DataResponse[list[OpenTicketSyncStateResponse]],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def list_active_tickets_for_sync_via_bot(
+    discord_guild_id: str,
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[list[OpenTicketSyncStateResponse]]:
+    """The bot's backfill checkpoint: which ticket channels to re-read, and from which message."""
+    states = await service.active_ticket_sync_state_from_bot(discord_guild_id=discord_guild_id)
+    return DataResponse(data=[OpenTicketSyncStateResponse(**state) for state in states])

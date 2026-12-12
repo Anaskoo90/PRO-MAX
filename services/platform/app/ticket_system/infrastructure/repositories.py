@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import Numeric, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +106,21 @@ class SqlAlchemyTicketRepository:
 
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.ticket_to_domain(r) for r in rows], total
+
+    async def list_active_for_guild(self, org_id: OrgId, discord_guild_id: str, *, limit: int = 500) -> list[Ticket]:
+        """Open and claimed tickets of one organization in one Discord guild (the bot's backfill set)."""
+        stmt = (
+            select(TicketOrmModel)
+            .where(
+                TicketOrmModel.org_id == org_id,
+                TicketOrmModel.discord_guild_id == discord_guild_id,
+                TicketOrmModel.status.in_(("open", "claimed")),
+            )
+            .order_by(TicketOrmModel.created_at.asc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [mappers.ticket_to_domain(r) for r in rows]
 
     async def next_ticket_number(self, org_id: OrgId) -> int:
         """Atomic upsert-and-increment: a fresh org starts at 1; each
@@ -218,6 +233,29 @@ class SqlAlchemyTicketMessageRepository:
 
     async def add(self, message: TicketMessage) -> None:
         self._session.add(mappers.ticket_message_to_orm(message))
+
+    async def last_discord_message_ids(self, ticket_ids: list[EntityId]) -> dict[EntityId, str]:
+        """Highest stored Discord message ID per ticket. Discord IDs are snowflakes that grow with
+        time, so the numeric maximum is the newest message the archive already holds."""
+        if not ticket_ids:
+            return {}
+        stmt = (
+            select(
+                TicketMessageOrmModel.ticket_id,
+                func.max(func.cast(TicketMessageOrmModel.discord_message_id, Numeric)),
+            )
+            .where(
+                TicketMessageOrmModel.ticket_id.in_(ticket_ids),
+                TicketMessageOrmModel.discord_message_id.is_not(None),
+                TicketMessageOrmModel.discord_message_id.regexp_match("^[0-9]+$"),
+            )
+            .group_by(TicketMessageOrmModel.ticket_id)
+        )
+        return {
+            EntityId(ticket_id): str(int(max_id))
+            for ticket_id, max_id in (await self._session.execute(stmt)).all()
+            if max_id is not None
+        }
 
     async def add_idempotent(
         self, message: TicketMessage

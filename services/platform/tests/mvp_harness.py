@@ -85,15 +85,17 @@ class Grants:
             await uow.commit()
 
 
-async def make_ticket(database_url: str, org_id: OrgId, *, title: str = "QA ticket") -> Ticket:
+async def make_ticket(
+    database_url: str, org_id: OrgId, *, title: str = "QA ticket", guild_id: str | None = None
+) -> Ticket:
     """A ticket stored directly in `org_id` (removed with the organization by the harness)."""
     engine = create_async_engine(database_url)
     try:
         async with TicketUnitOfWork(async_sessionmaker(engine, expire_on_commit=False)) as uow:
             number = await uow.tickets.next_ticket_number(org_id)
             ticket = Ticket.create(
-                org_id=org_id, discord_guild_id=f"g-{uuid.uuid4().hex[:12]}", ticket_number=number,
-                discord_channel_id=f"c-{uuid.uuid4().hex[:12]}", title=title,
+                org_id=org_id, discord_guild_id=guild_id or f"g-{uuid.uuid4().hex[:12]}", ticket_number=number,
+                discord_channel_id=f"{uuid.uuid4().int % 10**18:018d}", title=title,
                 opener=TicketActor(discord_user_id="900000000000000001"),
             )
             await uow.tickets.add(ticket)
