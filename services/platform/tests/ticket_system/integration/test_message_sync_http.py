@@ -121,3 +121,53 @@ async def test_the_checkpoint_never_shows_another_guilds_tickets(http_env) -> No
     unlinked = await http_env.client.get(f"{API}/discord/guilds/999999999999999999/active-tickets", headers=_bot())
     assert unlinked.status_code in (403, 404, 422), unlinked.text  # 422 = guild not linked, as on every bot route
     assert guild_a != guild_b
+
+
+async def test_attachments_are_served_only_to_the_owning_organization_and_never_inline(http_env) -> None:
+    from tests.mvp_harness import Grants
+
+    owner, _guild, ticket = await _linked_ticket(http_env, "attown")
+    attach_url = f"{API}/discord/tickets/by-channel/{ticket.discord_channel_id}/attachments"
+    html = await http_env.client.post(
+        attach_url,
+        data={"uploaded_by_discord_user_id": "900000000000000001", "discord_attachment_id": "1400000000000000002"},
+        files={"file": ("page.html", b"<script>alert(1)</script>", "text/html")},
+        headers=_bot(),
+    )
+    assert html.status_code == 422, html.text  # active content types are refused outright
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+    )
+    upload = await http_env.client.post(
+        attach_url,
+        data={"uploaded_by_discord_user_id": "900000000000000001", "discord_attachment_id": "1400000000000000001"},
+        files={"file": ("receipt.png", png, "image/png")},
+        headers=_bot(),
+    )
+    assert upload.status_code == 201, upload.text
+    attachment_id = upload.json()["data"]["id"]
+    grants = Grants(http_env)
+    try:
+        own = await grants.grant_and_login(owner, [("ticket", "read")])
+        url = f"{API}/organizations/{owner.org_id}/tickets/{ticket.id}/attachments/{attachment_id}/content"
+        mine = await http_env.client.get(url, headers=own)
+        assert mine.status_code == 200, mine.text
+        assert mine.headers["content-disposition"].startswith("attachment;")
+        assert mine.headers["x-content-type-options"] == "nosniff"
+        assert "sandbox" in mine.headers["content-security-policy"]
+
+        intruder = await http_env.create_tenant("attother")
+        theirs = await grants.grant_and_login(intruder, [("ticket", "read")])
+        for org in (intruder.org_id, owner.org_id):
+            stolen = await http_env.client.get(
+                f"{API}/organizations/{org}/tickets/{ticket.id}/attachments/{attachment_id}/content", headers=theirs
+            )
+            assert stolen.status_code in (403, 404), stolen.text
+            assert png[:8] not in stolen.content
+        malformed = await http_env.client.get(
+            f"{API}/organizations/{owner.org_id}/tickets/{ticket.id}/attachments/not-a-uuid/content", headers=own
+        )
+        assert malformed.status_code == 404
+    finally:
+        await grants.cleanup()
