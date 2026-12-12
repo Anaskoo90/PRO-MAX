@@ -38,8 +38,24 @@ interface I18nValue {
 let currentLanguage: Language = "en";
 
 /** Translates outside JSX text too: tr("Orders"). */
+// English text for internal keys (statuses with a prefix); everything else is already English.
+const EN: Record<string, string> = {
+  sprint_planned: "Planned",
+  sprint_active: "Active",
+  sprint_completed: "Completed",
+  sprint_cancelled: "Cancelled",
+  leave_pending: "Pending",
+  leave_approved: "Approved",
+  leave_rejected: "Rejected",
+  leave_cancelled: "Cancelled",
+  group_none: "Nothing",
+  group_assignee: "Assignee",
+  group_priority: "Priority",
+  group_label: "Label",
+};
+
 export function tr(text: string): string {
-  return currentLanguage === "ar" ? (AR[text] ?? text) : text;
+  return currentLanguage === "ar" ? (AR[text] ?? EN[text] ?? text) : (EN[text] ?? text);
 }
 
 /** Locale for dates and times: Arabic (Egypt) in Arabic, the browser's own otherwise. */
@@ -75,7 +91,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     () => ({
       language,
       setLanguage,
-      t: (text: string) => (language === "ar" ? (AR[text] ?? text) : text),
+      t: (text: string) => (language === "ar" ? (AR[text] ?? EN[text] ?? text) : (EN[text] ?? text)),
     }),
     [language, setLanguage],
   );
