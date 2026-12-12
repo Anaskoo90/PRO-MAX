@@ -32,7 +32,18 @@ if [[ "$existing" != "0" ]]; then
   exit 2
 fi
 
-pg_restore --no-owner --no-privileges --exit-on-error --dbname="$PGDATABASE" "$dump"
+server_num="$(psql -XAtq -c 'SHOW server_version_num')"
+tool_major="$(pg_restore --version | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+if [ "${RESTORE_VIA_PSQL:-0}" = 1 ] || { [ "$tool_major" -ge 17 ] && [ "$server_num" -lt 170000 ]; }; then
+  # pg_restore 17+ emits "SET transaction_timeout", which a pre-17 server rejects. Restore through
+  # psql in one transaction, dropping only that session setting; any other error still stops it.
+  echo "pg_restore $tool_major is newer than the server ($server_num); restoring via psql" >&2
+  pg_restore --no-owner --no-privileges --file=- "$dump" \
+    | sed '/^SET transaction_timeout = /d' \
+    | psql -X -q -v ON_ERROR_STOP=1 --single-transaction >/dev/null
+else
+  pg_restore --no-owner --no-privileges --exit-on-error --dbname="$PGDATABASE" "$dump"
+fi
 echo "restore ok"
 
 counts_sql="

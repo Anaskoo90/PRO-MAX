@@ -61,7 +61,8 @@ def _run(script: str, *args: str, env: dict) -> subprocess.CompletedProcess:
     )
 
 
-def test_backup_then_restore_verifies_revision_tables_and_row_counts(tmp_path, target_db) -> None:
+@pytest.mark.parametrize("via_psql", ["0", "1"], ids=["pg_restore", "psql-for-older-servers"])
+def test_backup_then_restore_verifies_revision_tables_and_row_counts(tmp_path, target_db, via_psql) -> None:
     backup = _run("backup.sh", str(tmp_path), env={"BACKUP_DATABASE_URL": SOURCE})
     assert backup.returncode == 0, backup.stderr
     dump = next(tmp_path.glob("guilddesk-*.dump"))
