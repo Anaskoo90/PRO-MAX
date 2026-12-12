@@ -110,7 +110,9 @@ async def test_task_read_denies_cross_tenant_and_allows_same_tenant(context) -> 
         project_id=project_id, org_id=org_id, actor_user_id=actor_id, title="Tenant task"
     )
 
-    with pytest.raises(ProjectNotAccessibleError):
+    # Cross-tenant reads are refused as "not found" (404), so the task's existence is not
+    # revealed (issue #51).
+    with pytest.raises(TaskNotFoundError):
         await service.get_for_actor(
             task_id=task.id, org_id=OrgId(new_uuid7()), user_id=actor_id
         )
@@ -136,3 +138,16 @@ async def test_new_task_starts_in_the_project_workflows_first_status(context) ->
     task = await service.create_task(project_id=project_id, org_id=org_id, actor_user_id=actor_id, title="Demo")
 
     assert task.status == "todo"  # not "backlog", which this workflow does not have
+
+
+@pytest.mark.asyncio
+async def test_another_organizations_task_is_not_found_rather_than_forbidden(context) -> None:
+    uow, project_context, project_id, org_id, actor_id = context
+    service = _make_service(uow, project_context)
+    task = await service.create_task(project_id=project_id, org_id=org_id, actor_user_id=actor_id, title="Private")
+
+    other_org = OrgId(new_uuid7())
+    with pytest.raises(TaskNotFoundError):
+        await service.get_for_actor(task_id=task.id, org_id=other_org, user_id=actor_id)
+    with pytest.raises(TaskNotFoundError):
+        await service.assert_task_belongs_to_org(task_id=task.id, org_id=other_org)

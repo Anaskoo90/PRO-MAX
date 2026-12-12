@@ -117,6 +117,15 @@
   min-height: 160px;
 }
 
+.column[data-drop-target="true"] {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -4px;
+}
+
+.card[draggable="true"] {
+  cursor: grab;
+}
+
 .column h3 {
   font-size: 14px;
   display: flex;

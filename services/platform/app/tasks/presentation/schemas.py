@@ -156,3 +156,22 @@ class WorkflowDefinitionResponse(BaseModel):
     name: str
     statuses: list[str]
     transitions: dict[str, list[str]]
+
+
+class CreateTaskCommentRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+    mentioned_user_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class UpdateTaskCommentRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+
+class TaskCommentResponse(BaseModel):
+    id: UUID
+    task_id: UUID
+    author_user_id: UUID
+    body: str
+    created_at: datetime
+    edited_at: datetime | None
+    is_deleted: bool

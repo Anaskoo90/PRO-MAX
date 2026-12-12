@@ -33,6 +33,7 @@ from app.projects.composition import ProjectsModule
 from app.projects.infrastructure.identity_adapter import IdentityUserDirectoryAdapter
 from app.tasks.application.label_management import LabelService
 from app.tasks.application.task_assignment import TaskAssignmentService
+from app.tasks.application.task_comments import TaskCommentService
 from app.tasks.application.task_lifecycle import TaskLifecycleService
 from app.tasks.application.task_management import TaskService
 from app.tasks.application.task_ordering import TaskOrderingService
@@ -46,6 +47,7 @@ from app.tasks.infrastructure.seed_data import TASKS_PERMISSION_CATALOG
 from app.tasks.infrastructure.unit_of_work import TasksUnitOfWork
 from app.tasks.presentation import (
     assignment_router,
+    comments_router,
     deps,
     labels_router,
     ordering_router,
@@ -105,6 +107,10 @@ class TasksModule:
             project_context=project_context, notification_dispatcher=self.notification_dispatcher,
             user_directory=user_directory,
         )
+        self.task_comment_service = TaskCommentService(
+            uow_factory=uow_factory, permission_checker=permission_checker, project_context=project_context,
+            notification_dispatcher=self.notification_dispatcher, user_directory=user_directory,
+        )
         self.label_service = LabelService(
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             project_context=project_context,
@@ -146,6 +152,7 @@ class TasksModule:
         container.register_instance(TaskLifecycleService, self.task_lifecycle_service)
         container.register_instance(TaskSchedulingService, self.task_scheduling_service)
         container.register_instance(TaskAssignmentService, self.task_assignment_service)
+        container.register_instance(TaskCommentService, self.task_comment_service)
         container.register_instance(LabelService, self.label_service)
         container.register_instance(TaskRelationshipService, self.task_relationship_service)
         container.register_instance(TaskOrderingService, self.task_ordering_service)
@@ -157,6 +164,7 @@ class TasksModule:
     def mount(self, app: FastAPI) -> None:
         app.include_router(tasks_router.router)
         app.include_router(assignment_router.router)
+        app.include_router(comments_router.router)
         app.include_router(labels_router.router)
         app.include_router(relationships_router.router)
         app.include_router(ordering_router.router)
@@ -167,6 +175,7 @@ class TasksModule:
         app.dependency_overrides[deps.get_task_lifecycle_service] = lambda: self.task_lifecycle_service
         app.dependency_overrides[deps.get_task_scheduling_service] = lambda: self.task_scheduling_service
         app.dependency_overrides[deps.get_task_assignment_service] = lambda: self.task_assignment_service
+        app.dependency_overrides[deps.get_task_comment_service] = lambda: self.task_comment_service
         app.dependency_overrides[deps.get_label_service] = lambda: self.label_service
         app.dependency_overrides[deps.get_task_relationship_service] = lambda: self.task_relationship_service
         app.dependency_overrides[deps.get_task_ordering_service] = lambda: self.task_ordering_service

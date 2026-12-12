@@ -92,7 +92,9 @@ class TaskService:
     async def assert_task_belongs_to_org(self, *, task_id: EntityId, org_id: OrgId) -> None:
         async with self._uow_factory() as uow:
             task = await uow.tasks.get_by_id(task_id)
-            if task is None:
+            # Another organization's task is "not found", never "forbidden": a 403 would
+            # confirm that the ID exists (issue #51).
+            if task is None or task.org_id != org_id:
                 raise TaskNotFoundError(task_id)
             await self._authorization.assert_project_accessible(project_id=task.project_id, org_id=org_id)
 
@@ -102,7 +104,7 @@ class TaskService:
     async def assert_can_view_task(self, *, task_id: EntityId, org_id: OrgId, user_id: UserId) -> None:
         async with self._uow_factory() as uow:
             task = await uow.tasks.get_by_id(task_id)
-            if task is None:
+            if task is None or task.org_id != org_id:
                 raise TaskNotFoundError(task_id)
             await self._authorization.assert_can_view(
                 project_id=task.project_id, org_id=org_id, user_id=user_id
