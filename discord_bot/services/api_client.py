@@ -66,6 +66,8 @@ class ActiveTicketSyncState:
     ticket_id: str
     discord_channel_id: str
     last_discord_message_id: str | None
+    archived_discord_message_ids: frozenset[str] = frozenset()
+    archived_discord_attachment_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,6 +450,8 @@ class ApiClient:
                     ticket_id=str(row["ticket_id"]),
                     discord_channel_id=str(row["discord_channel_id"]),
                     last_discord_message_id=row.get("last_discord_message_id"),
+                    archived_discord_message_ids=frozenset(row.get("archived_discord_message_ids") or ()),
+                    archived_discord_attachment_ids=frozenset(row.get("archived_discord_attachment_ids") or ()),
                 )
                 for row in response.json()["data"]
             ],

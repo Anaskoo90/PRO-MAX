@@ -4,8 +4,9 @@
 - Replaying the same Discord message is idempotent: one stored message.
 - A replayed message keeps Discord's send time, bounded by the ticket's creation and now, so the
   transcript stays in order after an outage.
-- The active-tickets checkpoint lists each open ticket with its newest archived Discord message,
-  only for the guild's current organization, and only with the bot secret.
+- The active-tickets checkpoint lists each open ticket with its newest archived Discord message
+  and the Discord message and attachment IDs it holds, only for the guild's current
+  organization, and only with the bot secret.
 """
 
 from __future__ import annotations
@@ -93,6 +94,17 @@ async def test_the_checkpoint_lists_active_tickets_with_their_newest_message(htt
     await _post(http_env, ticket, "1300000000000000002", "a")
     await _post(http_env, ticket, "1300000000000000011", "b")  # numerically newest
     await _post(http_env, ticket, "1300000000000000009", "c")
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+    )
+    uploaded = await http_env.client.post(
+        f"{API}/discord/tickets/by-channel/{ticket.discord_channel_id}/attachments",
+        data={"uploaded_by_discord_user_id": "900000000000000001", "discord_attachment_id": "1400000000000000077"},
+        files={"file": ("shot.png", png, "image/png")},
+        headers=_bot(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
 
     response = await http_env.client.get(f"{API}/discord/guilds/{guild}/active-tickets", headers=_bot())
 
@@ -100,6 +112,12 @@ async def test_the_checkpoint_lists_active_tickets_with_their_newest_message(htt
     by_channel = {row["discord_channel_id"]: row for row in response.json()["data"]}
     assert by_channel[ticket.discord_channel_id]["last_discord_message_id"] == "1300000000000000011"
     assert by_channel[empty.discord_channel_id]["last_discord_message_id"] is None
+    assert sorted(by_channel[ticket.discord_channel_id]["archived_discord_message_ids"]) == [
+        "1300000000000000002", "1300000000000000009", "1300000000000000011",
+    ]
+    assert by_channel[ticket.discord_channel_id]["archived_discord_attachment_ids"] == ["1400000000000000077"]
+    assert by_channel[empty.discord_channel_id]["archived_discord_message_ids"] == []
+    assert by_channel[empty.discord_channel_id]["archived_discord_attachment_ids"] == []
 
 
 async def test_the_checkpoint_needs_the_bot_secret(http_env) -> None:

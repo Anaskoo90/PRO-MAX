@@ -60,6 +60,8 @@ class OpenTicketSyncStateResponse(BaseModel):
     ticket_id: UUID
     discord_channel_id: str
     last_discord_message_id: str | None
+    archived_discord_message_ids: list[str] = Field(default_factory=list)
+    archived_discord_attachment_ids: list[str] = Field(default_factory=list)
 
 
 class TicketResponse(BaseModel):

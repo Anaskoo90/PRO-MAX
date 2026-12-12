@@ -36,6 +36,26 @@ _SORTABLE_COLUMNS = {
 }
 
 
+async def _recent_discord_ids(session, model, id_column, ticket_ids, per_ticket):
+    """Newest `per_ticket` Discord IDs stored per ticket (the bot's backfill skips these)."""
+    if not ticket_ids:
+        return {}
+    ranked = (
+        select(
+            model.ticket_id.label("ticket_id"),
+            id_column.label("discord_id"),
+            func.row_number().over(partition_by=model.ticket_id, order_by=model.created_at.desc()).label("rank"),
+        )
+        .where(model.ticket_id.in_(ticket_ids), id_column.is_not(None))
+        .subquery()
+    )
+    stmt = select(ranked.c.ticket_id, ranked.c.discord_id).where(ranked.c.rank <= per_ticket)
+    found: dict[EntityId, list[str]] = {}
+    for ticket_id, discord_id in (await session.execute(stmt)).all():
+        found.setdefault(EntityId(ticket_id), []).append(str(discord_id))
+    return found
+
+
 class SqlAlchemyTicketRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -257,6 +277,13 @@ class SqlAlchemyTicketMessageRepository:
             if max_id is not None
         }
 
+    async def recent_discord_message_ids(
+        self, ticket_ids: list[EntityId], *, per_ticket: int = 1000
+    ) -> dict[EntityId, list[str]]:
+        return await _recent_discord_ids(
+            self._session, TicketMessageOrmModel, TicketMessageOrmModel.discord_message_id, ticket_ids, per_ticket
+        )
+
     async def add_idempotent(
         self, message: TicketMessage
     ) -> tuple[TicketMessage, bool]:
@@ -295,6 +322,14 @@ class SqlAlchemyTicketMessageRepository:
 class SqlAlchemyTicketAttachmentRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def recent_discord_attachment_ids(
+        self, ticket_ids: list[EntityId], *, per_ticket: int = 1000
+    ) -> dict[EntityId, list[str]]:
+        return await _recent_discord_ids(
+            self._session, TicketAttachmentOrmModel, TicketAttachmentOrmModel.discord_attachment_id, ticket_ids,
+            per_ticket,
+        )
 
     async def get_by_id(
         self, attachment_id: EntityId

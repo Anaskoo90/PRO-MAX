@@ -174,19 +174,26 @@ class TicketLifecycleService:
 
     async def active_ticket_sync_state_from_bot(self, *, discord_guild_id: str) -> list[dict]:
         """For the bot's backfill: each open or claimed ticket in this guild with the newest
-        Discord message already archived. The guild's current organization link is the boundary,
-        as for every bot route: a relinked guild never sees the old organization's tickets."""
+        Discord message already archived, and the Discord message and attachment IDs it already
+        holds (newest 1000 of each), so the bot can fill gaps behind the newest message too.
+        The guild's current organization link is the boundary, as for every bot route: a
+        relinked guild never sees the old organization's tickets."""
         org_id = await self._guild_resolver.resolve_org_id(discord_guild_id=discord_guild_id)
         if org_id is None:
             raise GuildNotLinkedForTicketsError(discord_guild_id)
         async with self._uow_factory() as uow:
             tickets = await uow.tickets.list_active_for_guild(OrgId(org_id), discord_guild_id)
-            last_ids = await uow.ticket_messages.last_discord_message_ids([t.id for t in tickets])
+            ticket_ids = [t.id for t in tickets]
+            last_ids = await uow.ticket_messages.last_discord_message_ids(ticket_ids)
+            message_ids = await uow.ticket_messages.recent_discord_message_ids(ticket_ids)
+            attachment_ids = await uow.ticket_attachments.recent_discord_attachment_ids(ticket_ids)
             return [
                 {
                     "ticket_id": t.id,
                     "discord_channel_id": t.discord_channel_id,
                     "last_discord_message_id": last_ids.get(t.id),
+                    "archived_discord_message_ids": message_ids.get(t.id, []),
+                    "archived_discord_attachment_ids": attachment_ids.get(t.id, []),
                 }
                 for t in tickets
             ]
