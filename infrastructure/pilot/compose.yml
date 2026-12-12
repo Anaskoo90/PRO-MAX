@@ -31,6 +31,12 @@ x-platform-build: &platform-build
     context: ../..
     dockerfile: services/platform/Dockerfile
 
+x-platform-volumes: &platform-volumes
+  - ./scripts:/pilot-bin:ro
+  - {type: volume, source: pilot_secrets, target: /pilot/app, read_only: true, volume: {subpath: app}}
+  - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
+  - {type: volume, source: pilot_secrets, target: /pilot/public, read_only: true, volume: {subpath: public}}
+
 x-platform-environment: &platform-environment
   SERVICE_NAME: guilddesk-platform
   API_VERSION: v1
@@ -148,7 +154,9 @@ services:
     restart: unless-stopped
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # MinIO, Inc. withdrew its public images (Docker Hub and quay.io) in 2025-2026; pgsty/minio
+    # is the maintained, drop-in community fork (same flags, same --certs-dir TLS).
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
@@ -170,20 +178,15 @@ services:
     restart: unless-stopped
 
   minio-init:
-    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        mkdir -p /tmp/mc/certs/CAs &&
-        cp /pilot/ca/ca.crt /tmp/mc/certs/CAs/pilot-ca.crt &&
-        export MC_HOST_pilot="https://$$(cat /pilot/minio/access_key):$$(cat /pilot/minio/secret_key)@minio:9000" &&
-        mc --config-dir /tmp/mc mb --ignore-existing pilot/guilddesk
+    # Creates the bucket over HTTPS with the API's own client and settings (no extra image).
+    <<: [*platform-build, *hardening]
+    command: ["/bin/sh", "/pilot-bin/app-env.sh", "python", "/pilot-bin/create_bucket.py"]
+    environment: *platform-environment
+    volumes: *platform-volumes
     tmpfs: [/tmp]
-    volumes:
-      - {type: volume, source: pilot_secrets, target: /pilot/minio, read_only: true, volume: {subpath: minio}}
-      - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
     depends_on:
       minio: {condition: service_healthy}
+      tunnel-url: {condition: service_completed_successfully}
     networks: [pilot]
     restart: "no"
 
@@ -217,11 +220,7 @@ services:
     <<: [*platform-build, *hardening]
     command: ["/bin/sh", "/pilot-bin/app-env.sh", "alembic", "upgrade", "head"]
     environment: *platform-environment
-    volumes: &platform-volumes
-      - ./scripts:/pilot-bin:ro
-      - {type: volume, source: pilot_secrets, target: /pilot/app, read_only: true, volume: {subpath: app}}
-      - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
-      - {type: volume, source: pilot_secrets, target: /pilot/public, read_only: true, volume: {subpath: public}}
+    volumes: *platform-volumes
     tmpfs: [/tmp]
     depends_on:
       postgres: {condition: service_healthy}
