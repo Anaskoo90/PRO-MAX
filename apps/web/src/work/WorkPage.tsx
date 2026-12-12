@@ -6,6 +6,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { createReadyProject, errorMessage, slugify, useLoad, useOrgMembers } from "./workUtils";
+import { T, tr } from "../i18n/I18n";
 
 interface WorkspaceWithProjects {
   workspace: Workspace;
@@ -64,17 +65,17 @@ export function WorkPage() {
   return (
     <div>
       <div className={styles.header}>
-        <h1>Work</h1>
-        <span className={styles.muted}>Workspaces group projects. Each project has a board and tasks.</span>
+        <h1><T>Work</T></h1>
+        <span className={styles.muted}><T>Workspaces group projects. Each project has a board and tasks.</T></span>
       </div>
 
       <form className={styles.form} onSubmit={createWorkspace} aria-label="Create workspace">
         <label>
-          Workspace name
+          <T>Workspace name</T>
           <input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} maxLength={200} />
         </label>
         <button type="submit" disabled={busy || !workspaceName.trim()}>
-          Create workspace
+          <T>Create workspace</T>
         </button>
       </form>
 
@@ -132,7 +133,7 @@ function WorkspaceSection(props: {
     <section className={styles.section} aria-label={`Workspace ${workspace.name}`}>
       <h2>{workspace.name}</h2>
       {projects.length === 0 ? (
-        <p className={styles.muted}>No projects yet.</p>
+        <p className={styles.muted}><T>No projects yet.</T></p>
       ) : (
         <ul className={styles.list} aria-label={`Projects in ${workspace.name}`}>
           {projects.map((project) => (
@@ -152,11 +153,11 @@ function WorkspaceSection(props: {
         }}
       >
         <label>
-          Project name
+          <T>Project name</T>
           <input value={projectName} onChange={(e) => setProjectName(e.target.value)} maxLength={200} />
         </label>
         <button type="submit" disabled={busy || !projectName.trim()}>
-          Create project
+          <T>Create project</T>
         </button>
       </form>
       {memberOptions.length > 0 && (
@@ -170,9 +171,9 @@ function WorkspaceSection(props: {
           }}
         >
           <label>
-            Give a teammate access to this workspace
+            <T>Give a teammate access to this workspace</T>
             <select value={memberId} onChange={(e) => setMemberId(e.target.value)}>
-              <option value="">Choose a member…</option>
+              <option value="">{tr("Choose a member…")}</option>
               {memberOptions.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.display_name || m.email}
@@ -181,7 +182,7 @@ function WorkspaceSection(props: {
             </select>
           </label>
           <button type="submit" disabled={busy || !memberId}>
-            Add to workspace
+            <T>Add to workspace</T>
           </button>
         </form>
       )}

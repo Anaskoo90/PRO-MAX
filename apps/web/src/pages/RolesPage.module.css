@@ -22,7 +22,7 @@
 
 .matrix th,
 .matrix td {
-  text-align: left;
+  text-align: start;
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-border);
   white-space: nowrap;
@@ -79,7 +79,7 @@
 
 .memberResults button {
   width: 100%;
-  text-align: left;
+  text-align: start;
   padding: 8px 10px;
   border: none;
   border-radius: 6px;

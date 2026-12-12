@@ -17,6 +17,7 @@ import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
+import { T, tr } from "../i18n/I18n";
 
 interface ProjectView {
   project: Project;
@@ -80,9 +81,9 @@ export function ProjectPage() {
   if (error) {
     return error.toLowerCase().includes("not found") || error.toLowerCase().includes("not accessible") ? (
       <div>
-        <h1>Project not found</h1>
+        <h1><T>Project not found</T></h1>
         <p>
-          <Link to="/work">Back to Work</Link>
+          <Link to="/work"><T>Back to Work</T></Link>
         </p>
       </div>
     ) : (
@@ -131,7 +132,7 @@ export function ProjectPage() {
       <div className={styles.header}>
         <h1>{project.name}</h1>
         <span>
-          <Link to={`/projects/${project.id}/automations`}>Automations</Link> · <Link to="/work">All projects</Link>
+          <Link to={`/projects/${project.id}/automations`}><T>Automations</T></Link> · <Link to="/work"><T>All projects</T></Link>
         </span>
       </div>
       {project.description && <p className={styles.muted}>{project.description}</p>}
@@ -145,7 +146,7 @@ export function ProjectPage() {
             disabled={busy}
             onClick={() => void run(() => api.work.acceptProjectInvitation(project.id).then(() => undefined), "Could not accept.")}
           >
-            Accept invitation
+            <T>Accept invitation</T>
           </button>
         </div>
       )}
@@ -154,21 +155,21 @@ export function ProjectPage() {
       {isActiveMember && (
         <form className={styles.form} onSubmit={createTask} aria-label="Create task">
           <label>
-            New task
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing?" />
+            <T>New task</T>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder={tr("What needs doing?")} />
           </label>
           <label>
-            Priority
+            <T>Priority</T>
             <select value={priority} onChange={(e) => setPriority(e.target.value)}>
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {tr(p)}
                 </option>
               ))}
             </select>
           </label>
           <button type="submit" disabled={busy || !title.trim()}>
-            Add task
+            <T>Add task</T>
           </button>
         </form>
       )}
@@ -203,7 +204,7 @@ export function ProjectPage() {
                 }}
               >
                 <h3>
-                  {column.name} <span className={styles.muted}>{columnCards.length}</span>
+                  {tr(column.name)} <span className={styles.muted}>{columnCards.length}</span>
                 </h3>
                 {columnCards.map((card) => {
                   const task = taskById.get(card.task_id);
@@ -221,11 +222,11 @@ export function ProjectPage() {
                     >
                       <Link to={`/tasks/${task.id}`}>{task.title}</Link>
                       <span>
-                        <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{task.priority}</span>
+                        <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{tr(task.priority)}</span>
                       </span>
                       {isActiveMember && (
                         <label className={styles.muted}>
-                          Move to{" "}
+                          {tr("Move to")}{" "}
                           <select
                             className={styles.inlineSelect}
                             aria-label={`Move ${task.title}`}
@@ -237,7 +238,7 @@ export function ProjectPage() {
                           >
                             {columns.map((c) => (
                               <option key={c.id} value={c.id}>
-                                {c.name}
+                                {tr(c.name)}
                               </option>
                             ))}
                           </select>
@@ -255,7 +256,7 @@ export function ProjectPage() {
           <div className={styles.notice}>
             This project has no board yet.{" "}
             <button type="button" className={styles.button} disabled={busy} onClick={setUpBoard}>
-              Set up board
+              <T>Set up board</T>
             </button>
           </div>
         )
@@ -263,7 +264,7 @@ export function ProjectPage() {
 
       {offBoard.length > 0 && (
         <section className={styles.section} aria-label="Tasks not on the board">
-          <h2>Not on the board</h2>
+          <h2><T>Not on the board</T></h2>
           <ul className={styles.list}>
             {offBoard.map((task) => (
               <li key={task.id}>
@@ -277,7 +278,7 @@ export function ProjectPage() {
                       void run(() => api.work.addCard(board.id, task.id, firstColumn?.id ?? null).then(() => undefined), "Could not add the task.")
                     }
                   >
-                    Add to board
+                    <T>Add to board</T>
                   </button>
                 )}
               </li>
@@ -287,14 +288,14 @@ export function ProjectPage() {
       )}
 
       <section className={styles.section} aria-label="Project members">
-        <h2>Members</h2>
+        <h2><T>Members</T></h2>
         <ul className={styles.list}>
           {members.map((m) => (
             <li key={m.id}>
               <span>{memberName(orgMembers, m.user_id)}</span>
               <span className={styles.muted}>
-                {m.role}
-                {m.status !== "active" ? ` (${m.status})` : ""}
+                {tr(m.role)}
+                {m.status !== "active" ? ` (${tr(m.status)})` : ""}
               </span>
             </li>
           ))}
@@ -314,9 +315,9 @@ export function ProjectPage() {
             }}
           >
             <label>
-              Invite a teammate
+              <T>Invite a teammate</T>
               <select value={inviteId} onChange={(e) => setInviteId(e.target.value)}>
-                <option value="">Choose a member…</option>
+                <option value="">{tr("Choose a member…")}</option>
                 {inviteOptions.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.display_name || m.email}
@@ -325,7 +326,7 @@ export function ProjectPage() {
               </select>
             </label>
             <button type="submit" disabled={busy || !inviteId}>
-              Invite
+              <T>Invite</T>
             </button>
           </form>
         )}

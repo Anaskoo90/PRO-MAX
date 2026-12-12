@@ -3,6 +3,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad } from "./workUtils";
+import { T } from "../i18n/I18n";
 
 export function NotificationsPage() {
   const { value, error, isLoading, reload } = useLoad(
@@ -29,10 +30,10 @@ export function NotificationsPage() {
   return (
     <div>
       <div className={styles.header}>
-        <h1>Notifications</h1>
+        <h1><T>Notifications</T></h1>
         {unread > 0 && (
           <button type="button" className={styles.secondary} onClick={() => void run(() => api.work.markAllNotificationsRead())}>
-            Mark all as read
+            <T>Mark all as read</T>
           </button>
         )}
       </div>
@@ -53,7 +54,7 @@ export function NotificationsPage() {
               </span>
               {!n.read_at && (
                 <button type="button" className={styles.secondary} onClick={() => void run(() => api.work.markNotificationRead(n.id))}>
-                  Mark as read
+                  <T>Mark as read</T>
                 </button>
               )}
             </li>

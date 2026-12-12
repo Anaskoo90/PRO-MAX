@@ -19,6 +19,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 import { TaskComments } from "./TaskComments";
+import { T, tr } from "../i18n/I18n";
 
 const ALL_STATUSES = Object.keys(STATUS_LABELS);
 
@@ -103,9 +104,9 @@ export function TaskPage() {
   if (error) {
     return /not found|not accessible|permission/i.test(error) ? (
       <div>
-        <h1>Task not found</h1>
+        <h1><T>Task not found</T></h1>
         <p>
-          <Link to="/work">Back to Work</Link>
+          <Link to="/work"><T>Back to Work</T></Link>
         </p>
       </div>
     ) : (
@@ -130,21 +131,21 @@ export function TaskPage() {
   return (
     <div>
       <p>
-        <Link to={`/projects/${task.project_id}`}>← Back to project</Link>
+        <Link to={`/projects/${task.project_id}`}><T>← Back to project</T></Link>
       </p>
       <div className={styles.header}>
         <h1>{task.title}</h1>
-        {task.is_overdue && <span className={`${styles.badge} ${styles.priority_critical}`}>Overdue</span>}
+        {task.is_overdue && <span className={`${styles.badge} ${styles.priority_critical}`}><T>Overdue</T></span>}
       </div>
       {actionError && <ErrorState message={actionError} />}
 
       <div className={styles.grid2}>
         <section className={styles.section} aria-label="Details">
-          <h2>Details</h2>
+          <h2><T>Details</T></h2>
           {editing ? (
             <form className={styles.form} onSubmit={saveDetails} aria-label="Edit task">
               <label>
-                Title
+                <T>Title</T>
                 <input
                   value={editing.title}
                   onChange={(e) => setEditing({ ...editing, title: e.target.value })}
@@ -152,34 +153,34 @@ export function TaskPage() {
                 />
               </label>
               <label>
-                Description
+                <T>Description</T>
                 <textarea
                   value={editing.description}
                   onChange={(e) => setEditing({ ...editing, description: e.target.value })}
                 />
               </label>
               <button type="submit" disabled={busy || !editing.title.trim()}>
-                Save
+                <T>Save</T>
               </button>
               <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>
-                Cancel
+                <T>Cancel</T>
               </button>
             </form>
           ) : (
             <>
-              <p>{task.description || <span className={styles.muted}>No description.</span>}</p>
+              <p>{task.description || <span className={styles.muted}><T>No description.</T></span>}</p>
               <button
                 type="button"
                 className={styles.secondary}
                 onClick={() => setEditing({ title: task.title, description: task.description })}
               >
-                Edit
+                <T>Edit</T>
               </button>
             </>
           )}
           <div className={styles.form}>
             <label>
-              Status
+              <T>Status</T>
               <select
                 aria-label="Status"
                 value={task.status}
@@ -188,13 +189,13 @@ export function TaskPage() {
               >
                 {statusOptions.map((s) => (
                   <option key={s} value={s}>
-                    {STATUS_LABELS[s] ?? s}
+                    {tr(STATUS_LABELS[s] ?? s)}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              Priority
+              <T>Priority</T>
               <select
                 aria-label="Priority"
                 value={task.priority}
@@ -205,13 +206,13 @@ export function TaskPage() {
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>
-                    {p}
+                    {tr(p)}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              Due date
+              <T>Due date</T>
               <input
                 type="date"
                 value={task.due_date ? task.due_date.slice(0, 10) : ""}
@@ -229,9 +230,9 @@ export function TaskPage() {
         </section>
 
         <section className={styles.section} aria-label="Assignees">
-          <h2>Assignees</h2>
+          <h2><T>Assignees</T></h2>
           {assignments.length === 0 ? (
-            <p className={styles.muted}>Nobody is assigned.</p>
+            <p className={styles.muted}><T>Nobody is assigned.</T></p>
           ) : (
             <ul className={styles.list}>
               {assignments.map((a) => (
@@ -243,7 +244,7 @@ export function TaskPage() {
                     disabled={busy}
                     onClick={() => void run(() => api.work.unassignTask(task.id, a.user_id), "Could not remove the assignee.")}
                   >
-                    Remove
+                    <T>Remove</T>
                   </button>
                 </li>
               ))}
@@ -263,9 +264,9 @@ export function TaskPage() {
               }}
             >
               <label>
-                Assign to
+                <T>Assign to</T>
                 <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
-                  <option value="">Choose a project member…</option>
+                  <option value="">{tr("Choose a project member…")}</option>
                   {assignable.map((m) => (
                     <option key={m.user_id} value={m.user_id}>
                       {memberName(orgMembers, m.user_id)}
@@ -274,7 +275,7 @@ export function TaskPage() {
                 </select>
               </label>
               <button type="submit" disabled={busy || !assigneeId}>
-                Assign
+                <T>Assign</T>
               </button>
             </form>
           )}
@@ -290,10 +291,10 @@ export function TaskPage() {
       />
 
       <section className={styles.section} aria-label="Automations for this task">
-        <h2>Automations</h2>
+        <h2><T>Automations</T></h2>
         {automations.length === 0 ? (
           <p className={styles.muted}>
-            No automations in this project. <Link to={`/projects/${task.project_id}/automations`}>Create one</Link>.
+            <T>No automations in this project.</T> <Link to={`/projects/${task.project_id}/automations`}><T>Create one</T></Link>.
           </p>
         ) : (
           automations.map((view) => (
@@ -324,7 +325,7 @@ function AutomationPanel(props: {
       <strong>{automation.name}</strong>{" "}
       {taskState ? (
         <>
-          <span className={styles.badge}>Current step: {stateName(taskState.current_state_id)}</span>
+          <span className={styles.badge}>{tr("Current step:")} {stateName(taskState.current_state_id)}</span>
           <div className={styles.form}>
             {available.map((t) => (
               <button
@@ -336,7 +337,7 @@ function AutomationPanel(props: {
                 {t.name}
               </button>
             ))}
-            {available.length === 0 && <span className={styles.muted}>No further steps.</span>}
+            {available.length === 0 && <span className={styles.muted}><T>No further steps.</T></span>}
           </div>
           {runs.length > 0 && (
             <ul className={styles.list} aria-label={`History of ${automation.name}`}>
@@ -361,7 +362,7 @@ function AutomationPanel(props: {
           disabled={busy || states.length === 0}
           onClick={() => void run(() => api.work.enrollTask(automation.id, taskId), "Could not start the automation.")}
         >
-          Start this automation
+          <T>Start this automation</T>
         </button>
       )}
     </div>

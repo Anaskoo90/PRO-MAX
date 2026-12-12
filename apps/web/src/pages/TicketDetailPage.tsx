@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketDetailPage.module.css";
 import { TicketOrders } from "../orders/TicketOrders";
+import { T } from "../i18n/I18n";
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -77,7 +78,7 @@ function AttachmentRow({ orgId, attachment }: { orgId: string; attachment: Ticke
         {error && <p role="alert">{error}</p>}
       </div>
       <button type="button" onClick={() => void handleDownload()}>
-        Download
+        <T>Download</T>
       </button>
     </li>
   );
@@ -136,14 +137,14 @@ export function TicketDetailPage() {
   return (
     <div>
       <Link to="/tickets" className={styles.backLink}>
-        ← Back to tickets
+        <T>← Back to tickets</T>
       </Link>
       {isLoading ? (
         <LoadingState label="Loading ticket…" />
       ) : notFound ? (
         <>
-          <h1>Ticket not found</h1>
-          <p>This ticket doesn't exist in your organization.</p>
+          <h1><T>Ticket not found</T></h1>
+          <p><T>This ticket doesn't exist in your organization.</T></p>
         </>
       ) : error ? (
         <ErrorState message={error} onRetry={() => setReloadToken((n) => n + 1)} />
@@ -154,34 +155,34 @@ export function TicketDetailPage() {
               #{ticket.ticket_number} {ticket.title}
             </h1>
             <dl className={styles.meta}>
-              <dt>Status</dt>
+              <dt><T>Status</T></dt>
               <dd>
                 <StatusBadge status={ticket.status} />
               </dd>
-              <dt>Opened by</dt>
+              <dt><T>Opened by</T></dt>
               <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id)}</dd>
-              <dt>Claimed by</dt>
+              <dt><T>Claimed by</T></dt>
               <dd>
                 {ticket.claimed_by_discord_user_id || ticket.claimed_by_user_id
                   ? who(ticket.claimed_by_discord_user_id, ticket.claimed_by_user_id)
                   : "Nobody yet"}
               </dd>
-              <dt>Opened</dt>
+              <dt><T>Opened</T></dt>
               <dd>{new Date(ticket.created_at).toLocaleString()}</dd>
               {ticket.closed_at && (
                 <>
-                  <dt>Closed</dt>
+                  <dt><T>Closed</T></dt>
                   <dd>
                     {new Date(ticket.closed_at).toLocaleString()} by{" "}
                     {who(ticket.closed_by_discord_user_id, ticket.closed_by_user_id)}
                   </dd>
                 </>
               )}
-              <dt>Discord channel</dt>
+              <dt><T>Discord channel</T></dt>
               <dd>{ticket.discord_channel_id}</dd>
             </dl>
 
-            <h2>Conversation</h2>
+            <h2><T>Conversation</T></h2>
             {messages.length === 0 ? (
               <EmptyState message="No messages yet." />
             ) : (
@@ -191,7 +192,7 @@ export function TicketDetailPage() {
                     <div className={styles.messageHeader}>
                       <span>{who(message.author_discord_user_id, message.author_user_id)}</span>
                       <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
-                      {message.is_internal && <span>Internal note</span>}
+                      {message.is_internal && <span><T>Internal note</T></span>}
                     </div>
                     <p className={styles.messageBody}>{message.body}</p>
                   </li>
@@ -199,7 +200,7 @@ export function TicketDetailPage() {
               </ol>
             )}
 
-            <h2>Attachments</h2>
+            <h2><T>Attachments</T></h2>
             {attachments.length === 0 ? (
               <EmptyState message="No attachments." />
             ) : (

@@ -4,6 +4,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { memberName, useLoad, useOrgMembers } from "./workUtils";
+import { T } from "../i18n/I18n";
 
 const SOURCES = ["", "identity", "projects", "tasks", "boards", "workflow_engine", "ticket_system", "discord_integration"];
 
@@ -21,12 +22,12 @@ export function AuditLogPage() {
   return (
     <div>
       <div className={styles.header}>
-        <h1>Audit log</h1>
+        <h1><T>Audit log</T></h1>
         <span className={styles.muted}>Who did what, newest first (last 200 entries).</span>
       </div>
       <div className={styles.form}>
         <label>
-          Area
+          <T>Area</T>
           <select value={source} onChange={(e) => setSource(e.target.value)}>
             {SOURCES.map((s) => (
               <option key={s} value={s}>
@@ -43,11 +44,11 @@ export function AuditLogPage() {
         <table className={styles.table} aria-label="Audit log entries">
           <thead>
             <tr>
-              <th>When</th>
-              <th>Who</th>
-              <th>Area</th>
-              <th>Action</th>
-              <th>On</th>
+              <th><T>When</T></th>
+              <th><T>Who</T></th>
+              <th><T>Area</T></th>
+              <th><T>Action</T></th>
+              <th><T>On</T></th>
             </tr>
           </thead>
           <tbody>

@@ -6,6 +6,7 @@ import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad, useOrgMembers } from "../work/workUtils";
 import { OrderForm } from "./OrderForm";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
+import { T, tr } from "../i18n/I18n";
 
 /** The orders a ticket produced, and a form to add one for this ticket's customer. */
 export function TicketOrders({ orgId, ticketId }: { orgId: string; ticketId: string }) {
@@ -20,10 +21,10 @@ export function TicketOrders({ orgId, ticketId }: { orgId: string; ticketId: str
 
   return (
     <section aria-label="Orders for this ticket">
-      <h2>Orders</h2>
+      <h2><T>Orders</T></h2>
       {error && <ErrorState message={error} onRetry={reload} />}
       {actionError && <ErrorState message={actionError} />}
-      {value && value.data.length === 0 && <p className={styles.muted}>No orders from this ticket yet.</p>}
+      {value && value.data.length === 0 && <p className={styles.muted}><T>No orders from this ticket yet.</T></p>}
       {value && value.data.length > 0 && (
         <ul className={styles.list}>
           {value.data.map((o) => (
@@ -32,7 +33,7 @@ export function TicketOrders({ orgId, ticketId }: { orgId: string; ticketId: str
                 #{o.order_number} {o.title}
               </Link>
               <span>
-                {formatMoney(o.amount, o.currency)} · {PAYMENT_LABELS[o.payment_status]} · {FULFILLMENT_LABELS[o.fulfillment_status]}
+                {formatMoney(o.amount, o.currency)} · {tr(PAYMENT_LABELS[o.payment_status])} · {tr(FULFILLMENT_LABELS[o.fulfillment_status])}
               </span>
             </li>
           ))}

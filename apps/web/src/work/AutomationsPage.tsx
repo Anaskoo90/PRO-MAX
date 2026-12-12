@@ -14,6 +14,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
+import { T, tr } from "../i18n/I18n";
 
 interface AutomationDetail {
   automation: Automation;
@@ -134,16 +135,16 @@ export function AutomationsPage() {
         <Link to={`/projects/${project.id}`}>← Back to {project.name}</Link>
       </p>
       <div className={styles.header}>
-        <h1>Automations</h1>
+        <h1><T>Automations</T></h1>
         <span className={styles.muted}>
-          Steps a task goes through. Each move between steps can change the task or notify someone automatically.
+          <T>Steps a task goes through. Each move between steps can change the task or notify someone automatically.</T>
         </span>
       </div>
       {actionError && <ErrorState message={actionError} />}
 
       <form className={styles.form} onSubmit={createAutomation} aria-label="Create automation">
         <label>
-          Automation name
+          <T>Automation name</T>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
         </label>
         <label>
@@ -151,7 +152,7 @@ export function AutomationsPage() {
           <input value={steps} onChange={(e) => setSteps(e.target.value)} />
         </label>
         <button type="submit" disabled={busy}>
-          Create automation
+          <T>Create automation</T>
         </button>
       </form>
 
@@ -164,7 +165,7 @@ export function AutomationsPage() {
             <div key={t.id} className={styles.notice} aria-label={`Step change ${t.name}`}>
               <strong>{t.name}</strong>
               {t.actions.length === 0 ? (
-                <p className={styles.muted}>Does nothing else yet.</p>
+                <p className={styles.muted}><T>Does nothing else yet.</T></p>
               ) : (
                 <ul className={styles.list}>
                   {t.actions.map((a) => (
@@ -213,22 +214,22 @@ function AddActionForm(props: {
   return (
     <form className={styles.form} onSubmit={submit} aria-label={`Add action to ${props.transitionName}`}>
       <label>
-        Then
+        <T>Then</T>
         <select aria-label="Action" value={type} onChange={(e) => setType(e.target.value)}>
           {Object.entries(ACTION_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
-              {label}
+              {tr(label)}
             </option>
           ))}
         </select>
       </label>
       {type === "change_priority" && (
         <label>
-          Priority
+          <T>Priority</T>
           <select aria-label="Action priority" value={priority} onChange={(e) => setPriority(e.target.value)}>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {tr(p)}
               </option>
             ))}
           </select>
@@ -236,9 +237,9 @@ function AddActionForm(props: {
       )}
       {needsUser && (
         <label>
-          Member
+          <T>Member</T>
           <select aria-label="Action member" value={userId} onChange={(e) => setUserId(e.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">{tr("Choose…")}</option>
             {props.members.map((m) => (
               <option key={m.user_id} value={m.user_id}>
                 {props.names(m.user_id)}
@@ -249,12 +250,12 @@ function AddActionForm(props: {
       )}
       {needsMessage && (
         <label>
-          Message
+          <T>Message</T>
           <input aria-label="Action message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={500} />
         </label>
       )}
       <button type="submit" disabled={props.busy || (needsUser && !userId)}>
-        Add action
+        <T>Add action</T>
       </button>
     </form>
   );

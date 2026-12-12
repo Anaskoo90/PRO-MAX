@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
+import { I18nProvider, LanguageRoot } from "./i18n/I18n";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { LoginPage } from "./auth/LoginPage";
 import { FindOrganizationPage } from "./auth/FindOrganizationPage";
@@ -30,38 +31,57 @@ import { AuditLogPage } from "./work/AuditLogPage";
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/find-organization" element={<FindOrganizationPage />} />
-          <Route path="/signup" element={<SignUpPage />} />
-          <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
-          <Route element={<ProtectedRoute />}>
-            <Route element={<AppShell />}>
-              <Route index element={<DashboardHomePage />} />
-              <Route path="tickets" element={<TicketsPage />} />
-              <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
-              <Route path="orders" element={<OrdersPage />} />
-              <Route path="orders/:orderId" element={<OrderPage />} />
-              <Route path="work" element={<WorkPage />} />
-              <Route path="projects/:projectId" element={<ProjectPage />} />
-              <Route path="projects/:projectId/automations" element={<AutomationsPage />} />
-              <Route path="tasks/:taskId" element={<TaskPage />} />
-              <Route path="notifications" element={<NotificationsPage />} />
-              <Route path="audit-log" element={<AuditLogPage />} />
-              <Route path="members" element={<MembersPage />} />
-              <Route path="members/:userId" element={<MemberDetailPage />} />
-              <Route path="roles" element={<RolesPage />} />
-              <Route path="invitations" element={<InvitationsPage />} />
-              <Route path="discord" element={<DiscordPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Route>
-        </Routes>
-      </AuthProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <LanguageRoot>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route
+                path="/find-organization"
+                element={<FindOrganizationPage />}
+              />
+              <Route path="/signup" element={<SignUpPage />} />
+              <Route
+                path="/accept-invitation"
+                element={<AcceptInvitationPage />}
+              />
+              <Route element={<ProtectedRoute />}>
+                <Route element={<AppShell />}>
+                  <Route index element={<DashboardHomePage />} />
+                  <Route path="tickets" element={<TicketsPage />} />
+                  <Route
+                    path="tickets/:ticketId"
+                    element={<TicketDetailPage />}
+                  />
+                  <Route path="orders" element={<OrdersPage />} />
+                  <Route path="orders/:orderId" element={<OrderPage />} />
+                  <Route path="work" element={<WorkPage />} />
+                  <Route path="projects/:projectId" element={<ProjectPage />} />
+                  <Route
+                    path="projects/:projectId/automations"
+                    element={<AutomationsPage />}
+                  />
+                  <Route path="tasks/:taskId" element={<TaskPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="audit-log" element={<AuditLogPage />} />
+                  <Route path="members" element={<MembersPage />} />
+                  <Route
+                    path="members/:userId"
+                    element={<MemberDetailPage />}
+                  />
+                  <Route path="roles" element={<RolesPage />} />
+                  <Route path="invitations" element={<InvitationsPage />} />
+                  <Route path="discord" element={<DiscordPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Route>
+              </Route>
+            </Routes>
+          </LanguageRoot>
+        </AuthProvider>
+      </I18nProvider>
     </BrowserRouter>
   );
 }

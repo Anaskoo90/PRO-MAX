@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { OrderInput, UserProfile } from "@guilddesk/api-client";
 import styles from "../pages/Work.module.css";
+import { T, tr } from "../i18n/I18n";
 
 const CURRENCIES = ["USD", "EGP", "SAR", "AED", "EUR"];
 
@@ -39,15 +40,15 @@ export function OrderForm(props: {
   return (
     <form className={styles.form} onSubmit={submit} aria-label={props.label ?? "Create order"}>
       <label>
-        Product or service
+        <T>Product or service</T>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
       </label>
       <label>
-        Price
+        <T>Price</T>
         <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="25.00" size={10} />
       </label>
       <label>
-        Currency
+        <T>Currency</T>
         <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
           {CURRENCIES.map((c) => (
             <option key={c} value={c}>
@@ -57,9 +58,9 @@ export function OrderForm(props: {
         </select>
       </label>
       <label>
-        Handled by
+        <T>Handled by</T>
         <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-          <option value="">Nobody yet</option>
+          <option value="">{tr("Nobody yet")}</option>
           {props.members.map((m) => (
             <option key={m.id} value={m.id}>
               {m.display_name || m.email}
@@ -68,15 +69,15 @@ export function OrderForm(props: {
         </select>
       </label>
       <label>
-        Notes
+        <T>Notes</T>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
       </label>
       <button type="submit" disabled={props.busy || !title.trim() || !validAmount}>
-        Add order
+        <T>Add order</T>
       </button>
       {amount && !validAmount && (
         <span className={styles.muted} role="alert">
-          Use a number with up to two decimals, like 25 or 25.50.
+          <T>Use a number with up to two decimals, like 25 or 25.50.</T>
         </span>
       )}
     </form>

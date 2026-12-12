@@ -14,7 +14,7 @@
 
 .section,
 .sectionActive {
-  text-align: left;
+  text-align: start;
   padding: 8px 12px;
   border: none;
   border-radius: 6px;
@@ -166,7 +166,7 @@
 
 .currentSessionBadge {
   display: inline-block;
-  margin-left: 8px;
+  margin-inline-start: 8px;
   padding: 2px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-text-muted) 15%, transparent);

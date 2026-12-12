@@ -4,6 +4,7 @@ import { api } from "../api/apiClient";
 import { ErrorState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad } from "./workUtils";
+import { T, tr } from "../i18n/I18n";
 
 /** The team's conversation on a task: post (with @mentions that notify), edit your own,
  *  delete your own (project managers can delete any). */
@@ -63,10 +64,10 @@ export function TaskComments(props: {
   const comments = (value ?? []).filter((c) => !c.is_deleted);
   return (
     <section className={styles.section} aria-label="Comments">
-      <h2>Comments</h2>
+      <h2><T>Comments</T></h2>
       {error && <ErrorState message={error} onRetry={reload} />}
       {actionError && <ErrorState message={actionError} />}
-      {comments.length === 0 && !error && <p className={styles.muted}>No comments yet.</p>}
+      {comments.length === 0 && !error && <p className={styles.muted}><T>No comments yet.</T></p>}
       <ul className={styles.list} aria-label="Comment list">
         {comments.map((c: TaskComment) => {
           const mine = c.author_user_id === currentUserId;
@@ -76,7 +77,7 @@ export function TaskComments(props: {
                 <strong>{name(c.author_user_id)}</strong>{" "}
                 <span className={styles.muted}>
                   {new Date(c.created_at).toLocaleString()}
-                  {c.edited_at ? " · edited" : ""}
+                  {c.edited_at ? ` · ${tr("edited")}` : ""}
                 </span>
                 {editing?.id === c.id ? (
                   <form
@@ -97,10 +98,10 @@ export function TaskComments(props: {
                       maxLength={5000}
                     />
                     <button type="submit" disabled={busy || !editing.body.trim()}>
-                      Save comment
+                      <T>Save comment</T>
                     </button>
                     <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>
-                      Cancel
+                      <T>Cancel</T>
                     </button>
                   </form>
                 ) : (
@@ -110,7 +111,7 @@ export function TaskComments(props: {
               <span>
                 {mine && editing?.id !== c.id && (
                   <button type="button" className={styles.secondary} onClick={() => setEditing({ id: c.id, body: c.body })}>
-                    Edit comment
+                    <T>Edit comment</T>
                   </button>
                 )}{" "}
                 {(mine || canModerate) && (
@@ -124,7 +125,7 @@ export function TaskComments(props: {
                       }
                     }}
                   >
-                    Delete comment
+                    <T>Delete comment</T>
                   </button>
                 )}
               </span>
@@ -134,14 +135,14 @@ export function TaskComments(props: {
       </ul>
       <form className={styles.form} onSubmit={post} aria-label="Add comment">
         <label>
-          Write a comment
+          <T>Write a comment</T>
           <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
         </label>
         {mentionable.length > 0 && (
           <label>
-            Mention
+            <T>Mention</T>
             <select value={mentionPick} onChange={(e) => addMention(e.target.value)}>
-              <option value="">@ someone…</option>
+              <option value="">{tr("@ someone…")}</option>
               {mentionable.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
                   {name(m.user_id)}
@@ -151,7 +152,7 @@ export function TaskComments(props: {
           </label>
         )}
         <button type="submit" disabled={busy || !body.trim()}>
-          Post comment
+          <T>Post comment</T>
         </button>
       </form>
     </section>

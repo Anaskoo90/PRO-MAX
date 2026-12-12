@@ -182,6 +182,17 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     for action in ("project created", "task created", "task assigned", "workflow created", "task comment added"):
         expect(entries.get_by_text(action, exact=True).first).to_be_visible()
 
+    # 7b. Arabic interface: right to left, translated, still signed in; then back to English.
+    owner.get_by_role("button", name="العربية").click()
+    expect(owner.locator("html")).to_have_attribute("dir", "rtl")
+    expect(owner.get_by_role("link", name="الطلبات")).to_be_visible()
+    expect(owner.get_by_role("heading", name="سجل العمليات")).to_be_visible()
+    owner.reload()
+    expect(owner.get_by_role("link", name="الطلبات")).to_be_visible()  # remembered
+    owner.get_by_role("button", name="English").click()
+    expect(owner.locator("html")).to_have_attribute("dir", "ltr")
+    expect(owner.get_by_role("link", name="Orders", exact=True)).to_be_visible()
+
     # 8. Isolation: another organization cannot open the project or the task.
     other = browser.new_page()
     sign_up(other, f"Rival {RUN}", f"rival-{RUN}", "Rival", f"rival-{RUN}@example.com")
