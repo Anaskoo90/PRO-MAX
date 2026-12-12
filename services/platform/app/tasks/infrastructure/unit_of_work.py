@@ -11,6 +11,7 @@ from app.tasks.infrastructure.repositories import (
     SqlAlchemyTaskAssignmentHistoryRepository,
     SqlAlchemyTaskAssignmentRepository,
     SqlAlchemyTaskCommentRepository,
+    SqlAlchemyTaskLinkRepository,
     SqlAlchemyTaskDependencyRepository,
     SqlAlchemyTaskLabelRepository,
     SqlAlchemyTaskRelationRepository,
@@ -33,6 +34,7 @@ class TasksUnitOfWork:
         self.task_relations: SqlAlchemyTaskRelationRepository | None = None
         self.workflow_definitions: SqlAlchemyWorkflowDefinitionRepository | None = None
         self.task_comments: SqlAlchemyTaskCommentRepository | None = None
+        self.task_links: SqlAlchemyTaskLinkRepository | None = None
         self.audit_logs: SqlAlchemyTasksAuditLogRepository | None = None
         self.outbox: SqlAlchemyOutboxWriter | None = None
 
@@ -47,6 +49,7 @@ class TasksUnitOfWork:
         self.task_relations = SqlAlchemyTaskRelationRepository(self.session)
         self.workflow_definitions = SqlAlchemyWorkflowDefinitionRepository(self.session)
         self.task_comments = SqlAlchemyTaskCommentRepository(self.session)
+        self.task_links = SqlAlchemyTaskLinkRepository(self.session)
         self.audit_logs = SqlAlchemyTasksAuditLogRepository(self.session)
         self.outbox = SqlAlchemyOutboxWriter(self.session, event_type="tasks.integration_event")
         return self

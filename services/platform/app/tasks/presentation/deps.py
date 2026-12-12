@@ -21,6 +21,7 @@ from app.tasks.application.task_relationships import TaskRelationshipService
 from app.tasks.application.task_scheduling import TaskSchedulingService
 from app.tasks.application.workflow_management import WorkflowService
 from app.tasks.application.task_comments import TaskCommentService
+from app.tasks.application.task_links import TaskLinkService
 
 
 def get_task_service() -> TaskService:
@@ -61,3 +62,7 @@ def get_workflow_service() -> WorkflowService:
 
 def get_task_comment_service() -> TaskCommentService:
     raise NotImplementedError("TaskCommentService dependency not wired")
+
+
+def get_task_link_service() -> TaskLinkService:
+    raise NotImplementedError("TaskLinkService dependency not wired")

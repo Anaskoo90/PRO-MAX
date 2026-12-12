@@ -8,6 +8,7 @@ import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad, useOrgMembers } from "../work/workUtils";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
 import { T, dateLocale, tr } from "../i18n/I18n";
+import { LinkedTasks } from "../work/TaskLinks";
 
 export function OrderPage() {
   const { orderId = "" } = useParams();
@@ -163,6 +164,7 @@ export function OrderPage() {
           )}
         </section>
       </div>
+      <LinkedTasks kind="order" targetId={o.id} />
     </div>
   );
 }

@@ -19,6 +19,9 @@ vi.mock("../../api/apiClient", () => ({
     work: {
       listOrders: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 20, total_pages: 1 }),
       createOrder: vi.fn(),
+      listLinkedTasks: vi.fn().mockResolvedValue([
+        { link_id: "l1", task_id: "task-9", project_id: "p1", title: "Design the logo", status: "in_progress", priority: "medium" },
+      ]),
     },
   },
 }));
@@ -117,5 +120,13 @@ describe("TicketDetailPage", () => {
     expect(await screen.findByRole("region", { name: "Orders for this ticket" })).toBeInTheDocument();
     expect(await screen.findByText("No orders from this ticket yet.")).toBeInTheDocument();
     expect(api.work.listOrders).toHaveBeenCalledWith("org-1", { ticket_id: TICKET.id });
+  });
+
+  it("lists the tasks linked to the ticket with links to them", async () => {
+    renderPage();
+    const section = await screen.findByRole("region", { name: "Linked tasks" });
+    const link = await within(section).findByRole("link", { name: "Design the logo" });
+    expect(link).toHaveAttribute("href", "/tasks/task-9");
+    expect(api.work.listLinkedTasks).toHaveBeenCalledWith("ticket", TICKET.id);
   });
 });

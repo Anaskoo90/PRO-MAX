@@ -78,6 +78,16 @@ discord_integration_module = DiscordIntegrationModule(
 ticket_system_module = TicketSystemModule(settings, identity_module, discord_integration_module)
 ai_gateway_module = AiGatewayModule(settings, identity_module)
 
+# Tasks link to orders and tickets; the ticket system is built after Tasks, so wire it here.
+from app.tasks.infrastructure.ticket_links_adapter import TicketSystemLinkTargets  # noqa: E402
+
+tasks_module.task_link_service.set_resolver(
+    TicketSystemLinkTargets(
+        order_service=ticket_system_module.order_service,
+        ticket_service=ticket_system_module.ticket_lifecycle_service,
+    )
+)
+
 
 @asynccontextmanager
 async def _db_engine():

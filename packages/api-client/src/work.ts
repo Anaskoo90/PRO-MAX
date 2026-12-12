@@ -150,6 +150,27 @@ export interface TaskComment {
   is_deleted: boolean;
 }
 
+export type TaskLinkKind = "order" | "ticket";
+
+export interface TaskLink {
+  id: string;
+  task_id: string;
+  kind: TaskLinkKind;
+  target_id: string;
+  /** e.g. "#3 Logo"; null if the target is gone or no longer visible to you. */
+  title: string | null;
+  created_at: string;
+}
+
+export interface LinkedTask {
+  link_id: string;
+  task_id: string;
+  project_id: string;
+  title: string;
+  status: string;
+  priority: string;
+}
+
 export interface Label {
   id: string;
   project_id: string;
@@ -533,9 +554,15 @@ export function createWorkApi(client: ApiClient) {
     // Orders
     listOrders: (
       orgId: string,
-      params: { page?: number; ticket_id?: string; payment_status?: string; fulfillment_status?: string } = {},
+      params: {
+        page?: number;
+        page_size?: number;
+        ticket_id?: string;
+        payment_status?: string;
+        fulfillment_status?: string;
+      } = {},
     ) => {
-      const query = new URLSearchParams({ page: String(params.page ?? 1), page_size: "20" });
+      const query = new URLSearchParams({ page: String(params.page ?? 1), page_size: String(params.page_size ?? 20) });
       if (params.ticket_id) query.set("ticket_id", params.ticket_id);
       if (params.payment_status) query.set("payment_status", params.payment_status);
       if (params.fulfillment_status) query.set("fulfillment_status", params.fulfillment_status);
@@ -560,6 +587,18 @@ export function createWorkApi(client: ApiClient) {
     editComment: (commentId: string, body: string) =>
       data(client.patch<DataResponse<TaskComment>>(`${v1}/task-comments/${commentId}`, { body })),
     deleteComment: (commentId: string) => client.delete<void>(`${v1}/task-comments/${commentId}`),
+
+    // Links between tasks and orders/tickets
+    listTaskLinks: (taskId: string) => data(client.get<DataResponse<TaskLink[]>>(`${v1}/tasks/${taskId}/links`)),
+    addTaskLink: (taskId: string, kind: TaskLinkKind, targetId: string) =>
+      data(client.post<DataResponse<TaskLink>>(`${v1}/tasks/${taskId}/links`, { kind, target_id: targetId })),
+    removeTaskLink: (linkId: string) => client.delete<void>(`${v1}/task-links/${linkId}`),
+    listLinkedTasks: (kind: TaskLinkKind, targetId: string) =>
+      data(
+        client.get<DataResponse<LinkedTask[]>>(
+          `${v1}/linked-tasks?kind=${kind}&target_id=${encodeURIComponent(targetId)}`,
+        ),
+      ),
 
     // Automations (workflow engine)
     listAutomations: (projectId: string) =>

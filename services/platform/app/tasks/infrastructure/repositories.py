@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.tasks.domain.comments import TaskComment
+from app.tasks.domain.links import LinkKind, TaskLink
 from app.tasks.domain.audit import TasksAuditEventCategory, TasksAuditLogRecord
 from app.tasks.domain.entities import (
     Label,
@@ -24,6 +25,7 @@ from app.tasks.infrastructure.orm_models import (
     TaskAssignmentHistoryOrmModel,
     TaskAssignmentOrmModel,
     TaskCommentOrmModel,
+    TaskLinkOrmModel,
     TaskDependencyOrmModel,
     TaskLabelOrmModel,
     TaskOrmModel,
@@ -403,3 +405,36 @@ class SqlAlchemyTaskCommentRepository:
         row.body = comment.body
         row.edited_at = comment.edited_at
         row.deleted_at = comment.deleted_at
+
+
+class SqlAlchemyTaskLinkRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(r: TaskLinkOrmModel) -> TaskLink:
+        return TaskLink(id=r.id, task_id=r.task_id, org_id=r.org_id, kind=LinkKind(r.kind), target_id=r.target_id,
+                        created_by_user_id=r.created_by_user_id, created_at=r.created_at)
+
+    async def list_for_task(self, task_id) -> list[TaskLink]:
+        stmt = select(TaskLinkOrmModel).where(TaskLinkOrmModel.task_id == task_id).order_by(TaskLinkOrmModel.created_at)
+        return [self._to_domain(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def list_for_target(self, org_id, kind: str, target_id) -> list[TaskLink]:
+        stmt = select(TaskLinkOrmModel).where(
+            TaskLinkOrmModel.org_id == org_id, TaskLinkOrmModel.kind == kind, TaskLinkOrmModel.target_id == target_id)
+        return [self._to_domain(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def get_by_id(self, link_id) -> TaskLink | None:
+        r = await self._session.get(TaskLinkOrmModel, link_id)
+        return self._to_domain(r) if r else None
+
+    async def add(self, link: TaskLink) -> None:
+        self._session.add(TaskLinkOrmModel(id=link.id, task_id=link.task_id, org_id=link.org_id, kind=link.kind.value,
+                                           target_id=link.target_id, created_by_user_id=link.created_by_user_id,
+                                           created_at=link.created_at))
+
+    async def delete(self, link_id) -> None:
+        r = await self._session.get(TaskLinkOrmModel, link_id)
+        if r is not None:
+            await self._session.delete(r)

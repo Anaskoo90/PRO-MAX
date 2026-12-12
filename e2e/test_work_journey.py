@@ -246,6 +246,24 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     expect(mate.get_by_role("region", name="Statement of Mo Mate").get_by_text("Commission: 20.00 EGP")).to_be_visible()
     expect(mate.get_by_role("form", name="Set commission rule")).to_have_count(0)
 
+    # 6b2. Link the FAQ task to the order; the order page lists the task, the teammate sees the link.
+    owner.goto(task_url)
+    task_links = owner.get_by_role("region", name="Linked orders and tickets")
+    link_form = task_links.get_by_role("form", name="Add a link")
+    link_form.get_by_label("Link to").select_option("order")
+    which = link_form.get_by_label("Which one")
+    which.locator("option", has_text="Logo design").wait_for(state="attached")
+    which.select_option(which.locator("option", has_text="Logo design").get_attribute("value"))
+    link_form.get_by_role("button", name="Add link").click()
+    order_link = task_links.get_by_role("link", name=re.compile("Logo design"))
+    expect(order_link).to_be_visible()
+    order_link.click()
+    linked_tasks = owner.get_by_role("region", name="Linked tasks")
+    expect(linked_tasks.get_by_role("link", name="Write the refund FAQ")).to_be_visible()
+    mate.goto(task_url)
+    expect(mate.get_by_role("region", name="Linked orders and tickets").get_by_role(
+        "link", name=re.compile("Logo design"))).to_be_visible()
+
     # 6c. Schedule: a shift covering now puts the teammate "on now"; their leave gets approved.
     import datetime as _dt
     today = _dt.datetime.now()
