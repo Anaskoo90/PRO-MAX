@@ -109,6 +109,38 @@ export interface Label {
   color: string;
 }
 
+export interface CommissionRule {
+  user_id: string;
+  kind: "percent" | "fixed";
+  value: string;
+  currency: string | null;
+  updated_at: string;
+}
+
+export interface CommissionLine {
+  order_id: string;
+  order_number: number;
+  title: string;
+  amount: string;
+  currency: string;
+  commission_amount: string;
+  commission_currency: string;
+  paid_at: string;
+  refunded: boolean;
+}
+
+export interface CommissionStatement {
+  user_id: string;
+  lines: CommissionLine[];
+  totals: Record<string, string>;
+  sales: Record<string, string>;
+  refunded: Record<string, string>;
+  approved_at: string | null;
+  approved_by_user_id: string | null;
+  approved_totals: Record<string, string> | null;
+  changed_since_approval: boolean;
+}
+
 export interface Order {
   id: string;
   order_number: number;
@@ -124,6 +156,10 @@ export interface Order {
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
+  paid_at?: string | null;
+  commission_user_id?: string | null;
+  commission_amount?: string | null;
+  commission_currency?: string | null;
 }
 
 export interface OrderInput {
@@ -338,6 +374,29 @@ export function createWorkApi(client: ApiClient) {
       client.put<unknown>(`${v1}/columns/${columnId}/wip-limit`, { wip_limit: wipLimit }),
     deleteColumn: (columnId: string) => client.delete<void>(`${v1}/columns/${columnId}`),
     archiveProject: (projectId: string) => client.post<unknown>(`${v1}/projects/${projectId}/archive`),
+
+    // Commissions (recorded and calculated only)
+    listCommissionRules: (orgId: string) =>
+      data(client.get<DataResponse<CommissionRule[]>>(`${v1}/organizations/${orgId}/commissions/rules`)),
+    setCommissionRule: (orgId: string, userId: string, rule: { kind: string; value: string; currency?: string | null }) =>
+      data(client.put<DataResponse<CommissionRule>>(`${v1}/organizations/${orgId}/commissions/rules/${userId}`, rule)),
+    deleteCommissionRule: (orgId: string, userId: string) =>
+      client.delete<void>(`${v1}/organizations/${orgId}/commissions/rules/${userId}`),
+    commissionStatements: (orgId: string, month: string) =>
+      data(
+        client.get<DataResponse<CommissionStatement[]>>(
+          `${v1}/organizations/${orgId}/commissions/statements?month=${encodeURIComponent(month)}`,
+        ),
+      ),
+    commissionStatementsCsv: (orgId: string, month: string) =>
+      client.getBlob(`${v1}/organizations/${orgId}/commissions/statements.csv?month=${encodeURIComponent(month)}`),
+    approveCommissionStatement: (orgId: string, userId: string, month: string) =>
+      data(
+        client.post<DataResponse<CommissionStatement>>(`${v1}/organizations/${orgId}/commissions/approvals`, {
+          user_id: userId,
+          month,
+        }),
+      ),
 
     // Orders
     listOrders: (

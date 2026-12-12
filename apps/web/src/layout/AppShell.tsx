@@ -10,6 +10,7 @@ const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
   { to: "/work", label: "Work" },
   { to: "/tickets", label: "Tickets" },
   { to: "/orders", label: "Orders" },
+  { to: "/commissions", label: "Commissions" },
   { to: "/members", label: "Members" },
   { to: "/roles", label: "Roles" },
   { to: "/invitations", label: "Invitations" },

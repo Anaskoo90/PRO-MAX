@@ -29,6 +29,7 @@ from app.ticket_system.application.ticket_attachments import TicketAttachmentSer
 from app.ticket_system.application.ticket_categories import TicketCategoryService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.orders import OrderService
+from app.ticket_system.application.commissions import CommissionService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 
 
@@ -50,3 +51,7 @@ def get_ticket_attachment_service() -> TicketAttachmentService:
 
 def get_order_service() -> OrderService:
     raise NotImplementedError("OrderService dependency not wired")
+
+
+def get_commission_service() -> CommissionService:
+    raise NotImplementedError("CommissionService dependency not wired")

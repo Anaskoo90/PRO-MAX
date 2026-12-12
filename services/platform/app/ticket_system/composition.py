@@ -32,6 +32,7 @@ from app.ticket_system.application.ticket_attachments import TicketAttachmentSer
 from app.ticket_system.application.ticket_categories import TicketCategoryService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.orders import OrderService
+from app.ticket_system.application.commissions import CommissionService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 from app.ticket_system.domain.audit import TicketAuditEventCategory
 from app.ticket_system.infrastructure.discord_integration_adapter import (
@@ -43,6 +44,7 @@ from app.ticket_system.presentation import (
     deps,
     ticket_bot_router,
     ticket_categories_router,
+    commissions_router,
     orders_router,
     tickets_router,
 )
@@ -76,6 +78,7 @@ class TicketSystemModule:
         guild_resolver = DiscordIntegrationGuildResolverAdapter(discord_integration_module.discord_setup_service)
 
         self.order_service = OrderService(uow_factory=uow_factory, permission_checker=permission_checker)
+        self.commission_service = CommissionService(uow_factory=uow_factory, permission_checker=permission_checker)
         self.ticket_lifecycle_service = TicketLifecycleService(
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             guild_resolver=guild_resolver,
@@ -111,11 +114,13 @@ class TicketSystemModule:
     def mount(self, app: FastAPI) -> None:
         app.include_router(tickets_router.router)
         app.include_router(orders_router.router)
+        app.include_router(commissions_router.router)
         app.include_router(ticket_categories_router.router)
         app.include_router(ticket_bot_router.router)
 
         app.dependency_overrides[deps.get_ticket_lifecycle_service] = lambda: self.ticket_lifecycle_service
         app.dependency_overrides[deps.get_order_service] = lambda: self.order_service
+        app.dependency_overrides[deps.get_commission_service] = lambda: self.commission_service
         app.dependency_overrides[deps.get_ticket_category_service] = lambda: self.ticket_category_service
         app.dependency_overrides[deps.get_ticket_message_service] = lambda: self.ticket_message_service
         app.dependency_overrides[deps.get_ticket_attachment_service] = lambda: self.ticket_attachment_service

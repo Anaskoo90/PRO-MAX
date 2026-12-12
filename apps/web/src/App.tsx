@@ -23,6 +23,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { WorkPage } from "./work/WorkPage";
 import { OrdersPage } from "./orders/OrdersPage";
 import { OrderPage } from "./orders/OrderPage";
+import { CommissionsPage } from "./orders/CommissionsPage";
 import { ProjectPage } from "./work/ProjectPage";
 import { TaskPage } from "./work/TaskPage";
 import { AutomationsPage } from "./work/AutomationsPage";
@@ -59,6 +60,7 @@ export function App() {
                   />
                   <Route path="orders" element={<OrdersPage />} />
                   <Route path="orders/:orderId" element={<OrderPage />} />
+              <Route path="commissions" element={<CommissionsPage />} />
                   <Route path="work" element={<WorkPage />} />
                   <Route path="projects/:projectId" element={<ProjectPage />} />
                   <Route
