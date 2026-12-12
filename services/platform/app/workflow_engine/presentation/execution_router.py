@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from pydantic import BaseModel
 from fastapi import Depends
 
 from app.platform_core.api.responses import DataResponse
@@ -123,6 +124,29 @@ async def decide_approval(
 ) -> DataResponse[WorkflowApprovalRequestResponse]:
     approval = await service.decide_approval(approval_id=UUID(approval_id), actor_user_id=claims.subject_user_id, approved=request.approved, reason=request.reason)
     return DataResponse(data=_approval_response(approval))
+
+
+class TransitionGateResponse(BaseModel):
+    approval: WorkflowApprovalRequestResponse | None
+    completed_checklist_item_ids: list[UUID]
+
+
+@router.get(
+    "/transitions/{transition_id}/tasks/{task_id}/gate", response_model=DataResponse[TransitionGateResponse]
+)
+async def transition_gate(
+    transition_id: str,
+    task_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: WorkflowExecutionService = Depends(deps.get_workflow_execution_service),
+) -> DataResponse[TransitionGateResponse]:
+    approval, completed = await service.gate_status(
+        transition_id=UUID(transition_id), task_id=UUID(task_id), actor_user_id=claims.subject_user_id
+    )
+    return DataResponse(data=TransitionGateResponse(
+        approval=_approval_response(approval) if approval is not None else None,
+        completed_checklist_item_ids=list(completed),
+    ))
 
 
 @router.post("/checklist-items/{item_id}/complete", status_code=204)

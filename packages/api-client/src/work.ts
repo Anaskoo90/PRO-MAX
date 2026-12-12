@@ -47,6 +47,7 @@ export interface Board {
   name: string;
   description: string;
   status: string;
+  swimlane_strategy?: string;
 }
 
 export interface BoardColumn {
@@ -66,6 +67,53 @@ export interface BoardCard {
   task_id: string;
   column_id: string | null;
   position: number;
+  sprint_id?: string | null;
+  swimlane_id?: string | null;
+  estimate_type?: string | null;
+  estimate_value?: number | null;
+}
+
+export interface Sprint {
+  id: string;
+  board_id: string;
+  name: string;
+  goal: string;
+  status: "planned" | "active" | "completed" | "cancelled";
+  start_date: string | null;
+  end_date: string | null;
+  capacity: number | null;
+}
+
+export interface SwimlaneGroup {
+  key: string;
+  label: string;
+  card_ids: string[];
+}
+
+export interface Burndown {
+  sprint_id: string;
+  capacity: number | null;
+  snapshots: { snapshot_date: string; remaining_points: number; remaining_hours: number }[];
+  ideal_remaining_by_day: number[];
+}
+
+export interface TransitionGate {
+  approval: { id: string; status: string; requested_by: string; decided_by: string | null; reason: string } | null;
+  completed_checklist_item_ids: string[];
+}
+
+export interface ChecklistItem {
+  id: string;
+  transition_id: string;
+  label: string;
+  position: number;
+}
+
+export interface TransitionRule {
+  id: string;
+  transition_id: string;
+  rule_type: string;
+  config: Record<string, unknown>;
 }
 
 export interface Task {
@@ -351,6 +399,46 @@ export function createWorkApi(client: ApiClient) {
       ),
     unassignTask: (taskId: string, userId: string) =>
       client.delete<void>(`${v1}/tasks/${taskId}/assignments/${userId}`),
+
+    // Sprints and swimlanes
+    listSprints: (boardId: string) => data(client.get<DataResponse<Sprint[]>>(`${v1}/boards/${boardId}/sprints`)),
+    createSprint: (boardId: string, input: { name: string; goal?: string; start_date?: string | null; end_date?: string | null }) =>
+      data(client.post<DataResponse<Sprint>>(`${v1}/boards/${boardId}/sprints`, input)),
+    startSprint: (sprintId: string) => data(client.post<DataResponse<Sprint>>(`${v1}/sprints/${sprintId}/start`)),
+    completeSprint: (sprintId: string) => data(client.post<DataResponse<Sprint>>(`${v1}/sprints/${sprintId}/complete`)),
+    cancelSprint: (sprintId: string) => data(client.post<DataResponse<Sprint>>(`${v1}/sprints/${sprintId}/cancel`)),
+    sprintVelocity: (sprintId: string) =>
+      data(client.get<DataResponse<{ sprint_id: string; velocity: number }>>(`${v1}/sprints/${sprintId}/velocity`)),
+    sprintBurndown: (sprintId: string) => data(client.get<DataResponse<Burndown>>(`${v1}/sprints/${sprintId}/burndown`)),
+    assignToSprint: (cardId: string, sprintId: string) =>
+      client.post<unknown>(`${v1}/cards/${cardId}/assign-to-sprint`, { sprint_id: sprintId }),
+    removeFromSprint: (cardId: string) => client.post<unknown>(`${v1}/cards/${cardId}/remove-from-sprint`),
+    setEstimate: (cardId: string, value: number) =>
+      client.put<unknown>(`${v1}/cards/${cardId}/estimate`, { estimate_type: "story_points", value }),
+    setSwimlaneStrategy: (boardId: string, strategy: string) =>
+      client.post<unknown>(`${v1}/boards/${boardId}/swimlane-strategy`, { strategy }),
+    swimlaneGroups: (boardId: string) =>
+      data(client.get<DataResponse<SwimlaneGroup[]>>(`${v1}/boards/${boardId}/swimlanes/dynamic-groups`)),
+
+    // Automation gates: checklists and approvals
+    listChecklistItems: (transitionId: string) =>
+      data(client.get<DataResponse<ChecklistItem[]>>(`${v1}/transitions/${transitionId}/checklist-items`)),
+    addChecklistItem: (transitionId: string, label: string) =>
+      data(client.post<DataResponse<ChecklistItem>>(`${v1}/transitions/${transitionId}/checklist-items`, { label })),
+    deleteChecklistItem: (itemId: string) => client.delete<void>(`${v1}/checklist-items/${itemId}`),
+    completeChecklistItem: (itemId: string, taskId: string) =>
+      client.post<unknown>(`${v1}/checklist-items/${itemId}/complete`, { task_id: taskId }),
+    listRules: (transitionId: string) =>
+      data(client.get<DataResponse<TransitionRule[]>>(`${v1}/transitions/${transitionId}/rules`)),
+    addRule: (transitionId: string, ruleType: string, config: Record<string, unknown> = {}) =>
+      data(client.post<DataResponse<TransitionRule>>(`${v1}/transitions/${transitionId}/rules`, { rule_type: ruleType, config })),
+    deleteRule: (ruleId: string) => client.delete<void>(`${v1}/rules/${ruleId}`),
+    transitionGate: (transitionId: string, taskId: string) =>
+      data(client.get<DataResponse<TransitionGate>>(`${v1}/transitions/${transitionId}/tasks/${taskId}/gate`)),
+    requestApproval: (transitionId: string, taskId: string) =>
+      client.post<unknown>(`${v1}/transitions/${transitionId}/approvals`, { task_id: taskId }),
+    decideApproval: (approvalId: string, approved: boolean, reason = "") =>
+      client.post<unknown>(`${v1}/approvals/${approvalId}/decide`, { approved, reason }),
 
     // Labels, subtasks, dependencies, archive
     listLabels: (projectId: string) => data(client.get<DataResponse<Label[]>>(`${v1}/projects/${projectId}/labels`)),

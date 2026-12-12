@@ -20,6 +20,7 @@ import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 import { TaskComments } from "./TaskComments";
 import { TaskExtras } from "./TaskExtras";
+import { TransitionGate } from "./TransitionGate";
 import { T, dateLocale, tr } from "../i18n/I18n";
 
 const ALL_STATUSES = Object.keys(STATUS_LABELS);
@@ -305,7 +306,7 @@ export function TaskPage() {
           </p>
         ) : (
           automations.map((view) => (
-            <AutomationPanel key={view.automation.id} view={view} busy={busy} orgMembers={orgMembers} run={run} taskId={task.id} />
+            <AutomationPanel key={view.automation.id} view={view} busy={busy} orgMembers={orgMembers} run={run} taskId={task.id} currentUserId={user?.id} />
           ))
         )}
       </section>
@@ -318,6 +319,7 @@ function AutomationPanel(props: {
   taskId: string;
   busy: boolean;
   orgMembers: ReturnType<typeof useOrgMembers>;
+  currentUserId: string | undefined;
   run: (action: () => Promise<unknown>, fallback: string) => Promise<void>;
 }) {
   const { view, taskId, busy, orgMembers, run } = props;
@@ -335,14 +337,16 @@ function AutomationPanel(props: {
           <span className={styles.badge}>{tr("Current step:")} {stateName(taskState.current_state_id)}</span>
           <div className={styles.form}>
             {available.map((t) => (
-              <button
+              <TransitionGate
                 key={t.id}
-                type="button"
-                disabled={busy}
-                onClick={() => void run(() => api.work.runTransition(automation.id, taskId, t.id), `Could not run “${t.name}”.`)}
-              >
-                {t.name}
-              </button>
+                automationId={automation.id}
+                transition={t}
+                taskId={taskId}
+                currentUserId={props.currentUserId}
+                orgMembers={orgMembers}
+                busy={busy}
+                run={run}
+              />
             ))}
             {available.length === 0 && <span className={styles.muted}><T>No further steps.</T></span>}
           </div>

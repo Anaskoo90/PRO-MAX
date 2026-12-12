@@ -6,6 +6,8 @@ import {
   type AutomationAction,
   type AutomationState,
   type AutomationTransition,
+  type ChecklistItem,
+  type TransitionRule,
   type Project,
   type ProjectMember,
 } from "@guilddesk/api-client";
@@ -19,7 +21,7 @@ import { T, tr } from "../i18n/I18n";
 interface AutomationDetail {
   automation: Automation;
   states: AutomationState[];
-  transitions: (AutomationTransition & { actions: AutomationAction[] })[];
+  transitions: (AutomationTransition & { actions: AutomationAction[]; checklist: ChecklistItem[]; rules: TransitionRule[] })[];
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -47,7 +49,14 @@ async function load(projectId: string): Promise<{ project: Project; members: Pro
           automation,
           states: [...states].sort((a, b) => a.position - b.position),
           transitions: await Promise.all(
-            transitions.map(async (t) => ({ ...t, actions: await api.work.listActions(t.id) })),
+            transitions.map(async (t) => {
+              const [actions, checklist, rules] = await Promise.all([
+                api.work.listActions(t.id),
+                api.work.listChecklistItems(t.id),
+                api.work.listRules(t.id),
+              ]);
+              return { ...t, actions, checklist, rules };
+            }),
           ),
         };
       }),
@@ -173,6 +182,20 @@ export function AutomationsPage() {
                   ))}
                 </ul>
               )}
+              <GateSettings
+                transitionName={t.name}
+                checklist={t.checklist}
+                approvalRule={t.rules.find((r) => r.rule_type === "required_approval") ?? null}
+                busy={busy}
+                onAddItem={(label) => void run(() => api.work.addChecklistItem(t.id, label), "Could not add the item.")}
+                onDeleteItem={(id) => void run(() => api.work.deleteChecklistItem(id), "Could not remove the item.")}
+                onApproval={(on, ruleId) =>
+                  void run(
+                    () => (on ? api.work.addRule(t.id, "required_approval") : api.work.deleteRule(ruleId ?? "")),
+                    "Could not change the approval setting.",
+                  )
+                }
+              />
               <AddActionForm
                 transitionName={t.name}
                 members={activeMembers}
@@ -258,5 +281,63 @@ function AddActionForm(props: {
         <T>Add action</T>
       </button>
     </form>
+  );
+}
+
+
+function GateSettings(props: {
+  transitionName: string;
+  checklist: ChecklistItem[];
+  approvalRule: TransitionRule | null;
+  busy: boolean;
+  onAddItem: (label: string) => void;
+  onDeleteItem: (id: string) => void;
+  onApproval: (on: boolean, ruleId?: string) => void;
+}) {
+  const [label, setLabel] = useState("");
+  return (
+    <div aria-label={`Gates of ${props.transitionName}`}>
+      <label className={styles.muted}>
+        <input
+          type="checkbox"
+          aria-label={`Requires approval for ${props.transitionName}`}
+          checked={!!props.approvalRule}
+          disabled={props.busy}
+          onChange={(e) => props.onApproval(e.target.checked, props.approvalRule?.id)}
+        />{" "}
+        {tr("Needs a teammate's approval")}
+      </label>
+      {props.checklist.length > 0 && (
+        <ul className={styles.list} aria-label={`Checklist of ${props.transitionName}`}>
+          {props.checklist.map((item) => (
+            <li key={item.id}>
+              <span>☐ {item.label}</span>
+              <button type="button" className={styles.secondary} disabled={props.busy} onClick={() => props.onDeleteItem(item.id)}>
+                {tr("Remove")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className={styles.form}
+        aria-label={`Add checklist item to ${props.transitionName}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (label.trim()) {
+            props.onAddItem(label.trim());
+            setLabel("");
+          }
+        }}
+      >
+        <label>
+          {tr("Checklist item")}
+          <input aria-label="Checklist item" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} />
+        </label>
+        <button type="submit" disabled={props.busy || !label.trim()}>
+          {tr("Add item")}
+        </button>
+      </form>
+    </div>
   );
 }
