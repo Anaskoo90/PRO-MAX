@@ -5,7 +5,10 @@ param(
     [Parameter(Position = 0)][string]$Command = "",
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
-$ErrorActionPreference = "Stop"
+# "Continue", not "Stop": Windows PowerShell 5.1 turns a native command's stderr into a
+# terminating error when it is redirected, and docker writes progress to stderr. Failures
+# are detected with $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
 Set-Location -LiteralPath $PSScriptRoot
 
 function Invoke-Compose {
