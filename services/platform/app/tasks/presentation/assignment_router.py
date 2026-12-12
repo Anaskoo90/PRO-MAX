@@ -18,6 +18,7 @@ from app.tasks.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["task-assignments"])
 
@@ -75,7 +76,7 @@ async def unassign_task(
     access_service: TaskService = Depends(deps.get_task_service),
 ) -> None:
     await access_service.assert_task_belongs_to_org(task_id=UUID(task_id), org_id=claims.org_id)
-    await service.unassign(task_id=UUID(task_id), actor_user_id=claims.subject_user_id, assignee_user_id=UUID(user_id))
+    await service.unassign(task_id=UUID(task_id), actor_user_id=claims.subject_user_id, assignee_user_id=path_uuid(user_id))
 
 
 @router.post("/tasks/{task_id}/assignments/reassign", response_model=DataResponse[TaskAssignmentResponse])

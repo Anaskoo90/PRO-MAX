@@ -8,6 +8,7 @@ const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
   { to: "/members", label: "Members" },
   { to: "/roles", label: "Roles" },
   { to: "/invitations", label: "Invitations" },
+  { to: "/discord", label: "Discord" },
   { to: "/settings", label: "Settings" },
 ];
 

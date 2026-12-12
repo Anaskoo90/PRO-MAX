@@ -145,6 +145,18 @@ export class ApiClient {
     return body as T;
   }
 
+  /** GET a binary body (an attachment) with the same auth and refresh-and-retry as JSON calls. */
+  async getBlob(path: string): Promise<Blob> {
+    let response = await this.send(path, { method: "GET" });
+    if (response.status === 401 && this.onUnauthorized && (await this.onUnauthorized())) {
+      response = await this.send(path, { method: "GET" });
+    }
+    if (!response.ok) {
+      await this.parse<never>(response);
+    }
+    return response.blob();
+  }
+
   get<T>(path: string, options?: RequestOptions): Promise<T> {
     return this.request<T>(path, { method: "GET" }, options);
   }

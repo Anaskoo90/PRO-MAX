@@ -171,6 +171,23 @@ async def _cleanup(engine, org_ids: list) -> None:
         pending = failed
 
 
+
+async def _rebind_app_engines_to_this_loop() -> None:
+    """Earlier tests in the same run may have used a module's engine from another event loop
+    (TestClient, function-scoped loops). Its pooled connections are bound to that loop, so give
+    each module a fresh pool here; close=False leaves the old connections alone rather than
+    touching a loop that may be gone."""
+    import app.main as main
+
+    for name in dir(main):
+        engine = getattr(getattr(main, name), "_engine", None)
+        if name.endswith("_module") and engine is not None:
+            await engine.dispose(close=False)
+        redis_client = getattr(getattr(main, name), "redis_client", None)
+        if name.endswith("_module") and redis_client is not None:
+            redis_client.connection_pool.reset()  # drop, never await, connections of a dead loop
+
+
 @pytest_asyncio.fixture(loop_scope="session")
 async def http_env():
     engine = create_async_engine(str(settings.database_url))
@@ -180,6 +197,7 @@ async def http_env():
     except Exception:
         await engine.dispose()
         pytest.skip("No reachable test database for the HTTP harness")
+    await _rebind_app_engines_to_this_loop()
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     client_ip = f"10.{random.randint(1, 250)}.{random.randint(1, 250)}.{random.randint(1, 250)}"
     transport = httpx.ASGITransport(app=app, client=(client_ip, 5555))

@@ -45,3 +45,103 @@ export function createTicketsApi(client: ApiClient) {
     },
   };
 }
+
+// Ticket detail, conversation and attachments (GET /organizations/{org_id}/tickets/{id}...).
+export interface TicketDetail extends TicketListItem {
+  org_id: string;
+  discord_guild_id: string;
+  category_id: string | null;
+  opener_user_id: string | null;
+  claimed_by_user_id: string | null;
+  closed_by_discord_user_id: string | null;
+  closed_by_user_id: string | null;
+}
+
+export interface TicketMessage {
+  id: string;
+  ticket_id: string;
+  body: string;
+  author_discord_user_id: string | null;
+  author_user_id: string | null;
+  discord_message_id: string | null;
+  is_internal: boolean;
+  created_at: string;
+}
+
+export interface TicketAttachment {
+  id: string;
+  ticket_id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by_discord_user_id: string | null;
+  uploaded_by_user_id: string | null;
+  created_at: string;
+}
+
+export interface TicketCategory {
+  id: string;
+  org_id: string;
+  discord_guild_id: string;
+  name: string;
+  discord_category_channel_id: string;
+  staff_discord_role_ids: string[];
+  is_active: boolean;
+}
+
+export function createTicketDetailApi(client: ApiClient) {
+  const base = (orgId: string, ticketId: string) => `/api/v1/organizations/${orgId}/tickets/${ticketId}`;
+  return {
+    async get(orgId: string, ticketId: string): Promise<TicketDetail> {
+      const response = await client.get<{ data: TicketDetail }>(base(orgId, ticketId));
+      return response.data;
+    },
+
+    /** Every message of the ticket, oldest first (the API pages at 100; this follows the pages). */
+    async listAllMessages(orgId: string, ticketId: string): Promise<TicketMessage[]> {
+      const all: TicketMessage[] = [];
+      for (let page = 1; ; page += 1) {
+        const result = await client.get<PagedResponse<TicketMessage>>(
+          `${base(orgId, ticketId)}/messages?page=${page}&page_size=100`,
+        );
+        all.push(...result.data);
+        if (page >= result.total_pages || result.data.length === 0) return all;
+      }
+    },
+
+    async listAttachments(orgId: string, ticketId: string): Promise<TicketAttachment[]> {
+      const response = await client.get<{ data: TicketAttachment[] }>(`${base(orgId, ticketId)}/attachments`);
+      return response.data;
+    },
+
+    /** The attachment's bytes, fetched with the caller's own authorization. */
+    downloadAttachment(orgId: string, ticketId: string, attachmentId: string): Promise<Blob> {
+      return client.getBlob(`${base(orgId, ticketId)}/attachments/${attachmentId}/content`);
+    },
+  };
+}
+
+export function createTicketCategoriesApi(client: ApiClient) {
+  return {
+    async listForGuild(orgId: string, discordGuildId: string, includeInactive = true): Promise<TicketCategory[]> {
+      const query = new URLSearchParams({ discord_guild_id: discordGuildId });
+      if (includeInactive) query.set("include_inactive", "true");
+      const response = await client.get<{ data: TicketCategory[] }>(
+        `/api/v1/organizations/${orgId}/ticket-categories?${query.toString()}`,
+      );
+      return response.data;
+    },
+
+    async update(
+      orgId: string,
+      categoryId: string,
+      change: { name?: string; is_active?: boolean },
+    ): Promise<TicketCategory> {
+      const response = await client.patch<{ data: TicketCategory }>(
+        `/api/v1/organizations/${orgId}/ticket-categories/${categoryId}`,
+        change,
+      );
+      return response.data;
+    },
+  };
+}

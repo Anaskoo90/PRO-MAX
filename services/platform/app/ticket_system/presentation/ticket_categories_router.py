@@ -18,7 +18,9 @@ from app.ticket_system.presentation import deps
 from app.ticket_system.presentation.schemas import (
     CreateTicketCategoryRequest,
     TicketCategoryResponse,
+    UpdateTicketCategoryRequest,
 )
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["ticket-categories"])
 
@@ -32,7 +34,7 @@ def _to_response(dto) -> TicketCategoryResponse:
 
 
 def _assert_path_matches_claims_org(org_id: str, claims: TokenClaims) -> UUID:
-    parsed = UUID(org_id)
+    parsed = path_uuid(org_id)
     if parsed != claims.org_id:
         raise ForbiddenError("Path organization does not match the authenticated user's organization")
     return parsed
@@ -62,6 +64,7 @@ async def create_ticket_category(
 async def list_ticket_categories(
     org_id: str,
     discord_guild_id: str,
+    include_inactive: bool = False,
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TicketCategoryService = Depends(deps.get_ticket_category_service),
 ) -> DataResponse[list[TicketCategoryResponse]]:
@@ -70,6 +73,7 @@ async def list_ticket_categories(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
         discord_guild_id=discord_guild_id,
+        active_only=not include_inactive,
     )
     return DataResponse(data=[_to_response(c) for c in categories])
 
@@ -87,6 +91,24 @@ async def get_ticket_category(
     category = await service.get(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        category_id=UUID(category_id),
+        category_id=path_uuid(category_id),
+    )
+    return DataResponse(data=_to_response(category))
+
+
+@router.patch(
+    "/organizations/{org_id}/ticket-categories/{category_id}", response_model=DataResponse[TicketCategoryResponse],
+)
+async def update_ticket_category(
+    org_id: str,
+    category_id: str,
+    request: UpdateTicketCategoryRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketCategoryService = Depends(deps.get_ticket_category_service),
+) -> DataResponse[TicketCategoryResponse]:
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    category = await service.update_category(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, category_id=path_uuid(category_id),
+        name=request.name, is_active=request.is_active,
     )
     return DataResponse(data=_to_response(category))

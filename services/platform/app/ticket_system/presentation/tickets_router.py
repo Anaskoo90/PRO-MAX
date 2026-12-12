@@ -35,6 +35,7 @@ from app.ticket_system.presentation.schemas import (
     TicketResponse,
     TransferTicketRequest,
 )
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["tickets"])
 
@@ -101,10 +102,18 @@ def _assert_path_matches_claims_org(org_id: str, claims: TokenClaims) -> UUID:
     setup_router.py's identical helper — checks the path org_id agrees
     with the authenticated user's own org rather than trusting either
     alone."""
-    parsed = UUID(org_id)
+    parsed = path_uuid(org_id)
     if parsed != claims.org_id:
         raise ForbiddenError("Path organization does not match the authenticated user's organization")
     return parsed
+
+
+def _refuse_asserted_discord_identity(value: str | None, field: str) -> None:
+    """Only the bot, authenticated by its service secret, may say which Discord user acted. A web
+    caller is always recorded as themselves, so a staff member cannot attribute an action to
+    someone else's Discord account."""
+    if value is not None:
+        raise ForbiddenError(f"{field} can only be set by the GuildDesk bot")
 
 
 @router.post(
@@ -117,10 +126,8 @@ async def create_ticket(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
-    opener = TicketActor(
-        discord_user_id=request.opener_discord_user_id,
-        user_id=None if request.opener_discord_user_id else claims.subject_user_id,
-    )
+    _refuse_asserted_discord_identity(request.opener_discord_user_id, "opener_discord_user_id")
+    opener = TicketActor(user_id=claims.subject_user_id)
     ticket = await service.create_ticket(
         org_id=parsed_org_id, actor_user_id=claims.subject_user_id, discord_guild_id=request.discord_guild_id,
         discord_channel_id=request.discord_channel_id, title=request.title, opener=opener,
@@ -164,7 +171,7 @@ async def get_ticket(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
-    ticket = await service.get(org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=UUID(ticket_id))
+    ticket = await service.get(org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id))
     return DataResponse(data=_to_response(ticket))
 
 
@@ -184,7 +191,7 @@ async def list_ticket_messages(
     result = await service.list_messages(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         include_internal=include_internal,
         page=page.page,
         page_size=page.page_size,
@@ -215,7 +222,7 @@ async def add_ticket_message(
     message = await service.add_message(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         body=request.body,
         is_internal=request.is_internal,
     )
@@ -236,7 +243,7 @@ async def list_ticket_attachments(
     attachments = await service.list_for_ticket(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
     )
     return DataResponse(
         data=[_to_attachment_response(attachment) for attachment in attachments]
@@ -260,7 +267,7 @@ async def upload_ticket_attachment(
     attachment = await service.upload(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         filename=file.filename or "upload",
         content_type=file.content_type or "application/octet-stream",
         content=content,
@@ -283,8 +290,8 @@ async def download_ticket_attachment(
     attachment = await service.get_content(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
-        attachment_id=UUID(attachment_id),
+        ticket_id=path_uuid(ticket_id),
+        attachment_id=path_uuid(attachment_id),
     )
     return StreamingResponse(
         attachment.chunks,
@@ -318,8 +325,8 @@ async def delete_ticket_attachment(
     await service.delete(
         org_id=parsed_org_id,
         actor_user_id=claims.subject_user_id,
-        ticket_id=UUID(ticket_id),
-        attachment_id=UUID(attachment_id),
+        ticket_id=path_uuid(ticket_id),
+        attachment_id=path_uuid(attachment_id),
     )
 
 
@@ -334,12 +341,10 @@ async def close_ticket(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
-    actor = TicketActor(
-        discord_user_id=request.closed_by_discord_user_id,
-        user_id=None if request.closed_by_discord_user_id else claims.subject_user_id,
-    )
+    _refuse_asserted_discord_identity(request.closed_by_discord_user_id, "closed_by_discord_user_id")
+    actor = TicketActor(user_id=claims.subject_user_id)
     ticket = await service.close_ticket(
-        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=UUID(ticket_id), actor=actor,
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id), actor=actor,
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -355,12 +360,10 @@ async def claim_ticket(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
-    claimant = TicketActor(
-        discord_user_id=request.claimed_by_discord_user_id,
-        user_id=None if request.claimed_by_discord_user_id else claims.subject_user_id,
-    )
+    _refuse_asserted_discord_identity(request.claimed_by_discord_user_id, "claimed_by_discord_user_id")
+    claimant = TicketActor(user_id=claims.subject_user_id)
     ticket = await service.claim_ticket(
-        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=UUID(ticket_id), claimant=claimant,
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id), claimant=claimant,
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -376,7 +379,7 @@ async def unclaim_ticket(
 ) -> DataResponse[TicketResponse]:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
     ticket = await service.unclaim_ticket(
-        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=UUID(ticket_id),
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -394,7 +397,7 @@ async def transfer_ticket(
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
     new_claimant = TicketActor(discord_user_id=request.new_claimant_discord_user_id)
     ticket = await service.transfer_ticket(
-        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=UUID(ticket_id),
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
         new_claimant=new_claimant,
     )
     return DataResponse(data=_to_response(ticket))

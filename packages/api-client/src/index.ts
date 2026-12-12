@@ -3,7 +3,8 @@ import { createAuthApi } from "./auth";
 import { createInvitationsApi } from "./invitations";
 import { createOrganizationsApi } from "./organizations";
 import { createRolesApi } from "./roles";
-import { createTicketsApi } from "./tickets";
+import { createTicketCategoriesApi, createTicketDetailApi, createTicketsApi } from "./tickets";
+import { createDiscordApi } from "./discord";
 
 export * from "./types";
 export * from "./client";
@@ -12,6 +13,7 @@ export * from "./invitations";
 export * from "./organizations";
 export * from "./roles";
 export * from "./tickets";
+export * from "./discord";
 
 export function createApiClient(options: ApiClientOptions) {
   const client = new ApiClient(options);
@@ -22,6 +24,9 @@ export function createApiClient(options: ApiClientOptions) {
     organizations: createOrganizationsApi(client),
     roles: createRolesApi(client),
     tickets: createTicketsApi(client),
+    ticketDetail: createTicketDetailApi(client),
+    ticketCategories: createTicketCategoriesApi(client),
+    discord: createDiscordApi(client),
   };
 }
 

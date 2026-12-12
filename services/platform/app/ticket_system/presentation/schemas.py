@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 TicketMessageBody = Annotated[
     str,
@@ -51,6 +51,17 @@ class CreateTicketMessageViaBotRequest(BaseModel):
     author_discord_user_id: str = Field(min_length=1, max_length=64)
     discord_message_id: str = Field(min_length=1, max_length=64)
     is_internal: bool = False
+    # Discord's own send time, sent when a message is replayed after an outage so the
+    # transcript keeps its order. Timezone-aware; bounded server-side.
+    sent_at: datetime | None = None
+
+
+class OpenTicketSyncStateResponse(BaseModel):
+    ticket_id: UUID
+    discord_channel_id: str
+    last_discord_message_id: str | None
+    archived_discord_message_ids: list[str] = Field(default_factory=list)
+    archived_discord_attachment_ids: list[str] = Field(default_factory=list)
 
 
 class TicketResponse(BaseModel):
@@ -152,6 +163,19 @@ class CreateTicketCategoryRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     discord_category_channel_id: str = Field(min_length=1, max_length=64)
     staff_discord_role_ids: list[str] = Field(default_factory=list)
+
+
+class UpdateTicketCategoryRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_change(self) -> "UpdateTicketCategoryRequest":
+        if self.name is None and self.is_active is None:
+            raise ValueError("Provide name and/or is_active")
+        if self.name is not None and not self.name.strip():
+            raise ValueError("name must not be blank")
+        return self
 
 
 class TicketCategoryResponse(BaseModel):

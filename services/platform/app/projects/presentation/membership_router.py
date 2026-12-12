@@ -18,6 +18,7 @@ from app.projects.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["project-members"])
 
@@ -82,7 +83,7 @@ async def change_project_member_role(
 ) -> DataResponse[ProjectMembershipResponse]:
     await project_service.assert_belongs_to_org(project_id=UUID(project_id), org_id=claims.org_id)
     membership = await service.change_member_role(
-        project_id=UUID(project_id), actor_user_id=claims.subject_user_id, target_user_id=UUID(user_id),
+        project_id=UUID(project_id), actor_user_id=claims.subject_user_id, target_user_id=path_uuid(user_id),
         role=ProjectRole(request.role),
     )
     return DataResponse(data=_to_response(membership))
@@ -97,4 +98,4 @@ async def remove_project_member(
     project_service: ProjectService = Depends(deps.get_project_service),
 ) -> None:
     await project_service.assert_belongs_to_org(project_id=UUID(project_id), org_id=claims.org_id)
-    await service.remove_member(project_id=UUID(project_id), actor_user_id=claims.subject_user_id, target_user_id=UUID(user_id))
+    await service.remove_member(project_id=UUID(project_id), actor_user_id=claims.subject_user_id, target_user_id=path_uuid(user_id))

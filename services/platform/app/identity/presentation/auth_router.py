@@ -28,6 +28,7 @@ from app.platform_core.api.versioning import versioned_router
 from app.platform_core.errors.handlers import _handle_guilddesk_error
 from app.platform_core.security.token import TokenClaims
 from app.platform_core.shared_kernel.exceptions import GuildDeskError
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["authentication"])
 
@@ -174,7 +175,7 @@ async def revoke_session(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: AuthenticationService = Depends(deps.get_authentication_service),
 ) -> None:
-    await service.revoke_session(user_id=claims.subject_user_id, session_id=UUID(session_id))
+    await service.revoke_session(user_id=claims.subject_user_id, session_id=path_uuid(session_id))
 
 
 @router.get(

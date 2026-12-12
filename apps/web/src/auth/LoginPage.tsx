@@ -125,6 +125,7 @@ export function LoginPage() {
           {isSubmitting ? "Signing in…" : "Sign in"}
         </button>
         <div className={styles.links}>
+          <Link to="/signup">Create an organization</Link>
           <Link to="/reset-password" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
             Forgot your password?
           </Link>

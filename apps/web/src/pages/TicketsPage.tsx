@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ApiRequestError, type TicketListItem } from "@guilddesk/api-client";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
@@ -121,7 +122,9 @@ export function TicketsPage() {
             {tickets.map((ticket) => (
               <tr key={ticket.id}>
                 <td>{ticket.ticket_number}</td>
-                <td>{ticket.title}</td>
+                <td>
+                  <Link to={`/tickets/${ticket.id}`}>{ticket.title}</Link>
+                </td>
                 <td>
                   <StatusBadge status={ticket.status} />
                 </td>

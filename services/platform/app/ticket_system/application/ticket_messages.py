@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from app.platform_core.shared_kernel.dtos import PagedResult
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
+from app.platform_core.shared_kernel.utils import utcnow
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
 from app.ticket_system.application.dtos import TicketMessageDTO
 from app.ticket_system.application.ports import GuildResolverPort, OrgPermissionCheckerPort
@@ -33,6 +36,18 @@ def _to_dto(message: TicketMessage) -> TicketMessageDTO:
         is_internal=message.is_internal,
         created_at=message.created_at,
     )
+
+
+def _bounded_sent_at(sent_at: datetime | None, ticket: Ticket) -> datetime | None:
+    """When the bot replays a message after an outage it sends Discord's original time, so the
+    transcript stays in order. Kept between the ticket's creation and now: a bot cannot backdate a
+    message before the ticket existed or post one from the future."""
+    if sent_at is None:
+        return None
+    if sent_at.tzinfo is None:
+        return None
+    now = utcnow()
+    return min(max(sent_at, ticket.created_at), now)
 
 
 class TicketMessageService:
@@ -113,6 +128,7 @@ class TicketMessageService:
         author_discord_user_id: str,
         discord_message_id: str,
         is_internal: bool = False,
+        sent_at: datetime | None = None,
     ) -> TicketMessageDTO:
         async with self._uow_factory() as uow:
             ticket = await self._get_bot_ticket(uow, ticket_id=ticket_id)
@@ -125,6 +141,7 @@ class TicketMessageService:
             discord_message_id=discord_message_id,
             is_internal=is_internal,
             verify_bot_access=True,
+            sent_at=sent_at,
         )
 
     async def add_message_by_channel_from_bot(
@@ -135,6 +152,7 @@ class TicketMessageService:
         author_discord_user_id: str,
         discord_message_id: str,
         is_internal: bool = False,
+        sent_at: datetime | None = None,
     ) -> TicketMessageDTO:
         async with self._uow_factory() as uow:
             ticket = await uow.tickets.get_by_discord_channel_id(discord_channel_id)
@@ -150,6 +168,7 @@ class TicketMessageService:
             discord_message_id=discord_message_id,
             is_internal=is_internal,
             verify_bot_access=True,
+            sent_at=sent_at,
         )
 
     async def list_messages_from_bot(
@@ -181,6 +200,7 @@ class TicketMessageService:
         discord_message_id: str | None = None,
         is_internal: bool = False,
         verify_bot_access: bool = False,
+        sent_at: datetime | None = None,
     ) -> TicketMessageDTO:
         async with self._uow_factory() as uow:
             ticket = (
@@ -215,6 +235,7 @@ class TicketMessageService:
                 author=author,
                 discord_message_id=discord_message_id,
                 is_internal=is_internal,
+                created_at=_bounded_sent_at(sent_at, ticket),
             )
             if discord_message_id is None:
                 await uow.ticket_messages.add(message)

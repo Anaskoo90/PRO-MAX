@@ -95,6 +95,7 @@ class TicketMessage:
         author: TicketActor,
         discord_message_id: str | None = None,
         is_internal: bool = False,
+        created_at: datetime | None = None,
     ) -> TicketMessage:
         return cls(
             id=EntityId(new_uuid7()),
@@ -105,6 +106,7 @@ class TicketMessage:
             author_user_id=author.user_id,
             discord_message_id=discord_message_id,
             is_internal=is_internal,
+            created_at=created_at,
         )
 
 
@@ -355,3 +357,12 @@ class TicketCategory(EventRecordingMixin):
             discord_category_channel_id=discord_category_channel_id,
             staff_discord_role_ids=staff_discord_role_ids,
         )
+
+    def rename(self, name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise ValueError("A ticket category needs a name")
+        self.name = name
+
+    def set_active(self, active: bool) -> None:
+        self.is_active = active

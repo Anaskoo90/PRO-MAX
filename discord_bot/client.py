@@ -16,6 +16,7 @@ from discord.ext import commands
 
 from discord_bot.config import DiscordBotSettings
 from discord_bot.services.api_client import ApiClient
+from discord_bot.services.ticket_sync import TicketMessageSync
 from discord_bot.views.ticket_views import TicketControlView
 
 _logger = logging.getLogger("discord_bot.client")
@@ -23,6 +24,10 @@ _logger = logging.getLogger("discord_bot.client")
 # One cog per line, loaded in setup_hook — orders/wallet exist only as
 # architectural placeholders for now (see their module docstrings) and are
 # deliberately left out of this list until they're actually implemented.
+# Backfill pass interval: the longest a missed message stays out of the web transcript
+# while the bot and API are both up.
+BACKFILL_INTERVAL_SECONDS = 300
+
 _ENABLED_EXTENSIONS: tuple[str, ...] = ("discord_bot.cogs.ping", "discord_bot.cogs.setup", "discord_bot.cogs.tickets")
 
 
@@ -42,6 +47,10 @@ class GuildDeskBot(commands.Bot):
         # Guilds whose command set is already synced in this process. Guarded
         # by a lock so on_ready (which Discord may fire again on every
         # reconnect) and on_guild_join can never sync the same guild twice.
+        self.ticket_sync = TicketMessageSync(self.api_client)
+        self._backfill_task: asyncio.Task | None = None
+        # asyncio keeps only weak references to tasks: hold one-off passes until they finish.
+        self._one_off_tasks: set[asyncio.Task] = set()
         self._synced_guild_ids: set[int] = set()
         self._guild_sync_lock = asyncio.Lock()
         self._stale_global_commands_removed = False
@@ -151,6 +160,31 @@ class GuildDeskBot(commands.Bot):
             await self._sync_guild_commands(guild)
         if all(guild.id in self._synced_guild_ids for guild in guilds):
             await self._remove_stale_global_commands()
+        self._start_backfill()
+
+    async def on_resumed(self) -> None:
+        # Messages sent while the gateway was down are recovered from channel history.
+        self._start_backfill(immediate_only=True)
+
+    def _start_backfill(self, *, immediate_only: bool = False) -> None:
+        if immediate_only:
+            task = asyncio.create_task(self._backfill_once())
+            self._one_off_tasks.add(task)
+            task.add_done_callback(self._one_off_tasks.discard)
+            return
+        if self._backfill_task is None or self._backfill_task.done():
+            self._backfill_task = asyncio.create_task(self._backfill_loop())
+
+    async def _backfill_once(self) -> None:
+        try:
+            await self.ticket_sync.backfill_all(list(self.guilds))
+        except Exception:  # never let a backfill pass take the bot down
+            _logger.exception("ticket_backfill_pass_failed")
+
+    async def _backfill_loop(self) -> None:
+        while not self.is_closed():
+            await self._backfill_once()
+            await asyncio.sleep(BACKFILL_INTERVAL_SECONDS)
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self._sync_guild_commands(guild)
@@ -161,5 +195,11 @@ class GuildDeskBot(commands.Bot):
         self._synced_guild_ids.discard(guild.id)
 
     async def close(self) -> None:
+        for task in list(self._one_off_tasks):
+            task.cancel()
+        if self._backfill_task is not None:
+            self._backfill_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._backfill_task
         await self.api_client.aclose()
         await super().close()

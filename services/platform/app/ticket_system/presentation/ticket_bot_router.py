@@ -6,7 +6,6 @@ relevant category's staff_discord_role_ids."""
 
 from __future__ import annotations
 
-from uuid import UUID
 
 from fastapi import Depends, File, Form, UploadFile
 
@@ -27,12 +26,14 @@ from app.ticket_system.presentation.schemas import (
     CreateTicketCategoryRequest,
     CreateTicketMessageViaBotRequest,
     CreateTicketViaBotRequest,
+    OpenTicketSyncStateResponse,
     TicketAttachmentResponse,
     TicketCategoryResponse,
     TicketMessageResponse,
     TicketResponse,
     TransferTicketViaBotRequest,
 )
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["tickets-bot"])
 
@@ -129,7 +130,7 @@ async def list_ticket_messages_via_bot(
     service: TicketMessageService = Depends(deps.get_ticket_message_service),
 ) -> PagedResponse[TicketMessageResponse]:
     messages, total = await service.list_messages_from_bot(
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         offset=page.offset,
         limit=page.page_size,
     )
@@ -155,11 +156,12 @@ async def add_ticket_message_via_bot(
     service: TicketMessageService = Depends(deps.get_ticket_message_service),
 ) -> DataResponse[TicketMessageResponse]:
     message = await service.add_message_from_bot(
-        ticket_id=UUID(ticket_id),
+        ticket_id=path_uuid(ticket_id),
         body=request.body,
         author_discord_user_id=request.author_discord_user_id,
         discord_message_id=request.discord_message_id,
         is_internal=request.is_internal,
+        sent_at=request.sent_at,
     )
     return DataResponse(data=_to_message_response(message))
 
@@ -181,6 +183,7 @@ async def add_ticket_message_by_channel_via_bot(
         author_discord_user_id=request.author_discord_user_id,
         discord_message_id=request.discord_message_id,
         is_internal=request.is_internal,
+        sent_at=request.sent_at,
     )
     return DataResponse(data=_to_message_response(message))
 
@@ -221,7 +224,7 @@ async def claim_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.claim_ticket_from_bot(
-        ticket_id=UUID(ticket_id), claimant=TicketActor(discord_user_id=request.claimant_discord_user_id),
+        ticket_id=path_uuid(ticket_id), claimant=TicketActor(discord_user_id=request.claimant_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -235,7 +238,7 @@ async def unclaim_ticket_via_bot(
     ticket_id: str,
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
-    ticket = await service.unclaim_ticket_from_bot(ticket_id=UUID(ticket_id))
+    ticket = await service.unclaim_ticket_from_bot(ticket_id=path_uuid(ticket_id))
     return DataResponse(data=_to_response(ticket))
 
 
@@ -250,7 +253,7 @@ async def transfer_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.transfer_ticket_from_bot(
-        ticket_id=UUID(ticket_id), new_claimant=TicketActor(discord_user_id=request.new_claimant_discord_user_id),
+        ticket_id=path_uuid(ticket_id), new_claimant=TicketActor(discord_user_id=request.new_claimant_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -266,7 +269,7 @@ async def close_ticket_via_bot(
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
 ) -> DataResponse[TicketResponse]:
     ticket = await service.close_ticket_from_bot(
-        ticket_id=UUID(ticket_id), actor=TicketActor(discord_user_id=request.closed_by_discord_user_id),
+        ticket_id=path_uuid(ticket_id), actor=TicketActor(discord_user_id=request.closed_by_discord_user_id),
     )
     return DataResponse(data=_to_response(ticket))
 
@@ -301,3 +304,17 @@ async def create_ticket_category_via_bot(
         staff_discord_role_ids=request.staff_discord_role_ids,
     )
     return DataResponse(data=_to_category_response(category))
+
+
+@router.get(
+    "/discord/guilds/{discord_guild_id}/active-tickets",
+    response_model=DataResponse[list[OpenTicketSyncStateResponse]],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def list_active_tickets_for_sync_via_bot(
+    discord_guild_id: str,
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[list[OpenTicketSyncStateResponse]]:
+    """The bot's backfill checkpoint: which ticket channels to re-read, and from which message."""
+    states = await service.active_ticket_sync_state_from_bot(discord_guild_id=discord_guild_id)
+    return DataResponse(data=[OpenTicketSyncStateResponse(**state) for state in states])
