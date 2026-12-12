@@ -29,7 +29,9 @@ browser ── HTTPS ──> TLS terminator ──> web (nginx :8080) ── /ap
 | SMTP | Any provider | Sign-up verification, invitations and password reset depend on it. |
 
 `infrastructure/docker/docker-compose.yml` is for local development only. Its `web` profile
-(`docker compose --profile web up`) runs the same web image locally at `http://localhost:8080`.
+(`docker compose --profile web up`) runs the same web image locally at `http://localhost:8080`,
+with the read-only root filesystem it needs in staging: tmpfs mounts on `/etc/nginx/conf.d` (the
+config is rendered there at start) and `/tmp`.
 
 ## 2. Decisions and accounts [Owner]
 
@@ -52,10 +54,21 @@ error names the setting, never the value. For this layout in particular:
 | --- | --- |
 | `WEB_APP_BASE_URL` | `https://staging.<your-domain>` (links in emails) |
 | `CORS_ALLOWED_ORIGINS` | `["https://staging.<your-domain>"]` |
-| `TRUSTED_PROXY_CIDRS` | The web container's fixed address (or a /24 at most). Give the Compose network a fixed subnet and the web service a fixed IP, then list that IP. |
+| `TRUSTED_PROXY_CIDRS` | Exactly two single addresses (`/32`), never a range: the web container's fixed IP, and the TLS terminator's address **as the web container sees it** (for a proxy on the host, the Docker network's gateway). Give the Compose network a fixed subnet and the web service a fixed IP. See the note below. |
 | `AUTH_COOKIE_SECURE` | `true` |
-| `GUILDDESK_API_UPSTREAM` (web container) | `http://api:8000` |
+| `GUILDDESK_API_UPSTREAM` (web container) | `http://api:8000`: scheme, host and port only, no path |
+| `GUILDDESK_DNS_RESOLVER` (web container) | `127.0.0.11` (Docker's DNS, the default). Elsewhere, the platform's DNS server. |
 | `API_URL` (bot) | `https://staging.<your-domain>`. The bot calls `/api/...` through the same origin. |
+
+**Why both addresses, and why no range.** The API takes the client address from
+`X-Forwarded-For`, reading from the right and skipping every trusted hop. The chain is browser,
+then terminator, then web, so the terminator's address is one of those hops. If only the web
+container is trusted, every request appears to come from the terminator. All users then share
+one address: one attacker trips the sign-in limits for everyone, and audit records are wrong. A
+range is worse: any container inside it (the API, the bot) could claim any client address. The
+terminator must append the client to `X-Forwarded-For` (`proxy_add_x_forwarded_for` in nginx;
+Caddy does this by default). After the first deploy, sign in once and check the audit log: it
+must show your own public address.
 
 Generate each GuildDesk secret with `openssl rand -hex 32`. Generate the field encryption key as
 the rollout doc says (Fernet format). The bot's `PLATFORM_SERVICE_SECRET` must equal the API's
@@ -77,11 +90,14 @@ Record both results in issue #23.
 ## 5. First deploy
 
 1. Check out a tagged commit of `main` on the host.
-2. Build the three images, or pull them from a registry, and pin them by digest.
+2. Build the three images, or pull them from a registry, and pin them by digest (the base
+   images in the Dockerfiles are tags today: record the digests you deploy).
 3. Run the migrations once: `alembic upgrade head` in the API image.
 4. Start api, then web, then discord-bot.
-5. Put the TLS terminator in front of web only. Add HSTS there. Neither the API port nor the
-   database ports may be reachable from the internet.
+5. Put the TLS terminator in front of web only. Add HSTS there. Only the terminator may reach
+   web's port 8080: nothing else, and never the internet, or the terminator, HSTS and the
+   forwarded-header checks can be bypassed. The API and database ports are never reachable from
+   the internet.
 6. Smoke test:
    - `https://staging.<your-domain>/healthz` returns `ok`;
    - the sign-in page loads;

@@ -20,10 +20,12 @@ ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN pnpm --filter @guilddesk/web build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+# Pin by digest when publishing (docs/operations/staging.md, section 5).
+FROM nginxinc/nginx-unprivileged:1.28-alpine
 COPY apps/web/deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY apps/web/deploy/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/apps/web/dist /usr/share/nginx/html
-ENV GUILDDESK_API_UPSTREAM=http://api:8000
+ENV GUILDDESK_API_UPSTREAM=http://api:8000 \
+    GUILDDESK_DNS_RESOLVER=127.0.0.11
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1

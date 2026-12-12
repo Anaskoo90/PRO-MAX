@@ -1,8 +1,9 @@
 name: Web image
 
-# Builds the web app's production image (apps/web/Dockerfile) and checks the running container:
-# the nginx config is valid, the app shell and client-side routes are served with the security
-# headers, hashed assets are cached, unknown assets are 404, and /api/ reaches the upstream.
+# Builds the web app's production image (apps/web/Dockerfile) and checks the running container,
+# with a read-only root filesystem: the nginx config is valid; the app shell, assets and API
+# responses carry the security headers; hashed assets are cached and unknown ones are 404; /api/
+# reaches the upstream with its path, query and forwarded headers; a recreated API is found again.
 on:
   pull_request:
   push:
@@ -27,35 +28,83 @@ jobs:
       - name: Build the image
         run: docker build -f apps/web/Dockerfile -t guilddesk-web:ci .
 
-      # A stand-in API: any request to it answers 200 "upstream-ok", so the proxy hop is visible.
-      - name: Start a stand-in API and the web container
+      # A stand-in API that echoes the request it received, so the checks can see the exact path,
+      # query and forwarded headers that reach the API.
+      - name: Start a stand-in API and the web container (read-only root filesystem)
         run: |
           docker network create gd
-          docker run -d --name api --network gd --network-alias api hashicorp/http-echo:1.0 \
-            -listen=:8000 -text=upstream-ok
+          cat > "$RUNNER_TEMP/echo.py" <<'PY'
+          import json
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class H(BaseHTTPRequestHandler):
+              def _echo(self):
+                  body = json.dumps({"path": self.path, "headers": dict(self.headers)}).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              do_GET = do_POST = _echo
+          HTTPServer(("0.0.0.0", 8000), H).serve_forever()
+          PY
+          docker run -d --name api --network gd --network-alias api \
+            -v "$RUNNER_TEMP/echo.py:/echo.py:ro" python:3.12-alpine python /echo.py
           docker run -d --name web --network gd -p 127.0.0.1:8080:8080 \
+            --read-only --tmpfs /etc/nginx/conf.d --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges:true guilddesk-web:ci
-          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8080/healthz && break; sleep 1; done
+          ok=""
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/healthz; then ok=1; break; fi
+            sleep 1
+          done
+          [ -n "$ok" ] || { echo "web did not become healthy"; docker logs web; exit 1; }
 
       - name: Check the running container
         run: |
           set -euo pipefail
           docker exec web nginx -t
           fail() { echo "FAIL: $1"; docker logs web; exit 1; }
+          has_security_headers() {
+            echo "$1" | grep -qi "^content-security-policy: default-src 'self'" &&
+            echo "$1" | grep -qi "^x-frame-options: DENY" &&
+            echo "$1" | grep -qi "^x-content-type-options: nosniff"
+          }
 
           headers="$(curl -fsSI http://127.0.0.1:8080/tickets/some-id)"
-          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'" || fail "CSP missing on a client route"
-          echo "$headers" | grep -qi "^x-frame-options: DENY" || fail "X-Frame-Options missing"
-          echo "$headers" | grep -qi "^x-content-type-options: nosniff" || fail "nosniff missing"
+          has_security_headers "$headers" || fail "security headers missing on a client route"
           echo "$headers" | grep -qi "^cache-control: no-cache" || fail "app shell must not be cached"
           curl -fsS http://127.0.0.1:8080/login | grep -q '<div id="root">' || fail "app shell not served"
 
           asset="$(curl -fsS http://127.0.0.1:8080/ | grep -o '/assets/[^"]*\.js' | head -1)"
-          curl -fsSI "http://127.0.0.1:8080${asset}" | grep -qi "immutable" || fail "assets not cached"
+          headers="$(curl -fsSI "http://127.0.0.1:8080${asset}")"
+          echo "$headers" | grep -qi "immutable" || fail "assets not cached"
+          has_security_headers "$headers" || fail "security headers missing on assets"
           code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/missing.js)"
           [ "$code" = 404 ] || fail "missing asset answered $code, not 404"
 
-          curl -fsS http://127.0.0.1:8080/api/v1/anything | grep -q upstream-ok || fail "/api/ not proxied"
+          echo_json="$(curl -fsS -H 'X-Forwarded-Proto: javascript' 'http://127.0.0.1:8080/api/v1/tickets?page=2')"
+          echo "$echo_json" | python3 -c '
+          import json, sys
+          seen = json.load(sys.stdin)
+          headers = {k.lower(): v for k, v in seen["headers"].items()}
+          assert seen["path"] == "/api/v1/tickets?page=2", seen["path"]
+          assert headers.get("x-forwarded-for"), "no X-Forwarded-For"
+          assert headers.get("x-forwarded-proto") == "http", headers.get("x-forwarded-proto")
+          print("proxy ok:", seen["path"])
+          ' || fail "/api/ proxy did not pass the path, query and forwarded headers"
+          headers="$(curl -fsS -D - -o /dev/null http://127.0.0.1:8080/api/v1/anything)"
+          has_security_headers "$headers" || fail "security headers missing on API responses"
+
+          # The API container is recreated with a new address; nginx must find it again.
+          docker rm -f api >/dev/null
+          docker run -d --name api2 --network gd --network-alias api \
+            -v "$RUNNER_TEMP/echo.py:/echo.py:ro" python:3.12-alpine python /echo.py >/dev/null
+          ok=""
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/again; then ok=1; break; fi
+            sleep 1
+          done
+          [ -n "$ok" ] || fail "web did not reach a recreated API container"
           echo "all checks passed"
 
       - name: Container logs

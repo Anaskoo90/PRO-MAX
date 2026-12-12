@@ -2,8 +2,11 @@
 # the same origin, so the browser never makes a cross-origin call and the refresh cookie stays
 # same-site (as the Vite dev proxy does in development).
 #
-# ${GUILDDESK_API_UPSTREAM} is filled in at container start (nginx image templates), for example
-# http://api:8000. TLS is terminated in front of this container; see docs/operations/staging.md.
+# Filled in at container start (nginx image templates):
+#   GUILDDESK_API_UPSTREAM  scheme://host:port of the API, no path (default http://api:8000)
+#   GUILDDESK_DNS_RESOLVER  DNS server for that host name (default 127.0.0.11, Docker's own DNS),
+#                           re-resolved every 10 s so a recreated API container is found again
+# TLS is terminated in front of this container; see docs/operations/staging.md.
 
 server {
     listen 8080;
@@ -18,8 +21,14 @@ server {
 
     include /etc/nginx/snippets/security-headers.conf;
 
+    resolver ${GUILDDESK_DNS_RESOLVER} valid=10s ipv6=off;
+    resolver_timeout 5s;
+
     location /api/ {
-        proxy_pass ${GUILDDESK_API_UPSTREAM};
+        # A variable makes nginx resolve the host per request instead of once at start. With no
+        # path after the host, the original request URI (path and query) is passed unchanged.
+        set $guilddesk_api ${GUILDDESK_API_UPSTREAM};
+        proxy_pass $guilddesk_api;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -27,7 +36,8 @@ server {
         proxy_set_header X-Forwarded-Host $host;
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
-        # API responses keep their own headers; nginx adds nothing here.
+        # The server-level security headers are added to API responses too. Attachment downloads
+        # carry their own stricter CSP as well; browsers enforce both.
     }
 
     location = /healthz {
@@ -51,8 +61,10 @@ server {
     }
 }
 
-# Keep the scheme the TLS terminator saw (https) when there is one; otherwise this hop's scheme.
+# The scheme the TLS terminator saw, when it says http or https; anything else is this hop's.
+# Only the terminator may reach this container (see the staging guide), so its header is trusted.
 map $http_x_forwarded_proto $guilddesk_forwarded_proto {
-    default $http_x_forwarded_proto;
-    ""      $scheme;
+    default $scheme;
+    https   https;
+    http    http;
 }
