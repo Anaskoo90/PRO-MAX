@@ -1,0 +1,325 @@
+import type { ApiClient } from "./client";
+import type { DataResponse, PagedResponse } from "./types";
+
+// Projects, boards, tasks, automations, notifications and the audit log.
+// Mirrors the schemas in app.projects / app.boards / app.tasks / app.workflow_engine /
+// app.notifications / app.identity (audit logs) presentation layers.
+
+export interface Workspace {
+  id: string;
+  org_id: string;
+  name: string;
+  slug: string;
+  description: string;
+  status: string;
+}
+
+export interface Project {
+  id: string;
+  workspace_id: string;
+  org_id: string;
+  name: string;
+  description: string;
+  status: string;
+  visibility: string;
+  archived_at: string | null;
+}
+
+export interface ProjectMember {
+  id: string;
+  project_id: string;
+  user_id: string;
+  role: string;
+  status: string;
+}
+
+export interface ProjectWorkflow {
+  id: string;
+  project_id: string;
+  name: string;
+  statuses: string[];
+  transitions: Record<string, string[]>;
+}
+
+export interface Board {
+  id: string;
+  project_id: string;
+  name: string;
+  description: string;
+  status: string;
+}
+
+export interface BoardColumn {
+  id: string;
+  board_id: string;
+  name: string;
+  position: number;
+  wip_limit: number | null;
+  color: string;
+  mapped_task_status: string | null;
+  card_count: number;
+}
+
+export interface BoardCard {
+  id: string;
+  board_id: string;
+  task_id: string;
+  column_id: string | null;
+  position: number;
+}
+
+export interface Task {
+  id: string;
+  project_id: string;
+  org_id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  parent_task_id: string | null;
+  position: number;
+  start_date: string | null;
+  due_date: string | null;
+  completion_date: string | null;
+  is_archived: boolean;
+  is_overdue: boolean;
+}
+
+export interface TaskAssignment {
+  id: string;
+  task_id: string;
+  user_id: string;
+  is_primary: boolean;
+}
+
+export interface Automation {
+  id: string;
+  project_id: string;
+  name: string;
+  description: string;
+  status: string;
+}
+
+export interface AutomationState {
+  id: string;
+  workflow_id: string;
+  name: string;
+  position: number;
+  is_initial: boolean;
+  is_final: boolean;
+}
+
+export interface AutomationTransition {
+  id: string;
+  workflow_id: string;
+  name: string;
+  from_state_id: string;
+  to_state_id: string;
+  enabled: boolean;
+}
+
+export interface AutomationAction {
+  id: string;
+  transition_id: string;
+  action_type: string;
+  config: Record<string, unknown>;
+}
+
+export interface AutomationTaskState {
+  id: string;
+  workflow_id: string;
+  task_id: string;
+  current_state_id: string;
+}
+
+export interface AutomationRun {
+  id: string;
+  transition_id: string;
+  from_state_id: string;
+  to_state_id: string;
+  actor_user_id: string;
+  reason: string;
+  occurred_at: string;
+}
+
+export interface Notification {
+  id: string;
+  channel: string;
+  subject: string | null;
+  body: string;
+  status: string;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  source: string;
+  category: string;
+  action: string;
+  actor_user_id: string | null;
+  resource_type: string;
+  resource_id: string;
+  ip_address: string | null;
+  metadata: Record<string, unknown>;
+  occurred_at: string;
+}
+
+/** The statuses the web app gives every project it creates: a simple Kanban flow where any
+ *  status can move to any other (the API's built-in default only allows a strict sequence). */
+export const SIMPLE_WORKFLOW_STATUSES = ["todo", "in_progress", "review", "done"] as const;
+
+export const STATUS_LABELS: Record<string, string> = {
+  backlog: "Backlog",
+  todo: "To do",
+  in_progress: "In progress",
+  review: "Review",
+  testing: "Testing",
+  blocked: "Blocked",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
+
+async function data<T>(promise: Promise<DataResponse<T>>): Promise<T> {
+  return (await promise).data;
+}
+
+export function createWorkApi(client: ApiClient) {
+  const v1 = "/api/v1";
+  return {
+    // Workspaces and projects
+    listWorkspaces: (orgId: string) => data(client.get<DataResponse<Workspace[]>>(`${v1}/organizations/${orgId}/workspaces`)),
+    createWorkspace: (name: string, slug: string) =>
+      data(client.post<DataResponse<Workspace>>(`${v1}/workspaces`, { name, slug })),
+    listProjects: (workspaceId: string) =>
+      data(client.get<DataResponse<Project[]>>(`${v1}/workspaces/${workspaceId}/projects`)),
+    createProject: (workspaceId: string, name: string, description = "") =>
+      data(client.post<DataResponse<Project>>(`${v1}/workspaces/${workspaceId}/projects`, { name, description })),
+    getProject: (projectId: string) => data(client.get<DataResponse<Project>>(`${v1}/projects/${projectId}`)),
+    listProjectMembers: (projectId: string) =>
+      data(client.get<DataResponse<ProjectMember[]>>(`${v1}/projects/${projectId}/members`)),
+    inviteProjectMember: (projectId: string, email: string, role = "contributor") =>
+      data(client.post<DataResponse<ProjectMember>>(`${v1}/projects/${projectId}/members/invite`, { email, role })),
+    acceptProjectInvitation: (projectId: string) =>
+      data(client.post<DataResponse<ProjectMember>>(`${v1}/projects/${projectId}/members/accept`)),
+    addWorkspaceMember: (workspaceId: string, userId: string, role = "member") =>
+      client.post<unknown>(`${v1}/workspaces/${workspaceId}/members`, { user_id: userId, role }),
+    getProjectWorkflow: (projectId: string) =>
+      data(client.get<DataResponse<ProjectWorkflow>>(`${v1}/projects/${projectId}/workflow`)),
+    setSimpleProjectWorkflow: (projectId: string) => {
+      const statuses = [...SIMPLE_WORKFLOW_STATUSES];
+      const transitions = Object.fromEntries(statuses.map((s) => [s, statuses.filter((x) => x !== s)]));
+      return data(
+        client.put<DataResponse<ProjectWorkflow>>(`${v1}/projects/${projectId}/workflow`, {
+          name: "Simple",
+          statuses,
+          transitions,
+        }),
+      );
+    },
+
+    // Boards
+    listBoards: (projectId: string) => data(client.get<DataResponse<Board[]>>(`${v1}/projects/${projectId}/boards`)),
+    createBoard: (projectId: string, name: string) =>
+      data(client.post<DataResponse<Board>>(`${v1}/projects/${projectId}/boards`, { name })),
+    listColumns: (boardId: string) =>
+      data(client.get<DataResponse<BoardColumn[]>>(`${v1}/boards/${boardId}/columns`)),
+    createColumn: (boardId: string, name: string, mappedTaskStatus: string | null) =>
+      data(
+        client.post<DataResponse<BoardColumn>>(`${v1}/boards/${boardId}/columns`, {
+          name,
+          mapped_task_status: mappedTaskStatus,
+        }),
+      ),
+    listCards: (boardId: string) => data(client.get<DataResponse<BoardCard[]>>(`${v1}/boards/${boardId}/cards`)),
+    addCard: (boardId: string, taskId: string, columnId: string | null) =>
+      data(client.post<DataResponse<BoardCard>>(`${v1}/boards/${boardId}/cards`, { task_id: taskId, column_id: columnId })),
+    moveCard: (cardId: string, columnId: string | null) =>
+      data(client.post<DataResponse<BoardCard>>(`${v1}/cards/${cardId}/move`, { column_id: columnId })),
+
+    // Tasks
+    listTasks: (projectId: string) => data(client.get<DataResponse<Task[]>>(`${v1}/projects/${projectId}/tasks`)),
+    searchTasks: (projectId: string, query: { assignee_user_id?: string; status?: string; search_text?: string }) =>
+      data(client.post<DataResponse<Task[]>>(`${v1}/projects/${projectId}/tasks/search`, query)),
+    createTask: (projectId: string, input: { title: string; description?: string; priority?: string }) =>
+      data(client.post<DataResponse<Task>>(`${v1}/projects/${projectId}/tasks`, input)),
+    getTask: (taskId: string) => data(client.get<DataResponse<Task>>(`${v1}/tasks/${taskId}`)),
+    updateTask: (taskId: string, patch: { title?: string; description?: string }) =>
+      data(client.patch<DataResponse<Task>>(`${v1}/tasks/${taskId}`, patch)),
+    changeTaskStatus: (taskId: string, status: string) =>
+      data(client.post<DataResponse<Task>>(`${v1}/tasks/${taskId}/status`, { status })),
+    changeTaskPriority: (taskId: string, priority: string) =>
+      data(client.post<DataResponse<Task>>(`${v1}/tasks/${taskId}/priority`, { priority })),
+    setTaskDueDate: (taskId: string, dueDate: string | null) =>
+      data(client.put<DataResponse<Task>>(`${v1}/tasks/${taskId}/dates`, { due_date: dueDate })),
+    listAssignments: (taskId: string) =>
+      data(client.get<DataResponse<TaskAssignment[]>>(`${v1}/tasks/${taskId}/assignments`)),
+    assignTask: (taskId: string, userId: string) =>
+      data(
+        client.post<DataResponse<TaskAssignment>>(`${v1}/tasks/${taskId}/assignments`, {
+          assignee_user_id: userId,
+          is_primary: false,
+        }),
+      ),
+    unassignTask: (taskId: string, userId: string) =>
+      client.delete<void>(`${v1}/tasks/${taskId}/assignments/${userId}`),
+
+    // Automations (workflow engine)
+    listAutomations: (projectId: string) =>
+      data(client.get<DataResponse<Automation[]>>(`${v1}/projects/${projectId}/workflows`)),
+    createAutomation: (projectId: string, name: string) =>
+      data(client.post<DataResponse<Automation>>(`${v1}/projects/${projectId}/workflows`, { name })),
+    listStates: (workflowId: string) =>
+      data(client.get<DataResponse<AutomationState[]>>(`${v1}/workflows/${workflowId}/states`)),
+    createState: (workflowId: string, name: string, flags: { is_initial?: boolean; is_final?: boolean } = {}) =>
+      data(client.post<DataResponse<AutomationState>>(`${v1}/workflows/${workflowId}/states`, { name, ...flags })),
+    listTransitions: (workflowId: string) =>
+      data(client.get<DataResponse<AutomationTransition[]>>(`${v1}/workflows/${workflowId}/transitions`)),
+    createTransition: (workflowId: string, name: string, fromStateId: string, toStateId: string) =>
+      data(
+        client.post<DataResponse<AutomationTransition>>(`${v1}/workflows/${workflowId}/transitions`, {
+          name,
+          from_state_id: fromStateId,
+          to_state_id: toStateId,
+        }),
+      ),
+    listActions: (transitionId: string) =>
+      data(client.get<DataResponse<AutomationAction[]>>(`${v1}/transitions/${transitionId}/actions`)),
+    addAction: (transitionId: string, actionType: string, config: Record<string, unknown>) =>
+      data(
+        client.post<DataResponse<AutomationAction>>(`${v1}/transitions/${transitionId}/actions`, {
+          action_type: actionType,
+          config,
+        }),
+      ),
+    enrollTask: (workflowId: string, taskId: string) =>
+      data(client.post<DataResponse<AutomationTaskState>>(`${v1}/workflows/${workflowId}/enroll`, { task_id: taskId })),
+    getTaskState: (workflowId: string, taskId: string) =>
+      data(client.get<DataResponse<AutomationTaskState>>(`${v1}/workflows/${workflowId}/tasks/${taskId}/state`)),
+    runTransition: (workflowId: string, taskId: string, transitionId: string, reason = "") =>
+      data(
+        client.post<DataResponse<AutomationTaskState>>(`${v1}/workflows/${workflowId}/tasks/${taskId}/transition`, {
+          transition_id: transitionId,
+          reason,
+        }),
+      ),
+    listRuns: (workflowId: string, taskId: string) =>
+      data(client.get<DataResponse<AutomationRun[]>>(`${v1}/workflows/${workflowId}/tasks/${taskId}/history`)),
+
+    // Notifications and audit log
+    listNotifications: (page = 1) =>
+      client.get<PagedResponse<Notification>>(`${v1}/users/me/notifications?page=${page}&page_size=50`),
+    unreadNotificationCount: () =>
+      data(client.get<DataResponse<{ count: number }>>(`${v1}/users/me/notifications/unread-count`)),
+    markNotificationRead: (id: string) => client.post<unknown>(`${v1}/users/me/notifications/${id}/read`),
+    markAllNotificationsRead: () => client.post<unknown>(`${v1}/users/me/notifications/read-all`),
+    listAuditLog: (orgId: string, params: { source?: string; limit?: number } = {}) => {
+      const query = new URLSearchParams();
+      if (params.source) query.set("source", params.source);
+      query.set("limit", String(params.limit ?? 100));
+      return data(client.get<DataResponse<AuditLogEntry[]>>(`${v1}/organizations/${orgId}/audit-logs?${query}`));
+    },
+  };
+}

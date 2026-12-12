@@ -1,19 +1,47 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { api } from "../api/apiClient";
 import { useAuth } from "../auth/AuthContext";
 import styles from "./AppShell.module.css";
 
 const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
   { to: "/", label: "Dashboard", end: true },
+  { to: "/work", label: "Work" },
   { to: "/tickets", label: "Tickets" },
   { to: "/members", label: "Members" },
   { to: "/roles", label: "Roles" },
   { to: "/invitations", label: "Invitations" },
   { to: "/discord", label: "Discord" },
+  { to: "/notifications", label: "Notifications" },
+  { to: "/audit-log", label: "Audit log" },
   { to: "/settings", label: "Settings" },
 ];
 
 export function AppShell() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const [unread, setUnread] = useState(0);
+
+  // Unread in-app notifications: refreshed on navigation, when a page changes them, and every minute.
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => {
+      api.work
+        .unreadNotificationCount()
+        .then((result) => {
+          if (!cancelled) setUnread(result.count);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("guilddesk:notifications-changed", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("guilddesk:notifications-changed", refresh);
+    };
+  }, [location.pathname]);
 
   return (
     <div className={styles.shell}>
@@ -28,6 +56,9 @@ export function AppShell() {
               className={({ isActive }) => (isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink)}
             >
               {item.label}
+              {item.to === "/notifications" && unread > 0 && (
+                <span aria-label={`${unread} unread`}> ({unread})</span>
+              )}
             </NavLink>
           ))}
         </nav>

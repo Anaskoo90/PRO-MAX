@@ -1,0 +1,304 @@
+import { useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  ApiRequestError,
+  PRIORITIES,
+  SIMPLE_WORKFLOW_STATUSES,
+  STATUS_LABELS,
+  type Board,
+  type BoardCard,
+  type BoardColumn,
+  type Project,
+  type ProjectMember,
+  type Task,
+} from "@guilddesk/api-client";
+import { useAuth } from "../auth/AuthContext";
+import { api } from "../api/apiClient";
+import { ErrorState, LoadingState } from "../components/AsyncState";
+import styles from "../pages/Work.module.css";
+import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
+
+interface ProjectView {
+  project: Project;
+  members: ProjectMember[];
+  board: Board | null;
+  columns: BoardColumn[];
+  cards: BoardCard[];
+  tasks: Task[];
+}
+
+async function loadProject(projectId: string): Promise<ProjectView> {
+  const [project, members] = await Promise.all([api.work.getProject(projectId), api.work.listProjectMembers(projectId)]);
+  let boards: Board[] = [];
+  let tasks: Task[] = [];
+  try {
+    [boards, tasks] = await Promise.all([api.work.listBoards(projectId), api.work.listTasks(projectId)]);
+  } catch (err) {
+    // An invited (not yet accepted) member can see the project but not its work.
+    if (!(err instanceof ApiRequestError && err.status === 403)) throw err;
+  }
+  const board = boards.find((b) => b.status === "active") ?? null;
+  const [columns, cards] = board
+    ? await Promise.all([api.work.listColumns(board.id), api.work.listCards(board.id)])
+    : [[], []];
+  return {
+    project,
+    members,
+    board,
+    columns: [...columns].sort((a, b) => a.position - b.position),
+    cards,
+    tasks: tasks.filter((t) => !t.is_archived),
+  };
+}
+
+export function ProjectPage() {
+  const { projectId = "" } = useParams();
+  const { user } = useAuth();
+  const orgMembers = useOrgMembers(user?.org_id);
+  const { value, error, isLoading, reload } = useLoad(() => loadProject(projectId), [projectId], "Failed to load the project.");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [priority, setPriority] = useState("medium");
+  const [inviteId, setInviteId] = useState("");
+
+  async function run(action: () => Promise<void>, fallback: string) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await action();
+      reload();
+    } catch (err) {
+      setActionError(errorMessage(err, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (isLoading && !value) return <LoadingState label="Loading project…" />;
+  if (error) {
+    return error.toLowerCase().includes("not found") || error.toLowerCase().includes("not accessible") ? (
+      <div>
+        <h1>Project not found</h1>
+        <p>
+          <Link to="/work">Back to Work</Link>
+        </p>
+      </div>
+    ) : (
+      <ErrorState message={error} onRetry={reload} />
+    );
+  }
+  if (!value) return null;
+
+  const { project, members, board, columns, cards, tasks } = value;
+  const me = members.find((m) => m.user_id === user?.id);
+  const isActiveMember = me?.status === "active";
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const cardByTask = new Map(cards.map((c) => [c.task_id, c]));
+  const offBoard = tasks.filter((t) => !cardByTask.has(t.id));
+  const firstColumn = columns[0] ?? null;
+  const inviteOptions = orgMembers.filter((m) => !members.some((pm) => pm.user_id === m.id));
+
+  function createTask(event: FormEvent) {
+    event.preventDefault();
+    const text = title.trim();
+    if (!text) return;
+    void run(async () => {
+      const task = await api.work.createTask(project.id, { title: text, priority });
+      if (board) await api.work.addCard(board.id, task.id, firstColumn?.id ?? null);
+      setTitle("");
+    }, "Could not create the task.");
+  }
+
+  function setUpBoard() {
+    void run(async () => {
+      let statuses: string[];
+      try {
+        statuses = (await api.work.getProjectWorkflow(project.id)).statuses;
+      } catch {
+        statuses = (await api.work.setSimpleProjectWorkflow(project.id)).statuses;
+      }
+      const created = await api.work.createBoard(project.id, "Board");
+      for (const status of statuses.length ? statuses : [...SIMPLE_WORKFLOW_STATUSES]) {
+        await api.work.createColumn(created.id, STATUS_LABELS[status] ?? status, status);
+      }
+    }, "Could not set up the board.");
+  }
+
+  return (
+    <div>
+      <div className={styles.header}>
+        <h1>{project.name}</h1>
+        <span>
+          <Link to={`/projects/${project.id}/automations`}>Automations</Link> · <Link to="/work">All projects</Link>
+        </span>
+      </div>
+      {project.description && <p className={styles.muted}>{project.description}</p>}
+
+      {me?.status === "invited" && (
+        <div className={styles.notice} role="status">
+          You're invited to this project.{" "}
+          <button
+            type="button"
+            className={styles.button}
+            disabled={busy}
+            onClick={() => void run(() => api.work.acceptProjectInvitation(project.id).then(() => undefined), "Could not accept.")}
+          >
+            Accept invitation
+          </button>
+        </div>
+      )}
+      {actionError && <ErrorState message={actionError} />}
+
+      {isActiveMember && (
+        <form className={styles.form} onSubmit={createTask} aria-label="Create task">
+          <label>
+            New task
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing?" />
+          </label>
+          <label>
+            Priority
+            <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" disabled={busy || !title.trim()}>
+            Add task
+          </button>
+        </form>
+      )}
+
+      {board ? (
+        <div className={styles.board} aria-label="Board">
+          {columns.map((column) => {
+            const columnCards = cards
+              .filter((c) => c.column_id === column.id)
+              .sort((a, b) => a.position - b.position);
+            return (
+              <section key={column.id} className={styles.column} aria-label={`Column ${column.name}`}>
+                <h3>
+                  {column.name} <span className={styles.muted}>{columnCards.length}</span>
+                </h3>
+                {columnCards.map((card) => {
+                  const task = taskById.get(card.task_id);
+                  if (!task) return null;
+                  return (
+                    <article key={card.id} className={styles.card} aria-label={`Task ${task.title}`}>
+                      <Link to={`/tasks/${task.id}`}>{task.title}</Link>
+                      <span>
+                        <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{task.priority}</span>
+                      </span>
+                      {isActiveMember && (
+                        <label className={styles.muted}>
+                          Move to{" "}
+                          <select
+                            className={styles.inlineSelect}
+                            aria-label={`Move ${task.title}`}
+                            value={column.id}
+                            disabled={busy}
+                            onChange={(e) =>
+                              void run(() => api.work.moveCard(card.id, e.target.value).then(() => undefined), "Could not move the task.")
+                            }
+                          >
+                            {columns.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </article>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        isActiveMember && (
+          <div className={styles.notice}>
+            This project has no board yet.{" "}
+            <button type="button" className={styles.button} disabled={busy} onClick={setUpBoard}>
+              Set up board
+            </button>
+          </div>
+        )
+      )}
+
+      {offBoard.length > 0 && (
+        <section className={styles.section} aria-label="Tasks not on the board">
+          <h2>Not on the board</h2>
+          <ul className={styles.list}>
+            {offBoard.map((task) => (
+              <li key={task.id}>
+                <Link to={`/tasks/${task.id}`}>{task.title}</Link>
+                {board && isActiveMember && (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() => api.work.addCard(board.id, task.id, firstColumn?.id ?? null).then(() => undefined), "Could not add the task.")
+                    }
+                  >
+                    Add to board
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className={styles.section} aria-label="Project members">
+        <h2>Members</h2>
+        <ul className={styles.list}>
+          {members.map((m) => (
+            <li key={m.id}>
+              <span>{memberName(orgMembers, m.user_id)}</span>
+              <span className={styles.muted}>
+                {m.role}
+                {m.status !== "active" ? ` (${m.status})` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {isActiveMember && inviteOptions.length > 0 && (
+          <form
+            className={styles.form}
+            aria-label="Invite to project"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const member = inviteOptions.find((m) => m.id === inviteId);
+              if (!member) return;
+              void run(async () => {
+                await api.work.inviteProjectMember(project.id, member.email);
+                setInviteId("");
+              }, "Could not invite the member.");
+            }}
+          >
+            <label>
+              Invite a teammate
+              <select value={inviteId} onChange={(e) => setInviteId(e.target.value)}>
+                <option value="">Choose a member…</option>
+                {inviteOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.display_name || m.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" disabled={busy || !inviteId}>
+              Invite
+            </button>
+          </form>
+        )}
+      </section>
+    </div>
+  );
+}

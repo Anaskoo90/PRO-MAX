@@ -1,0 +1,163 @@
+"""Browser end-to-end test of the work features: workspaces, projects, boards, tasks,
+assignment, automations, notifications and the audit log, through the web app in Chrome,
+against the real API, PostgreSQL, Redis and RabbitMQ. Started by e2e/run.sh.
+
+Journey: the owner signs up and invites a teammate, who joins -> the owner creates a
+workspace and a project (ready board with To do / In progress / Review / Done), gives the
+teammate access and invites them to the project -> the teammate accepts -> the owner adds a
+task, moves it across the board (its status follows), edits it, sets a due date and assigns
+the teammate -> the owner builds an automation (Open -> Escalated: priority critical and
+notify the teammate) and runs it on the task -> the task is critical, the run is in its
+history, the teammate sees the notification and the task -> the audit log shows the work ->
+another organization cannot open the project or the task.
+"""
+
+from __future__ import annotations
+
+import re
+
+from playwright.sync_api import Page, expect
+
+from test_mvp_journey import PASSWORD, RUN, WEB, browser, sign_in, sign_up, to_web, wait_for_link  # noqa: F401
+
+SLUG = f"work-{RUN}"
+OWNER = f"work-owner-{RUN}@example.com"
+MATE = f"work-mate-{RUN}@example.com"
+
+
+def _select(page: Page, label: str, option_text: str) -> None:
+    page.get_by_label(label).select_option(label=option_text)
+
+
+def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
+    owner = browser.new_page()
+    sign_up(owner, f"Work Co {RUN}", SLUG, "Olivia Owner", OWNER)
+    sign_in(owner, SLUG, OWNER)
+
+    # Teammate joins the organization.
+    owner.get_by_role("link", name="Invitations", exact=True).click()
+    owner.get_by_label("Email to invite").fill(MATE)
+    owner.get_by_role("button", name="Send invitation").click()
+    expect(owner.get_by_text(MATE)).to_be_visible()
+    mate = browser.new_page()
+    mate.goto(to_web(wait_for_link(MATE, "/accept-invitation")))
+    mate.get_by_label("Your name").fill("Mo Mate")
+    mate.get_by_label("Password", exact=True).fill(PASSWORD)
+    mate.get_by_label("Confirm password").fill(PASSWORD)
+    mate.get_by_role("button", name="Accept invitation").click()
+    expect(mate.get_by_role("heading", name="You're in")).to_be_visible()
+    sign_in(mate, SLUG, MATE)
+
+    # 1. Workspace and a ready-to-use project.
+    owner.get_by_role("link", name="Work", exact=True).click()
+    owner.get_by_label("Workspace name").fill("Operations")
+    owner.get_by_role("button", name="Create workspace").click()
+    workspace = owner.get_by_role("region", name="Workspace Operations")
+    expect(workspace).to_be_visible()
+    workspace.get_by_label("Project name").fill("Store launch")
+    workspace.get_by_role("button", name="Create project").click()
+    expect(owner.get_by_role("heading", name="Store launch")).to_be_visible(timeout=15000)
+    project_url = owner.url
+    board = owner.get_by_label("Board")
+    for column in ("To do", "In progress", "Review", "Done"):
+        expect(board.get_by_role("region", name=f"Column {column}")).to_be_visible()
+
+    # 2. The teammate gets access: workspace, then a project invitation they accept.
+    owner.get_by_role("link", name="All projects").click()
+    _select(owner, "Give a teammate access to this workspace", "Mo Mate")
+    owner.get_by_role("button", name="Add to workspace").click()
+    expect(owner.get_by_role("status")).to_contain_text("Mo Mate can now see the projects")
+    owner.goto(project_url)
+    members = owner.get_by_role("region", name="Project members")
+    _select(owner, "Invite a teammate", "Mo Mate")
+    owner.get_by_role("button", name="Invite").click()
+    expect(members.get_by_text("contributor (invited)")).to_be_visible()
+
+    mate.get_by_role("link", name="Work", exact=True).click()
+    mate.get_by_role("link", name="Store launch").click()
+    mate.get_by_role("button", name="Accept invitation").click()
+    expect(mate.get_by_role("button", name="Add task")).to_be_visible()
+
+    # 3. A task moves across the board; its status follows the column.
+    owner.reload()
+    owner.get_by_label("New task").fill("Write the refund FAQ")
+    _select(owner, "Priority", "high")
+    owner.get_by_role("button", name="Add task").click()
+    todo = board.get_by_role("region", name="Column To do")
+    expect(todo.get_by_role("article", name="Task Write the refund FAQ")).to_be_visible()
+    owner.get_by_label("Move Write the refund FAQ").select_option(label="In progress")
+    expect(board.get_by_role("region", name="Column In progress").get_by_role(
+        "article", name="Task Write the refund FAQ")).to_be_visible()
+    owner.get_by_label("Move Write the refund FAQ").select_option(label="Done")
+    expect(board.get_by_role("region", name="Column Done").get_by_role(
+        "article", name="Task Write the refund FAQ")).to_be_visible()
+
+    # 4. Task page: status matches the board, edit, due date, assign the teammate.
+    owner.get_by_role("link", name="Write the refund FAQ").click()
+    expect(owner.get_by_role("heading", name="Write the refund FAQ")).to_be_visible()
+    task_url = owner.url
+    expect(owner.get_by_label("Status")).to_have_value("done")
+    _select(owner, "Status", "In progress")
+    expect(owner.get_by_label("Status")).to_have_value("in_progress")
+    owner.get_by_role("button", name="Edit").click()
+    owner.get_by_label("Description").fill("Cover double charges and refunds.")
+    owner.get_by_role("button", name="Save").click()
+    expect(owner.get_by_text("Cover double charges and refunds.")).to_be_visible()
+    owner.get_by_label("Due date").fill("2030-01-15")
+    expect(owner.get_by_label("Due date")).to_have_value("2030-01-15")
+    _select(owner, "Assign to", "Mo Mate")
+    owner.get_by_role("button", name="Assign").click()
+    assignees = owner.get_by_role("region", name="Assignees")
+    expect(assignees.get_by_text("Mo Mate")).to_be_visible()
+
+    # 5. Automation: Open -> Escalated raises the priority and notifies the teammate.
+    owner.goto(project_url)
+    owner.get_by_role("link", name="Automations").click()
+    owner.get_by_label("Automation name").fill("Escalation")
+    owner.get_by_label("Steps (comma-separated)").fill("Open, Escalated")
+    owner.get_by_role("button", name="Create automation").click()
+    step = owner.get_by_label("Step change Move to Escalated")
+    expect(step).to_be_visible()
+    step.get_by_label("Action", exact=True).select_option(label="Change priority")
+    step.get_by_label("Action priority").select_option(label="critical")
+    step.get_by_role("button", name="Add action").click()
+    expect(step.get_by_text("Change priority to critical")).to_be_visible()
+    step.get_by_label("Action", exact=True).select_option(label="Notify")
+    step.get_by_label("Action member").select_option(label="Mo Mate")
+    step.get_by_label("Action message").fill("The refund FAQ needs you now")
+    step.get_by_role("button", name="Add action").click()
+    expect(step.get_by_text(re.compile("Notify Mo Mate"))).to_be_visible()
+
+    owner.goto(task_url)
+    automation = owner.get_by_label("Automation Escalation")
+    automation.get_by_role("button", name="Start this automation").click()
+    expect(automation.get_by_text("Current step: Open")).to_be_visible()
+    automation.get_by_role("button", name="Move to Escalated").click()
+    expect(automation.get_by_text("Current step: Escalated")).to_be_visible()
+    expect(owner.get_by_label("History of Escalation").get_by_text("Open → Escalated")).to_be_visible()
+    expect(owner.get_by_label("Priority", exact=True)).to_have_value("critical")
+
+    # 6. The teammate is notified and sees the assigned task.
+    mate.get_by_role("link", name=re.compile("^Notifications")).click()
+    notifications = mate.get_by_role("list", name="Notifications")
+    expect(notifications.get_by_text("The refund FAQ needs you now")).to_be_visible()
+    expect(notifications.get_by_text(re.compile("assigned to 'Write the refund FAQ'"))).to_be_visible()
+    mate.get_by_role("button", name="Mark all as read").click()
+    expect(mate.get_by_role("button", name="Mark all as read")).to_be_hidden()
+    mate.goto(task_url)
+    expect(mate.get_by_role("heading", name="Write the refund FAQ")).to_be_visible()
+
+    # 7. The audit log records the work.
+    owner.get_by_role("link", name="Audit log").click()
+    entries = owner.get_by_role("table", name="Audit log entries")
+    for action in ("project created", "task created", "task assigned", "workflow created"):
+        expect(entries.get_by_text(action, exact=True).first).to_be_visible()
+
+    # 8. Isolation: another organization cannot open the project or the task.
+    other = browser.new_page()
+    sign_up(other, f"Rival {RUN}", f"rival-{RUN}", "Rival", f"rival-{RUN}@example.com")
+    sign_in(other, f"rival-{RUN}", f"rival-{RUN}@example.com")
+    other.goto(project_url)
+    expect(other.get_by_role("heading", name="Project not found")).to_be_visible()
+    other.goto(task_url)
+    expect(other.get_by_role("heading", name="Task not found")).to_be_visible()

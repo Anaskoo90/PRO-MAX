@@ -182,6 +182,45 @@ async def test_move_into_mapped_column_propagates_rejected_status(context) -> No
     with pytest.raises(TaskStatusRejectedError):
         await card_service.move_task_to_column(card_id=card.id, actor_user_id=actor_id, column_id=column.id)
 
+    # Refused whole: the card stays where it was and no status change was attempted.
+    assert (await _uow.board_cards.get_by_id(card.id)).column_id is None
+    assert (task_id, "done") not in tasks_context.status_changes
+
+
+@pytest.mark.asyncio
+async def test_rejected_status_is_a_business_rule_error_not_a_server_error(context) -> None:
+    from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError
+
+    assert issubclass(TaskStatusRejectedError, BusinessRuleViolationError)
+
+
+@pytest.mark.asyncio
+async def test_adding_a_card_to_a_mapped_column_syncs_task_status(context) -> None:
+    _uow, board_service, column_service, card_service, tasks_context, project_id, org_id, actor_id, task_id = context
+    board = await board_service.create_board(project_id=project_id, org_id=org_id, actor_user_id=actor_id, name="Demo")
+    column = await column_service.create_column(
+        board_id=board.id, actor_user_id=actor_id, name="To do", mapped_task_status="todo",
+    )
+
+    await card_service.add_task_to_board(board_id=board.id, actor_user_id=actor_id, task_id=task_id, column_id=column.id)
+
+    assert (task_id, "todo") in tasks_context.status_changes
+
+
+@pytest.mark.asyncio
+async def test_adding_a_card_to_a_column_the_workflow_rejects_adds_nothing(context) -> None:
+    _uow, board_service, column_service, card_service, tasks_context, project_id, org_id, actor_id, task_id = context
+    tasks_context._reject_statuses.add("done")
+    board = await board_service.create_board(project_id=project_id, org_id=org_id, actor_user_id=actor_id, name="Demo")
+    column = await column_service.create_column(
+        board_id=board.id, actor_user_id=actor_id, name="Done", mapped_task_status="done",
+    )
+
+    with pytest.raises(TaskStatusRejectedError):
+        await card_service.add_task_to_board(board_id=board.id, actor_user_id=actor_id, task_id=task_id, column_id=column.id)
+
+    assert await _uow.board_cards.get_by_task(board.id, task_id) is None
+
 
 @pytest.mark.asyncio
 async def test_reorder_task_keeps_ordering_consistent(context) -> None:

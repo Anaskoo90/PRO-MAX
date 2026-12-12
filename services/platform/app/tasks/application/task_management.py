@@ -18,6 +18,7 @@ from app.tasks.application.authorization_helpers import TaskAuthorization
 from app.tasks.application.dtos import TaskDTO
 from app.tasks.application.ports import OrgPermissionCheckerPort, ProjectContextPort
 from app.tasks.domain.audit import TasksAuditEventCategory, TasksAuditLogRecord
+from app.tasks.application.workflow_management import resolve_workflow_for_project
 from app.tasks.domain.entities import Task
 from app.tasks.domain.exceptions import InsufficientTaskPermissionError, TaskNotFoundError
 from app.tasks.domain.workflow import TaskPriority
@@ -57,10 +58,13 @@ class TaskService:
         async with self._uow_factory() as uow:
             existing_count = len(await uow.tasks.list_for_project(project_id, include_archived=True))
             position = (existing_count + 1) * 1024.0
+            # A new task starts in the project's workflow's first status (backlog for the
+            # default workflow): never a status the project's workflow does not have.
+            workflow = await resolve_workflow_for_project(uow, project_id=project_id)
             task = Task.create(
                 project_id=project_id, org_id=org_id, title=title, description=description, priority=priority,
                 parent_task_id=parent_task_id, position=position, start_date=start_date, due_date=due_date,
-                reminder_date=reminder_date,
+                reminder_date=reminder_date, initial_status=workflow.initial_status(),
             )
             await uow.tasks.add(task)
             events = task.pull_domain_events()

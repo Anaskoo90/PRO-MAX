@@ -20,6 +20,8 @@ context's application/ports.py exactly.
 
 from __future__ import annotations
 
+from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError
+
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -92,12 +94,15 @@ class TaskSummary:
     priority: str
 
 
-class TaskStatusRejectedError(Exception):
-    """Raised by TasksContextPort.change_task_status when the underlying
-    Tasks context rejects the transition (e.g. the target status isn't
-    valid under that task's configured workflow) — Boards surfaces this as
-    a board-level error rather than letting Tasks' own exception type leak
-    across the context boundary."""
+class TaskStatusRejectedError(BusinessRuleViolationError):
+    """Raised by TasksContextPort when the underlying Tasks context rejects
+    a status change (e.g. the target status isn't valid under that task's
+    configured workflow). Boards surfaces this as a board-level 422 rather
+    than letting Tasks' own exception type leak across the context boundary,
+    and checks it *before* moving a card, so a rejected move changes nothing."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("task_status_transition", message)
 
 
 class TasksContextPort(Protocol):
@@ -106,6 +111,11 @@ class TasksContextPort(Protocol):
     async def list_tasks_for_project(self, *, project_id: UUID, include_archived: bool = False) -> list[TaskSummary]: ...
 
     async def change_task_status(self, *, task_id: UUID, actor_user_id: UUID, status: str) -> None: ...
+
+    async def check_task_status_change(self, *, task_id: UUID, status: str) -> None:
+        """Raise TaskStatusRejectedError if change_task_status would reject this status.
+        Changes nothing."""
+        ...
 
     async def list_assignee_ids(self, *, task_id: UUID) -> list[UUID]: ...
 

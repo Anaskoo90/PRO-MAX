@@ -117,3 +117,22 @@ async def test_task_read_denies_cross_tenant_and_allows_same_tenant(context) -> 
 
     result = await service.get_for_actor(task_id=task.id, org_id=org_id, user_id=actor_id)
     assert result.id == task.id
+
+
+@pytest.mark.asyncio
+async def test_new_task_starts_in_the_project_workflows_first_status(context) -> None:
+    from app.tasks.domain.workflow import TaskStatus, WorkflowDefinition
+
+    uow, project_context, project_id, org_id, actor_id = context
+    statuses = (TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.DONE)
+    await uow.workflow_definitions.add(
+        WorkflowDefinition.create(
+            project_id=project_id, name="Simple", statuses=statuses,
+            transitions={s: frozenset(x for x in statuses if x != s) for s in statuses},
+        )
+    )
+    service = _make_service(uow, project_context)
+
+    task = await service.create_task(project_id=project_id, org_id=org_id, actor_user_id=actor_id, title="Demo")
+
+    assert task.status == "todo"  # not "backlog", which this workflow does not have

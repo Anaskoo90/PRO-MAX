@@ -12,7 +12,7 @@ from app.tasks.application.ports import OrgPermissionCheckerPort, ProjectContext
 from app.tasks.application.workflow_management import resolve_workflow_for_project
 from app.tasks.domain.audit import TasksAuditEventCategory, TasksAuditLogRecord
 from app.tasks.domain.entities import Task
-from app.tasks.domain.exceptions import TaskNotFoundError
+from app.tasks.domain.exceptions import InvalidTaskStatusTransitionError, TaskNotFoundError
 from app.tasks.domain.workflow import TaskPriority, TaskStatus
 
 
@@ -58,6 +58,19 @@ class TaskLifecycleService:
             await uow.commit()
             await self._dispatcher.dispatch_all(events)
             return _to_dto(task)
+
+    async def check_status_change(self, *, task_id: EntityId, status: TaskStatus) -> None:
+        """Raise InvalidTaskStatusTransitionError if change_status would reject this
+        status under the project's workflow. Reads only; changes nothing."""
+        async with self._uow_factory() as uow:
+            task = await uow.tasks.get_by_id(task_id)
+            if task is None:
+                raise TaskNotFoundError(task_id)
+            if status == task.status:
+                return
+            workflow = await resolve_workflow_for_project(uow, project_id=task.project_id)
+            if not workflow.is_valid_transition(task.status, status):
+                raise InvalidTaskStatusTransitionError(task.status.value, status.value)
 
     async def change_priority(self, *, task_id: EntityId, actor_user_id: UserId, priority: TaskPriority) -> TaskDTO:
         async with self._uow_factory() as uow:
