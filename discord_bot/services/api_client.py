@@ -32,6 +32,10 @@ class TicketData:
 
 
 
+ACTIVE_TICKETS_PAGE_SIZE = 200
+ACTIVE_TICKETS_MAX_PAGES = 100
+
+
 def _retryable(status_code: int) -> bool:
     """Worth retrying: the API is overloaded, rate-limited or failing, not refusing the request."""
     return status_code == 429 or status_code >= 500
@@ -66,8 +70,16 @@ class ActiveTicketSyncState:
     ticket_id: str
     discord_channel_id: str
     last_discord_message_id: str | None
-    archived_discord_message_ids: frozenset[str] = frozenset()
-    archived_discord_attachment_ids: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class ArchivedIdsResult:
+    """Which of the asked Discord message and attachment IDs the ticket already holds."""
+
+    ok: bool
+    message_ids: frozenset[str] = frozenset()
+    attachment_ids: frozenset[str] = frozenset()
+    error_message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,27 +460,55 @@ class ApiClient:
         return TicketAttachmentResult(ok=True)
 
     async def list_active_tickets_for_sync(self, *, discord_guild_id: str) -> ActiveTicketsResult:
-        """GET /api/v1/discord/guilds/{id}/active-tickets — the backfill checkpoint."""
-        try:
-            response = await self._http.get(
-                f"/api/v1/discord/guilds/{discord_guild_id}/active-tickets", headers=self._bot_headers
-            )
-        except httpx.HTTPError:
-            return ActiveTicketsResult(ok=False, error_message="Could not reach the GuildDesk API")
-        if response.status_code >= 400:
-            return ActiveTicketsResult(ok=False, error_message=self._error_message(response))
-        return ActiveTicketsResult(
-            ok=True,
-            tickets=[
+        """GET /api/v1/discord/guilds/{id}/active-tickets — the backfill checkpoint, every open
+        ticket: pages of ACTIVE_TICKETS_PAGE_SIZE until a short page (at most
+        ACTIVE_TICKETS_MAX_PAGES pages per pass, as a guard against a misbehaving API)."""
+        tickets: list[ActiveTicketSyncState] = []
+        after: str | None = None
+        for _ in range(ACTIVE_TICKETS_MAX_PAGES):
+            params = {"limit": str(ACTIVE_TICKETS_PAGE_SIZE)}
+            if after:
+                params["after_ticket_id"] = after
+            try:
+                response = await self._http.get(
+                    f"/api/v1/discord/guilds/{discord_guild_id}/active-tickets",
+                    params=params, headers=self._bot_headers,
+                )
+            except httpx.HTTPError:
+                return ActiveTicketsResult(ok=False, error_message="Could not reach the GuildDesk API")
+            if response.status_code >= 400:
+                return ActiveTicketsResult(ok=False, error_message=self._error_message(response))
+            rows = response.json()["data"]
+            tickets += [
                 ActiveTicketSyncState(
                     ticket_id=str(row["ticket_id"]),
                     discord_channel_id=str(row["discord_channel_id"]),
                     last_discord_message_id=row.get("last_discord_message_id"),
-                    archived_discord_message_ids=frozenset(row.get("archived_discord_message_ids") or ()),
-                    archived_discord_attachment_ids=frozenset(row.get("archived_discord_attachment_ids") or ()),
                 )
-                for row in response.json()["data"]
-            ],
+                for row in rows
+            ]
+            if len(rows) < ACTIVE_TICKETS_PAGE_SIZE:
+                break
+            after = str(rows[-1]["ticket_id"])
+        return ActiveTicketsResult(ok=True, tickets=tickets)
+
+    async def archived_ids(
+        self, *, discord_channel_id: str, message_ids: list[str], attachment_ids: list[str]
+    ) -> ArchivedIdsResult:
+        """POST /api/v1/discord/tickets/by-channel/{id}/archived — asked once per history page."""
+        try:
+            response = await self._http.post(
+                f"/api/v1/discord/tickets/by-channel/{discord_channel_id}/archived",
+                json={"message_ids": message_ids, "attachment_ids": attachment_ids},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return ArchivedIdsResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return ArchivedIdsResult(ok=False, error_message=self._error_message(response))
+        data = response.json()["data"]
+        return ArchivedIdsResult(
+            ok=True, message_ids=frozenset(data["message_ids"]), attachment_ids=frozenset(data["attachment_ids"])
         )
 
     async def staff_on_now(self, *, discord_guild_id: str, tz: str = "UTC") -> OnNowResult:

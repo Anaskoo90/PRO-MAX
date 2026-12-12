@@ -241,3 +241,53 @@ async def test_staff_on_now_calls_the_bot_endpoint_with_the_secret() -> None:
 
     result = await _client(failing).staff_on_now(discord_guild_id="111")
     assert not result.ok and "not linked" in result.error_message
+
+
+async def test_active_tickets_are_fetched_page_by_page_until_a_short_page() -> None:
+    from discord_bot.services import api_client as module
+
+    ids = [f"00000000-0000-7000-8000-{i:012d}" for i in range(450)]
+    seen_params = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/discord/guilds/111/active-tickets"
+        params = dict(request.url.params)
+        seen_params.append(params)
+        start = ids.index(params["after_ticket_id"]) + 1 if "after_ticket_id" in params else 0
+        page = ids[start:start + int(params["limit"])]
+        return httpx.Response(200, json={"data": [
+            {"ticket_id": t, "discord_channel_id": str(i), "last_discord_message_id": None}
+            for i, t in enumerate(page, start)]})
+
+    result = await _client(handler).list_active_tickets_for_sync(discord_guild_id="111")
+
+    assert result.ok and [t.ticket_id for t in result.tickets] == ids
+    assert len(seen_params) == 3 and all(p["limit"] == str(module.ACTIVE_TICKETS_PAGE_SIZE) for p in seen_params)
+    assert "after_ticket_id" not in seen_params[0] and seen_params[1]["after_ticket_id"] == ids[199]
+
+
+async def test_a_failing_page_fails_the_whole_checkpoint() -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(200, json={"data": [
+                {"ticket_id": f"t{i}", "discord_channel_id": str(i), "last_discord_message_id": None}
+                for i in range(200)]})
+        return httpx.Response(503, json={"message": "down"})
+
+    result = await _client(handler).list_active_tickets_for_sync(discord_guild_id="111")
+    assert not result.ok and result.tickets == []
+
+
+async def test_archived_ids_asks_about_one_page() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/discord/tickets/by-channel/222/archived"
+        body = __import__("json").loads(request.content)
+        assert body == {"message_ids": ["1", "2"], "attachment_ids": ["9"]}
+        return httpx.Response(200, json={"data": {"message_ids": ["2"], "attachment_ids": []}})
+
+    result = await _client(handler).archived_ids(discord_channel_id="222", message_ids=["1", "2"],
+                                                 attachment_ids=["9"])
+    assert result.ok and result.message_ids == {"2"} and result.attachment_ids == frozenset()

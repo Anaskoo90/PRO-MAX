@@ -29,7 +29,7 @@ def _to_response(dto) -> TicketCategoryResponse:
     return TicketCategoryResponse(
         id=dto.id, org_id=dto.org_id, discord_guild_id=dto.discord_guild_id, name=dto.name,
         discord_category_channel_id=dto.discord_category_channel_id,
-        staff_discord_role_ids=dto.staff_discord_role_ids, is_active=dto.is_active,
+        staff_discord_role_ids=dto.staff_discord_role_ids, is_active=dto.is_active, version=dto.version,
     )
 
 
@@ -109,6 +109,6 @@ async def update_ticket_category(
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
     category = await service.update_category(
         org_id=parsed_org_id, actor_user_id=claims.subject_user_id, category_id=path_uuid(category_id),
-        name=request.name, is_active=request.is_active,
+        name=request.name, is_active=request.is_active, expected_version=request.expected_version,
     )
     return DataResponse(data=_to_response(category))

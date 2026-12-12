@@ -87,6 +87,8 @@ export interface TicketCategory {
   discord_category_channel_id: string;
   staff_discord_role_ids: string[];
   is_active: boolean;
+  /** Bumped on every edit; send it back as `expected_version` so a stale edit gets 409. */
+  version: number;
 }
 
 export function createTicketDetailApi(client: ApiClient) {
@@ -135,7 +137,7 @@ export function createTicketCategoriesApi(client: ApiClient) {
     async update(
       orgId: string,
       categoryId: string,
-      change: { name?: string; is_active?: boolean },
+      change: { name?: string; is_active?: boolean; expected_version?: number },
     ): Promise<TicketCategory> {
       const response = await client.patch<{ data: TicketCategory }>(
         `/api/v1/organizations/${orgId}/ticket-categories/${categoryId}`,

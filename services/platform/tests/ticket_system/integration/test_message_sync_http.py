@@ -4,9 +4,11 @@
 - Replaying the same Discord message is idempotent: one stored message.
 - A replayed message keeps Discord's send time, bounded by the ticket's creation and now, so the
   transcript stays in order after an outage.
-- The active-tickets checkpoint lists each open ticket with its newest archived Discord message
-  and the Discord message and attachment IDs it holds, only for the guild's current
-  organization, and only with the bot secret.
+- The active-tickets checkpoint lists each open ticket with its newest archived Discord message,
+  page by page so every open ticket is covered, only for the guild's current organization, and
+  only with the bot secret.
+- The bot asks, one history page at a time, which Discord message and attachment IDs a ticket
+  already holds, so the payload stays bounded however long the channel is.
 """
 
 from __future__ import annotations
@@ -112,12 +114,54 @@ async def test_the_checkpoint_lists_active_tickets_with_their_newest_message(htt
     by_channel = {row["discord_channel_id"]: row for row in response.json()["data"]}
     assert by_channel[ticket.discord_channel_id]["last_discord_message_id"] == "1300000000000000011"
     assert by_channel[empty.discord_channel_id]["last_discord_message_id"] is None
-    assert sorted(by_channel[ticket.discord_channel_id]["archived_discord_message_ids"]) == [
-        "1300000000000000002", "1300000000000000009", "1300000000000000011",
-    ]
-    assert by_channel[ticket.discord_channel_id]["archived_discord_attachment_ids"] == ["1400000000000000077"]
-    assert by_channel[empty.discord_channel_id]["archived_discord_message_ids"] == []
-    assert by_channel[empty.discord_channel_id]["archived_discord_attachment_ids"] == []
+    assert set(by_channel[ticket.discord_channel_id]) == {"ticket_id", "discord_channel_id", "last_discord_message_id"}
+
+    # Which of a page of IDs are already held: only the held ones come back.
+    asked = await http_env.client.post(
+        f"{API}/discord/tickets/by-channel/{ticket.discord_channel_id}/archived",
+        json={"message_ids": ["1300000000000000002", "1300000000000000003", "1300000000000000011"],
+              "attachment_ids": ["1400000000000000077", "1400000000000000078"]},
+        headers=_bot(),
+    )
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["data"] == {"message_ids": ["1300000000000000002", "1300000000000000011"],
+                                    "attachment_ids": ["1400000000000000077"]}
+    # Another ticket's channel holds none of them.
+    other = await http_env.client.post(
+        f"{API}/discord/tickets/by-channel/{empty.discord_channel_id}/archived",
+        json={"message_ids": ["1300000000000000002"], "attachment_ids": ["1400000000000000077"]}, headers=_bot(),
+    )
+    assert other.json()["data"] == {"message_ids": [], "attachment_ids": []}
+    # Bounded: one Discord history page at a time, and IDs must look like Discord IDs.
+    too_many = [str(1300000000000000000 + i) for i in range(101)]
+    for body in ({"message_ids": too_many}, {"message_ids": ["not-an-id"]}):
+        bad = await http_env.client.post(
+            f"{API}/discord/tickets/by-channel/{ticket.discord_channel_id}/archived", json=body, headers=_bot())
+        assert bad.status_code == 422, bad.text
+    no_secret = await http_env.client.post(
+        f"{API}/discord/tickets/by-channel/{ticket.discord_channel_id}/archived", json={"message_ids": []})
+    assert no_secret.status_code == 401
+
+
+async def test_the_checkpoint_pages_through_every_open_ticket(http_env) -> None:
+    tenant, guild, first = await _linked_ticket(http_env, "ckptpage")
+    for i in range(4):
+        await make_ticket(DB, tenant.org_id, guild_id=guild, title=f"more {i}")
+    seen, after, pages = [], None, 0
+    while True:
+        query = f"limit=2&after_ticket_id={after}" if after else "limit=2"
+        page = await http_env.client.get(f"{API}/discord/guilds/{guild}/active-tickets?{query}", headers=_bot())
+        assert page.status_code == 200, page.text
+        rows = page.json()["data"]
+        pages += 1
+        seen += [r["ticket_id"] for r in rows]
+        if len(rows) < 2:
+            break
+        after = rows[-1]["ticket_id"]
+    assert len(seen) == 5 == len(set(seen)) and pages == 3
+    assert seen == sorted(seen)  # stable id order, so no ticket is skipped or repeated
+    too_big = await http_env.client.get(f"{API}/discord/guilds/{guild}/active-tickets?limit=501", headers=_bot())
+    assert too_big.status_code == 422
 
 
 async def test_the_checkpoint_needs_the_bot_secret(http_env) -> None:

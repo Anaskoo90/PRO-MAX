@@ -482,4 +482,5 @@ export const AR: Record<string, string> = {
   "Failed to load the linked tasks.": "تعذّر تحميل المهام المرتبطة.",
   "Linked tasks": "المهام المرتبطة",
   "Add a link": "إضافة ربط",
+  "Reload": "إعادة تحميل",
 };

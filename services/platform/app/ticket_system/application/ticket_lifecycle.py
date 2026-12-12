@@ -172,31 +172,45 @@ class TicketLifecycleService:
             await self._assert_bot_ticket_still_accessible(ticket)
             return _to_dto(ticket)
 
-    async def active_ticket_sync_state_from_bot(self, *, discord_guild_id: str) -> list[dict]:
-        """For the bot's backfill: each open or claimed ticket in this guild with the newest
-        Discord message already archived, and the Discord message and attachment IDs it already
-        holds (newest 1000 of each), so the bot can fill gaps behind the newest message too.
+    async def active_ticket_sync_state_from_bot(
+        self, *, discord_guild_id: str, after_ticket_id: EntityId | None = None, limit: int = 200
+    ) -> list[dict]:
+        """For the bot's backfill: one page of the open or claimed tickets in this guild, each
+        with the newest Discord message already archived (the checkpoint). The bot pages with
+        `after_ticket_id` until a page comes back short, so every open ticket is covered, and
+        asks `archived_ids_from_bot` which of the messages it reads are already held, so the
+        payload stays small however long a channel is.
         The guild's current organization link is the boundary, as for every bot route: a
         relinked guild never sees the old organization's tickets."""
         org_id = await self._guild_resolver.resolve_org_id(discord_guild_id=discord_guild_id)
         if org_id is None:
             raise GuildNotLinkedForTicketsError(discord_guild_id)
         async with self._uow_factory() as uow:
-            tickets = await uow.tickets.list_active_for_guild(OrgId(org_id), discord_guild_id)
-            ticket_ids = [t.id for t in tickets]
-            last_ids = await uow.ticket_messages.last_discord_message_ids(ticket_ids)
-            message_ids = await uow.ticket_messages.recent_discord_message_ids(ticket_ids)
-            attachment_ids = await uow.ticket_attachments.recent_discord_attachment_ids(ticket_ids)
+            tickets = await uow.tickets.list_active_for_guild(
+                OrgId(org_id), discord_guild_id, after_id=after_ticket_id, limit=limit
+            )
+            last_ids = await uow.ticket_messages.last_discord_message_ids([t.id for t in tickets])
             return [
                 {
                     "ticket_id": t.id,
                     "discord_channel_id": t.discord_channel_id,
                     "last_discord_message_id": last_ids.get(t.id),
-                    "archived_discord_message_ids": message_ids.get(t.id, []),
-                    "archived_discord_attachment_ids": attachment_ids.get(t.id, []),
                 }
                 for t in tickets
             ]
+
+    async def archived_ids_from_bot(
+        self, *, discord_channel_id: str, message_ids: list[str], attachment_ids: list[str]
+    ) -> tuple[set[str], set[str]]:
+        """Which of these Discord message and attachment IDs the channel's ticket already holds."""
+        async with self._uow_factory() as uow:
+            ticket = await uow.tickets.get_by_discord_channel_id(discord_channel_id)
+            if ticket is None:
+                raise TicketNotFoundError(discord_channel_id)
+            await self._assert_bot_ticket_still_accessible(ticket)
+            messages = await uow.ticket_messages.archived_discord_message_ids(ticket.id, message_ids)
+            attachments = await uow.ticket_attachments.archived_discord_attachment_ids(ticket.id, attachment_ids)
+            return messages, attachments
 
     async def create_ticket_from_bot(
         self, *, discord_guild_id: str, discord_channel_id: str, category_id: EntityId,

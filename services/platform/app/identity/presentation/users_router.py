@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, File, UploadFile
+from fastapi import Body, Depends, File, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.identity.application.email_change import EmailChangeService
@@ -22,6 +22,14 @@ from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
 from app.platform_core.api.path_ids import path_uuid
+from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError
+from pydantic import BaseModel, Field
+
+_MAX_SUSPEND_REASON = 500
+
+
+class SuspendUserRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=_MAX_SUSPEND_REASON)
 
 router = versioned_router(version="v1", tags=["users"])
 _UPLOAD_READ_CHUNK_BYTES = 64 * 1024
@@ -172,18 +180,28 @@ async def deactivate_my_account(
 )
 async def suspend_user(
     user_id: str,
-    reason: str,
+    request: SuspendUserRequest | None = Body(default=None),
+    reason: str | None = Query(
+        default=None, max_length=_MAX_SUSPEND_REASON, deprecated=True,
+        description="Deprecated: send the reason in the JSON body. Kept for one release for older clients.",
+    ),
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: UserManagementService = Depends(deps.get_user_management_service),
 ) -> DataResponse[UserProfileResponse]:
     """Admin action, now guarded by the same require_permission pattern as
     every comparable action in organizations_router.py — this previously
-    had no authentication dependency at all."""
+    had no authentication dependency at all.
 
+    The reason belongs in the JSON body (`{"reason": "..."}`): a query string ends up in
+    proxy and access logs. The `?reason=` form still works for one release."""
+
+    chosen = request.reason if request is not None else reason
+    if chosen is None:
+        raise BusinessRuleViolationError("suspend_reason_required", "Give a reason for the suspension")
     profile = await service.suspend(
         org_id=claims.org_id,
         user_id=path_uuid(user_id),
-        reason=reason,
+        reason=chosen,
         actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_to_response(profile))

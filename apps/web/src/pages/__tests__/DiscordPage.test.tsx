@@ -25,7 +25,7 @@ const LINK = { id: "l1", org_id: "org-1", discord_guild_id: "g1", discord_guild_
   linked_by_user_id: "u1", linked_at: "2026-12-12T10:00:00Z", revoked_at: null };
 const REVOKED = { ...LINK, id: "l2", discord_guild_name: "Old Server", status: "revoked", revoked_at: "2026-12-11T00:00:00Z" };
 const BILLING = { id: "c1", org_id: "org-1", discord_guild_id: "g1", name: "Billing", discord_category_channel_id: "9",
-  staff_discord_role_ids: [], is_active: true };
+  staff_discord_role_ids: [], is_active: true, version: 1 };
 
 beforeEach(() => {
   vi.mocked(api.discord.listGuildLinks).mockReset().mockResolvedValue([LINK, REVOKED]);
@@ -85,8 +85,8 @@ describe("DiscordPage", () => {
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(api.ticketCategories.update)
-      .mockResolvedValueOnce({ ...BILLING, name: "Payments" })
-      .mockResolvedValueOnce({ ...BILLING, name: "Payments", is_active: false });
+      .mockResolvedValueOnce({ ...BILLING, name: "Payments", version: 2 })
+      .mockResolvedValueOnce({ ...BILLING, name: "Payments", is_active: false, version: 3 });
     renderPage();
     const list = await screen.findByRole("list", { name: "Ticket categories in Test Server" });
 
@@ -95,11 +95,11 @@ describe("DiscordPage", () => {
     await user.clear(input);
     await user.type(input, "Payments");
     await user.click(within(list).getByRole("button", { name: "Save" }));
-    expect(api.ticketCategories.update).toHaveBeenCalledWith("org-1", "c1", { name: "Payments" });
+    expect(api.ticketCategories.update).toHaveBeenCalledWith("org-1", "c1", { name: "Payments", expected_version: 1 });
     expect(await within(list).findByText("Payments")).toBeInTheDocument();
 
     await user.click(within(list).getByRole("button", { name: "Deactivate" }));
-    expect(api.ticketCategories.update).toHaveBeenLastCalledWith("org-1", "c1", { is_active: false });
+    expect(api.ticketCategories.update).toHaveBeenLastCalledWith("org-1", "c1", { is_active: false, expected_version: 2 });
     expect(await within(list).findByText(/Payments \(inactive\)/)).toBeInTheDocument();
   });
 
@@ -114,5 +114,6 @@ describe("DiscordPage", () => {
     await userEvent.setup().click(within(list).getByRole("button", { name: "Deactivate" }));
 
     expect(await screen.findByText(/Someone else changed this category/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 });

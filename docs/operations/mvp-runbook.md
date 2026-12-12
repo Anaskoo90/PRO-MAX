@@ -51,8 +51,11 @@ happen, because the bot has no feed of web-side changes yet.
   unreachable, 5xx, 429) are retried three times with backoff (0.5 s, 1 s, 2 s).
 - Anything still missing is recovered by **backfill**: on bot start, after a gateway resume, and every
   5 minutes, the bot asks the API for each open ticket's newest archived message
-  (`GET /api/v1/discord/guilds/{guild_id}/active-tickets`) and re-reads the channel from there (up
-  to 1,000 messages per ticket per pass). Replays are idempotent: each Discord message and attachment
+  (`GET /api/v1/discord/guilds/{guild_id}/active-tickets`, 200 tickets per page until every open
+  ticket is listed) and re-reads the channel from 6 hours before it up to the present, however many
+  messages that is. For each page of 100 messages it asks which IDs are already archived
+  (`POST /api/v1/discord/tickets/by-channel/{channel_id}/archived`), so requests stay small and only
+  real gaps are replayed. If that check fails, the page waits for the next pass. Replays are idempotent: each Discord message and attachment
   ID is stored at most once. Replayed messages keep Discord's send time, bounded to the ticket's
   lifetime.
 - So after an API or bot outage, the transcript is complete within 5 minutes of both being up again.
@@ -60,7 +63,7 @@ happen, because the bot has no feed of web-side changes yet.
 - Attachments larger than 25 MB are not archived (logged as `ticket_attachment_size_rejected`).
 - Logs carry IDs and outcomes only, never message text, attachment bytes or secrets. Useful events:
   `ticket_message_archive_failed` (with `retryable`), `ticket_attachment_archive_failed`,
-  `ticket_backfill_replayed` (count), `ticket_backfill_checkpoint_failed`.
+  `ticket_backfill_replayed` (count), `ticket_backfill_checkpoint_failed`, `ticket_backfill_page_check_failed`.
 
 **Bot requirement:** the bot application needs the privileged *Message Content* intent enabled in the
 Discord developer portal; without it message bodies arrive empty and nothing is archived.

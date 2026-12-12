@@ -60,8 +60,21 @@ class OpenTicketSyncStateResponse(BaseModel):
     ticket_id: UUID
     discord_channel_id: str
     last_discord_message_id: str | None
-    archived_discord_message_ids: list[str] = Field(default_factory=list)
-    archived_discord_attachment_ids: list[str] = Field(default_factory=list)
+
+
+_DISCORD_ID = r"^[0-9]{1,20}$"
+
+
+class ArchivedIdsRequest(BaseModel):
+    """One page of a channel's history (Discord returns 100 messages per page)."""
+
+    message_ids: list[Annotated[str, Field(pattern=_DISCORD_ID)]] = Field(default_factory=list, max_length=100)
+    attachment_ids: list[Annotated[str, Field(pattern=_DISCORD_ID)]] = Field(default_factory=list, max_length=1000)
+
+
+class ArchivedIdsResponse(BaseModel):
+    message_ids: list[str]
+    attachment_ids: list[str]
 
 
 class TicketResponse(BaseModel):
@@ -168,6 +181,8 @@ class CreateTicketCategoryRequest(BaseModel):
 class UpdateTicketCategoryRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     is_active: bool | None = None
+    # The version the page loaded; a stale edit gets 409. Optional for older clients.
+    expected_version: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def _at_least_one_change(self) -> "UpdateTicketCategoryRequest":
@@ -186,3 +201,4 @@ class TicketCategoryResponse(BaseModel):
     discord_category_channel_id: str
     staff_discord_role_ids: list[str]
     is_active: bool
+    version: int = 1
