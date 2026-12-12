@@ -49,6 +49,8 @@ class GuildDeskBot(commands.Bot):
         # reconnect) and on_guild_join can never sync the same guild twice.
         self.ticket_sync = TicketMessageSync(self.api_client)
         self._backfill_task: asyncio.Task | None = None
+        # asyncio keeps only weak references to tasks: hold one-off passes until they finish.
+        self._one_off_tasks: set[asyncio.Task] = set()
         self._synced_guild_ids: set[int] = set()
         self._guild_sync_lock = asyncio.Lock()
         self._stale_global_commands_removed = False
@@ -166,7 +168,9 @@ class GuildDeskBot(commands.Bot):
 
     def _start_backfill(self, *, immediate_only: bool = False) -> None:
         if immediate_only:
-            asyncio.create_task(self._backfill_once())
+            task = asyncio.create_task(self._backfill_once())
+            self._one_off_tasks.add(task)
+            task.add_done_callback(self._one_off_tasks.discard)
             return
         if self._backfill_task is None or self._backfill_task.done():
             self._backfill_task = asyncio.create_task(self._backfill_loop())
@@ -191,6 +195,8 @@ class GuildDeskBot(commands.Bot):
         self._synced_guild_ids.discard(guild.id)
 
     async def close(self) -> None:
+        for task in list(self._one_off_tasks):
+            task.cancel()
         if self._backfill_task is not None:
             self._backfill_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

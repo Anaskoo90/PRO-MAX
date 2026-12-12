@@ -18,6 +18,16 @@ source "$here/_pg_env.sh"
 dump="${1:?usage: restore-verify.sh <file.dump>}"
 : "${TARGET_DATABASE_URL:?set TARGET_DATABASE_URL (a new, empty database)}"
 
+# Without its .sha256 and .manifest the dump cannot be verified, only restored. Refuse that unless
+# the caller says so explicitly, so a drill can never pass while checking nothing.
+if [[ "${ALLOW_UNVERIFIED:-0}" != 1 ]]; then
+  for sidecar in sha256 manifest; do
+    if [[ ! -f "$dump.$sidecar" ]]; then
+      echo "no .$sidecar next to the dump: refusing (set ALLOW_UNVERIFIED=1 to restore it unverified)" >&2
+      exit 3
+    fi
+  done
+fi
 if [[ -f "$dump.sha256" ]]; then
   (cd "$(dirname "$dump")" && sha256sum --check --quiet "$(basename "$dump").sha256")
   echo "checksum ok"

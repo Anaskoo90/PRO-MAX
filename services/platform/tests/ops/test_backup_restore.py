@@ -106,3 +106,31 @@ def test_a_tampered_dump_fails_the_checksum(tmp_path, target_db) -> None:
 
     assert verify.returncode != 0
     assert "restore ok" not in verify.stdout
+
+
+def test_restore_refuses_a_dump_without_its_sidecars_unless_told(tmp_path, target_db) -> None:
+    assert _run("backup.sh", str(tmp_path), env={"BACKUP_DATABASE_URL": SOURCE}).returncode == 0
+    dump = next(tmp_path.glob("guilddesk-*.dump"))
+    (tmp_path / f"{dump.name}.manifest").unlink()
+
+    refused = _run("restore-verify.sh", str(dump), env={"TARGET_DATABASE_URL": target_db})
+
+    assert refused.returncode == 3
+    assert "no .manifest" in refused.stderr
+    allowed = _run("restore-verify.sh", str(dump), env={"TARGET_DATABASE_URL": target_db, "ALLOW_UNVERIFIED": "1"})
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def _pg_env(url: str) -> subprocess.CompletedProcess:
+    script = f'source "{OPS / "_pg_env.sh"}" && pg_env_from_url "$URL" && echo "mode=${{PGSSLMODE:-unset}} host=$PGHOST"'
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={**os.environ, "URL": url})
+
+
+def test_the_url_helper_keeps_tls_and_socket_settings_and_refuses_the_rest() -> None:
+    kept = _pg_env("postgresql+asyncpg://u:p@db.internal:5432/app?ssl=verify-full")
+    assert kept.returncode == 0 and "mode=verify-full host=db.internal" in kept.stdout
+    socket = _pg_env("postgresql://u:p@/app?host=/var/run/postgresql")
+    assert socket.returncode == 0 and "host=/var/run/postgresql" in socket.stdout
+    refused = _pg_env("postgresql://u:p@db.internal/app?sslrootcert=/etc/ca.pem")
+    assert refused.returncode != 0 and "unsupported URL parameters: sslrootcert" in refused.stderr
+    assert "p@" not in refused.stdout + refused.stderr  # the password is never printed
