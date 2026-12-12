@@ -21,6 +21,7 @@ from app.identity.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["users"])
 _UPLOAD_READ_CHUNK_BYTES = 64 * 1024
@@ -178,11 +179,10 @@ async def suspend_user(
     """Admin action, now guarded by the same require_permission pattern as
     every comparable action in organizations_router.py — this previously
     had no authentication dependency at all."""
-    from uuid import UUID
 
     profile = await service.suspend(
         org_id=claims.org_id,
-        user_id=UUID(user_id),
+        user_id=path_uuid(user_id),
         reason=reason,
         actor_user_id=claims.subject_user_id,
     )
@@ -199,11 +199,10 @@ async def reactivate_user(
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: UserManagementService = Depends(deps.get_user_management_service),
 ) -> DataResponse[UserProfileResponse]:
-    from uuid import UUID
 
     profile = await service.reactivate(
         org_id=claims.org_id,
-        user_id=UUID(user_id),
+        user_id=path_uuid(user_id),
         actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_to_response(profile))

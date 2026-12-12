@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
 
 from fastapi import Depends
 
@@ -25,6 +24,7 @@ from app.identity.presentation.schemas import (
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["rbac"])
 
@@ -96,7 +96,7 @@ async def list_roles_for_member(
     service: RoleService = Depends(deps.get_role_service),
 ) -> DataResponse[list[RoleResponse]]:
     parsed_org_id = assert_path_org_matches_claims(org_id, claims)
-    roles = await service.list_roles_for_user(user_id=UUID(user_id), org_id=parsed_org_id)
+    roles = await service.list_roles_for_user(user_id=path_uuid(user_id), org_id=parsed_org_id)
     return DataResponse(data=[_role_response(r) for r in roles])
 
 
@@ -127,7 +127,7 @@ async def update_role(
 ) -> DataResponse[RoleResponse]:
     role = await service.update_role(
         org_id=claims.org_id,
-        role_id=UUID(role_id),
+        role_id=path_uuid(role_id),
         name=request.name,
         actor_user_id=claims.subject_user_id,
     )
@@ -146,7 +146,7 @@ async def set_role_parent(
 ) -> DataResponse[RoleResponse]:
     role = await service.set_parent(
         org_id=claims.org_id,
-        role_id=UUID(role_id),
+        role_id=path_uuid(role_id),
         parent_role_id=request.parent_role_id,
         actor_user_id=claims.subject_user_id,
     )
@@ -164,7 +164,7 @@ async def delete_role(
 ) -> None:
     await service.delete_role(
         org_id=claims.org_id,
-        role_id=UUID(role_id),
+        role_id=path_uuid(role_id),
         actor_user_id=claims.subject_user_id,
     )
 
@@ -181,7 +181,7 @@ async def grant_permission(
 ) -> DataResponse[RoleResponse]:
     role = await service.grant_permission(
         org_id=claims.org_id,
-        role_id=UUID(role_id),
+        role_id=path_uuid(role_id),
         permission_id=request.permission_id,
         actor_user_id=claims.subject_user_id,
     )
@@ -200,8 +200,8 @@ async def revoke_permission(
 ) -> DataResponse[RoleResponse]:
     role = await service.revoke_permission(
         org_id=claims.org_id,
-        role_id=UUID(role_id),
-        permission_id=UUID(permission_id),
+        role_id=path_uuid(role_id),
+        permission_id=path_uuid(permission_id),
         actor_user_id=claims.subject_user_id,
     )
     return DataResponse(data=_role_response(role))

@@ -14,14 +14,48 @@ export function MemberDetailPage() {
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [isChangingStatus, setIsChangingStatus] = useState(false);
+
+  async function changeStatus(action: "suspend" | "reactivate"): Promise<void> {
+    if (!member) return;
+    let reason = "";
+    if (action === "suspend") {
+      reason = (window.prompt(`Suspend ${member.display_name}? They are signed out and cannot sign in until reactivated.\n\nReason (recorded in the audit log):`) ?? "").trim();
+      if (!reason) return;
+    } else if (!window.confirm(`Reactivate ${member.display_name}?`)) {
+      return;
+    }
+    setIsChangingStatus(true);
+    setStatusError(null);
+    try {
+      setMember(
+        action === "suspend"
+          ? await api.organizations.suspendMember(member.id, reason)
+          : await api.organizations.reactivateMember(member.id),
+      );
+    } catch (err) {
+      setStatusError(
+        err instanceof ApiRequestError && err.status === 403
+          ? "You don't have permission to change this member's status."
+          : err instanceof ApiRequestError
+            ? err.message
+            : "Couldn't change this member's status.",
+      );
+    } finally {
+      setIsChangingStatus(false);
+    }
+  }
+
+  const orgId = user?.org_id;
 
   useEffect(() => {
-    if (!user || !userId) return;
+    if (!orgId || !userId) return;
     let cancelled = false;
     setIsLoading(true);
     setError(null);
 
-    Promise.all([api.organizations.getMember(user.org_id, userId), api.roles.listForMember(user.org_id, userId)])
+    Promise.all([api.organizations.getMember(orgId, userId), api.roles.listForMember(orgId, userId)])
       .then(([memberResult, rolesResult]) => {
         if (cancelled) return;
         setMember(memberResult);
@@ -38,7 +72,7 @@ export function MemberDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, userId]);
+  }, [orgId, userId]);
 
   return (
     <div>
@@ -81,6 +115,17 @@ export function MemberDetailPage() {
             <p className={styles.hint}>
               To assign or remove roles for this member, use the <Link to="/roles">Roles</Link> page.
             </p>
+            {member.id !== user?.id && member.status === "active" && (
+              <button type="button" onClick={() => void changeStatus("suspend")} disabled={isChangingStatus}>
+                Suspend member
+              </button>
+            )}
+            {member.status === "suspended" && (
+              <button type="button" onClick={() => void changeStatus("reactivate")} disabled={isChangingStatus}>
+                Reactivate member
+              </button>
+            )}
+            {statusError && <p role="alert">{statusError}</p>}
           </div>
         )
       )}

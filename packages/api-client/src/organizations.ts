@@ -72,5 +72,19 @@ export function createOrganizationsApi(client: ApiClient) {
       const response = await client.get<DataResponse<UserProfile>>(`/api/v1/organizations/${orgId}/members/${userId}`);
       return response.data;
     },
+
+    /** POST /users/{id}/suspend (user:manage_status). The organization owner cannot be suspended. */
+    async suspendMember(userId: string, reason: string): Promise<UserProfile> {
+      const response = await client.post<DataResponse<UserProfile>>(
+        `/api/v1/users/${userId}/suspend?reason=${encodeURIComponent(reason)}`,
+      );
+      return response.data;
+    },
+
+    /** POST /users/{id}/reactivate (user:manage_status). */
+    async reactivateMember(userId: string): Promise<UserProfile> {
+      const response = await client.post<DataResponse<UserProfile>>(`/api/v1/users/${userId}/reactivate`);
+      return response.data;
+    },
   };
 }

@@ -35,6 +35,21 @@ export interface VerifyMfaChallengeRequest {
   remember_me?: boolean;
 }
 
+export interface RegisterOrganizationInput {
+  orgName: string;
+  slug: string;
+  ownerEmail: string;
+  ownerPassword: string;
+  ownerDisplayName: string;
+}
+
+export interface RegisteredOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+}
+
 export interface UserProfile {
   id: string;
   org_id: string;
@@ -153,6 +168,33 @@ export function createAuthApi(client: ApiClient) {
      *  address itself. Always succeeds the same way. */
     async findMyOrganizations(email: string): Promise<void> {
       await client.post<void>("/api/v1/auth/organizations/find", { email });
+    },
+
+    /** POST /organizations/register - public sign-up: creates the organization and its owner,
+     * who must verify their email before signing in. */
+    async registerOrganization(input: RegisterOrganizationInput): Promise<RegisteredOrganization> {
+      const response = await client.post<{ data: RegisteredOrganization }>(
+        "/api/v1/organizations/register",
+        {
+          org_name: input.orgName,
+          slug: input.slug,
+          owner_email: input.ownerEmail,
+          owner_password: input.ownerPassword,
+          owner_display_name: input.ownerDisplayName,
+        },
+        { skipAuthRetry: true },
+      );
+      return response.data;
+    },
+
+    /** POST /invitations/accept - public; the emailed token is the only credential. */
+    async acceptInvitation(token: string, password: string, displayName: string): Promise<UserProfile> {
+      const response = await client.post<{ data: UserProfile }>(
+        "/api/v1/invitations/accept",
+        { token, password, display_name: displayName },
+        { skipAuthRetry: true },
+      );
+      return response.data;
     },
 
     /** POST /auth/password/forgot - public; always succeeds the same way. */

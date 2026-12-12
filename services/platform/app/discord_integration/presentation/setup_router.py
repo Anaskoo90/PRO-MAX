@@ -13,6 +13,7 @@ from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
 from app.platform_core.errors.api_exceptions import ForbiddenError
 from app.platform_core.security.token import TokenClaims
+from app.platform_core.api.path_ids import path_uuid
 
 router = versioned_router(version="v1", tags=["discord-integration"])
 
@@ -30,7 +31,7 @@ def _assert_path_matches_claims_org(org_id: str, claims: TokenClaims) -> UUID:
     path handling (which relies on claims.org_id alone) — new code in this
     router checks the two agree, rather than silently trusting the path
     segment. Scoped to this router only; not a change to any existing one."""
-    parsed = UUID(org_id)
+    parsed = path_uuid(org_id)
     if parsed != claims.org_id:
         raise ForbiddenError("Path organization does not match the authenticated user's organization")
     return parsed
@@ -79,5 +80,5 @@ async def unlink_guild(
 ) -> None:
     parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
     await service.unlink_guild(
-        org_id=parsed_org_id, guild_link_id=UUID(guild_link_id), actor_user_id=claims.subject_user_id
+        org_id=parsed_org_id, guild_link_id=path_uuid(guild_link_id), actor_user_id=claims.subject_user_id
     )

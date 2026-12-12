@@ -13,6 +13,8 @@ a new connection per interaction.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from dataclasses import dataclass, field
 
 import httpx
@@ -29,11 +31,18 @@ class TicketData:
     category_id: str | None = None
 
 
+
+def _retryable(status_code: int) -> bool:
+    """Worth retrying: the API is overloaded, rate-limited or failing, not refusing the request."""
+    return status_code == 429 or status_code >= 500
+
+
 @dataclass(frozen=True, slots=True)
 class TicketResult:
     ok: bool
     ticket: TicketData | None = None
     error_message: str | None = None
+    retryable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,12 +50,30 @@ class TicketMessageResult:
     ok: bool
     not_a_ticket_channel: bool = False
     error_message: str | None = None
+    retryable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class TicketAttachmentResult:
     ok: bool
     not_a_ticket_channel: bool = False
+    error_message: str | None = None
+    retryable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveTicketSyncState:
+    ticket_id: str
+    discord_channel_id: str
+    last_discord_message_id: str | None
+    archived_discord_message_ids: frozenset[str] = frozenset()
+    archived_discord_attachment_ids: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveTicketsResult:
+    ok: bool
+    tickets: list[ActiveTicketSyncState] = field(default_factory=list)
     error_message: str | None = None
 
 
@@ -283,9 +310,11 @@ class ApiClient:
                 f"/api/v1/discord/tickets/by-channel/{discord_channel_id}", headers=self._bot_headers
             )
         except httpx.HTTPError:
-            return TicketResult(ok=False, error_message="Could not reach the GuildDesk API")
+            return TicketResult(ok=False, error_message="Could not reach the GuildDesk API", retryable=True)
         if response.status_code >= 400:
-            return TicketResult(ok=False, error_message=self._error_message(response))
+            return TicketResult(
+                ok=False, error_message=self._error_message(response), retryable=_retryable(response.status_code)
+            )
         return TicketResult(ok=True, ticket=self._ticket_from_data(response.json()["data"]))
 
     async def claim_ticket(self, *, ticket_id: str, claimant_discord_user_id: str) -> TicketResult:
@@ -343,26 +372,31 @@ class ApiClient:
         body: str,
         author_discord_user_id: str,
         discord_message_id: str,
+        sent_at: datetime | None = None,
     ) -> TicketMessageResult:
+        payload: dict[str, object] = {
+            "body": body,
+            "author_discord_user_id": author_discord_user_id,
+            "discord_message_id": discord_message_id,
+        }
+        if sent_at is not None:
+            payload["sent_at"] = sent_at.isoformat()
         try:
             response = await self._http.post(
                 f"/api/v1/discord/tickets/by-channel/{discord_channel_id}/messages",
-                json={
-                    "body": body,
-                    "author_discord_user_id": author_discord_user_id,
-                    "discord_message_id": discord_message_id,
-                },
+                json=payload,
                 headers=self._bot_headers,
             )
         except httpx.HTTPError:
             return TicketMessageResult(
-                ok=False, error_message="Could not reach the GuildDesk API"
+                ok=False, error_message="Could not reach the GuildDesk API", retryable=True
             )
         if response.status_code >= 400:
             return TicketMessageResult(
                 ok=False,
                 not_a_ticket_channel=response.status_code == 404,
                 error_message=self._error_message(response),
+                retryable=_retryable(response.status_code),
             )
         return TicketMessageResult(ok=True)
 
@@ -388,15 +422,40 @@ class ApiClient:
             )
         except httpx.HTTPError:
             return TicketAttachmentResult(
-                ok=False, error_message="Could not reach the GuildDesk API"
+                ok=False, error_message="Could not reach the GuildDesk API", retryable=True
             )
         if response.status_code >= 400:
             return TicketAttachmentResult(
                 ok=False,
                 not_a_ticket_channel=response.status_code == 404,
                 error_message=self._error_message(response),
+                retryable=_retryable(response.status_code),
             )
         return TicketAttachmentResult(ok=True)
+
+    async def list_active_tickets_for_sync(self, *, discord_guild_id: str) -> ActiveTicketsResult:
+        """GET /api/v1/discord/guilds/{id}/active-tickets — the backfill checkpoint."""
+        try:
+            response = await self._http.get(
+                f"/api/v1/discord/guilds/{discord_guild_id}/active-tickets", headers=self._bot_headers
+            )
+        except httpx.HTTPError:
+            return ActiveTicketsResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return ActiveTicketsResult(ok=False, error_message=self._error_message(response))
+        return ActiveTicketsResult(
+            ok=True,
+            tickets=[
+                ActiveTicketSyncState(
+                    ticket_id=str(row["ticket_id"]),
+                    discord_channel_id=str(row["discord_channel_id"]),
+                    last_discord_message_id=row.get("last_discord_message_id"),
+                    archived_discord_message_ids=frozenset(row.get("archived_discord_message_ids") or ()),
+                    archived_discord_attachment_ids=frozenset(row.get("archived_discord_attachment_ids") or ()),
+                )
+                for row in response.json()["data"]
+            ],
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

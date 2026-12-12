@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import Numeric, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +34,26 @@ _SORTABLE_COLUMNS = {
     "ticket_number": TicketOrmModel.ticket_number,
     "status": TicketOrmModel.status,
 }
+
+
+async def _recent_discord_ids(session, model, id_column, ticket_ids, per_ticket):
+    """Newest `per_ticket` Discord IDs stored per ticket (the bot's backfill skips these)."""
+    if not ticket_ids:
+        return {}
+    ranked = (
+        select(
+            model.ticket_id.label("ticket_id"),
+            id_column.label("discord_id"),
+            func.row_number().over(partition_by=model.ticket_id, order_by=model.created_at.desc()).label("rank"),
+        )
+        .where(model.ticket_id.in_(ticket_ids), id_column.is_not(None))
+        .subquery()
+    )
+    stmt = select(ranked.c.ticket_id, ranked.c.discord_id).where(ranked.c.rank <= per_ticket)
+    found: dict[EntityId, list[str]] = {}
+    for ticket_id, discord_id in (await session.execute(stmt)).all():
+        found.setdefault(EntityId(ticket_id), []).append(str(discord_id))
+    return found
 
 
 class SqlAlchemyTicketRepository:
@@ -106,6 +126,21 @@ class SqlAlchemyTicketRepository:
 
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.ticket_to_domain(r) for r in rows], total
+
+    async def list_active_for_guild(self, org_id: OrgId, discord_guild_id: str, *, limit: int = 500) -> list[Ticket]:
+        """Open and claimed tickets of one organization in one Discord guild (the bot's backfill set)."""
+        stmt = (
+            select(TicketOrmModel)
+            .where(
+                TicketOrmModel.org_id == org_id,
+                TicketOrmModel.discord_guild_id == discord_guild_id,
+                TicketOrmModel.status.in_(("open", "claimed")),
+            )
+            .order_by(TicketOrmModel.created_at.asc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [mappers.ticket_to_domain(r) for r in rows]
 
     async def next_ticket_number(self, org_id: OrgId) -> int:
         """Atomic upsert-and-increment: a fresh org starts at 1; each
@@ -219,6 +254,36 @@ class SqlAlchemyTicketMessageRepository:
     async def add(self, message: TicketMessage) -> None:
         self._session.add(mappers.ticket_message_to_orm(message))
 
+    async def last_discord_message_ids(self, ticket_ids: list[EntityId]) -> dict[EntityId, str]:
+        """Highest stored Discord message ID per ticket. Discord IDs are snowflakes that grow with
+        time, so the numeric maximum is the newest message the archive already holds."""
+        if not ticket_ids:
+            return {}
+        stmt = (
+            select(
+                TicketMessageOrmModel.ticket_id,
+                func.max(func.cast(TicketMessageOrmModel.discord_message_id, Numeric)),
+            )
+            .where(
+                TicketMessageOrmModel.ticket_id.in_(ticket_ids),
+                TicketMessageOrmModel.discord_message_id.is_not(None),
+                TicketMessageOrmModel.discord_message_id.regexp_match("^[0-9]+$"),
+            )
+            .group_by(TicketMessageOrmModel.ticket_id)
+        )
+        return {
+            EntityId(ticket_id): str(int(max_id))
+            for ticket_id, max_id in (await self._session.execute(stmt)).all()
+            if max_id is not None
+        }
+
+    async def recent_discord_message_ids(
+        self, ticket_ids: list[EntityId], *, per_ticket: int = 1000
+    ) -> dict[EntityId, list[str]]:
+        return await _recent_discord_ids(
+            self._session, TicketMessageOrmModel, TicketMessageOrmModel.discord_message_id, ticket_ids, per_ticket
+        )
+
     async def add_idempotent(
         self, message: TicketMessage
     ) -> tuple[TicketMessage, bool]:
@@ -257,6 +322,14 @@ class SqlAlchemyTicketMessageRepository:
 class SqlAlchemyTicketAttachmentRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def recent_discord_attachment_ids(
+        self, ticket_ids: list[EntityId], *, per_ticket: int = 1000
+    ) -> dict[EntityId, list[str]]:
+        return await _recent_discord_ids(
+            self._session, TicketAttachmentOrmModel, TicketAttachmentOrmModel.discord_attachment_id, ticket_ids,
+            per_ticket,
+        )
 
     async def get_by_id(
         self, attachment_id: EntityId

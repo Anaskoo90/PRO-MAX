@@ -22,6 +22,19 @@ function groupPermissionsByResource(permissions: PermissionMatrix["permissions"]
     .map(([resource, perms]) => ({ resource, permissions: perms }));
 }
 
+/** Grants that hand out control over people or the organization: confirmed before saving. */
+const HIGH_RISK_PERMISSIONS = new Set([
+  "organization:manage_ownership",
+  "organization:manage_status",
+  "organization:update",
+  "permission:assign",
+  "role:assign",
+  "role:create",
+  "role:update",
+  "user:manage_status",
+  "discord:manage_integration",
+]);
+
 export function RolesPage() {
   const { user } = useAuth();
   const orgId = user?.org_id;
@@ -176,6 +189,15 @@ export function RolesPage() {
   }
 
   async function togglePermission(role: Role, permissionId: string, isCurrentlyGranted: boolean): Promise<void> {
+    const permission = matrix?.permissions.find((p) => p.id === permissionId);
+    const key = permission ? `${permission.resource}:${permission.action}` : "";
+    if (
+      !isCurrentlyGranted &&
+      HIGH_RISK_PERMISSIONS.has(key) &&
+      !window.confirm(`Grant "${key}" to ${role.name}? Everyone with this role gains it immediately.`)
+    ) {
+      return;
+    }
     setPendingRoleAction(`${role.id}:${permissionId}`);
     setRoleActionError(null);
     try {

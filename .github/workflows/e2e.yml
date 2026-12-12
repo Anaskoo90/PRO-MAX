@@ -1,0 +1,116 @@
+name: End-to-end
+
+# Browser end-to-end test of the MVP journey (e2e/test_mvp_journey.py) against the real API,
+# PostgreSQL, Redis and RabbitMQ, through the web app in Chrome. See e2e/run.sh.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mvp-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://guilddesk:guilddesk@127.0.0.1:5432/guilddesk_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+      RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672/
+      GUILDDESK_SECRET_JWT_SIGNING_KEY: ci-only-jwt-signing-key-32-characters
+      GUILDDESK_SECRET_TOKEN_HASH_PEPPER: ci-only-token-hash-pepper-32-characters
+      GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      CORS_ALLOWED_ORIGINS: "[]"
+      STORAGE_BACKEND: local
+      LOCAL_STORAGE_PATH: /tmp/guilddesk-storage
+      AI_PROVIDER: disabled
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: guilddesk
+          POSTGRES_PASSWORD: guilddesk
+          POSTGRES_DB: guilddesk_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U guilddesk -d guilddesk_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3-management
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.9.22"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: |
+          uv sync --frozen --all-packages --all-extras --dev
+          pnpm install --frozen-lockfile
+
+      # The browser test's own tools, kept out of the application's lock file.
+      - name: Install the end-to-end test runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/e2e"
+          "$RUNNER_TEMP/e2e/bin/pip" install --quiet "playwright==1.63.0" "pytest==9.1.1"
+
+      - name: Apply database migrations
+        working-directory: services/platform
+        run: uv run alembic upgrade head
+
+      - name: Run the MVP journey in Chrome
+        env:
+          E2E_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: |
+          mkdir -p "$E2E_LOG_DIR"
+          E2E_TEST_PYTHON="$RUNNER_TEMP/e2e/bin/python" bash e2e/run.sh
+
+      - name: Keep service logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: ${{ runner.temp }}/e2e-logs
+          retention-days: 7
