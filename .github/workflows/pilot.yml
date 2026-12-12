@@ -70,15 +70,18 @@ jobs:
           assert s.environment == 'staging' and s.api_url == '$PILOT_PUBLIC_URL'
           print('bot settings OK')"
 
-      - name: Restart keeps secrets and data
+      - name: Restart keeps secrets and data (via pilot.ps1)
         run: |
           docker compose --env-file pilot.env exec -T postgres \
             psql -U guilddesk -d guilddesk -qtAc "create table pilot_ci_marker(id int); insert into pilot_ci_marker values (7)"
-          ./pilot.sh stop
-          ./pilot.sh start web
+          # Through the Windows script this time (PowerShell 7 is on the runner), so pilot.ps1
+          # is exercised for real: stop, start, url, check.
+          pwsh -NoProfile -File ./pilot.ps1 stop
+          pwsh -NoProfile -File ./pilot.ps1 start web
           test "$(docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc 'select id from pilot_ci_marker')" = 7
           docker compose --env-file pilot.env logs pilot-init | grep -q "already exist"
-          ./pilot.sh check
+          test "$(pwsh -NoProfile -File ./pilot.ps1 url)" = "$PILOT_PUBLIC_URL"
+          pwsh -NoProfile -File ./pilot.ps1 check
 
       - name: Free Quick Tunnel end to end (best effort)
         continue-on-error: true
