@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketsPage.module.css";
+import { T } from "../i18n/I18n";
 
 const PAGE_SIZE = 20;
 
@@ -77,10 +78,10 @@ export function TicketsPage() {
 
   return (
     <div>
-      <h1>Tickets</h1>
+      <h1><T>Tickets</T></h1>
       <div className={styles.toolbar}>
         <label className={styles.filterField}>
-          Status
+          <T>Status</T>
           <select value={status} onChange={(event) => handleStatusChange(event.target.value as StatusFilter)}>
             {STATUS_OPTIONS.map((option) => (
               <option key={option} value={option}>
@@ -90,7 +91,7 @@ export function TicketsPage() {
           </select>
         </label>
         <label className={styles.filterField}>
-          Sort by
+          <T>Sort by</T>
           <select value={sort} onChange={(event) => handleSortChange(event.target.value)}>
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -112,10 +113,10 @@ export function TicketsPage() {
           <thead>
             <tr>
               <th>#</th>
-              <th>Title</th>
-              <th>Status</th>
-              <th>Claimed by</th>
-              <th>Created</th>
+              <th><T>Title</T></th>
+              <th><T>Status</T></th>
+              <th><T>Claimed by</T></th>
+              <th><T>Created</T></th>
             </tr>
           </thead>
           <tbody>

@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./DashboardHomePage.module.css";
+import { T } from "../i18n/I18n";
 
 interface Summary {
   openTicketCount: number;
@@ -70,22 +71,22 @@ export function DashboardHomePage() {
             <div className={styles.statGrid}>
               <Link to="/tickets" className={styles.statCard}>
                 <span className={styles.statValue}>{summary.openTicketCount}</span>
-                <span className={styles.statLabel}>Open tickets</span>
+                <span className={styles.statLabel}><T>Open tickets</T></span>
               </Link>
               <Link to="/tickets" className={styles.statCard}>
                 <span className={styles.statValue}>{summary.claimedTicketCount}</span>
-                <span className={styles.statLabel}>Claimed tickets</span>
+                <span className={styles.statLabel}><T>Claimed tickets</T></span>
               </Link>
               <Link to="/members" className={styles.statCard}>
                 <span className={styles.statValue}>{summary.memberCount}</span>
-                <span className={styles.statLabel}>Members</span>
+                <span className={styles.statLabel}><T>Members</T></span>
               </Link>
             </div>
 
             <section className={styles.recentSection}>
-              <h2>Recent tickets</h2>
+              <h2><T>Recent tickets</T></h2>
               {summary.recentTickets.length === 0 ? (
-                <p className={styles.emptyHint}>No tickets yet.</p>
+                <p className={styles.emptyHint}><T>No tickets yet.</T></p>
               ) : (
                 <ul className={styles.recentList}>
                   {summary.recentTickets.map((ticket) => (
@@ -99,7 +100,7 @@ export function DashboardHomePage() {
                 </ul>
               )}
               <Link to="/tickets" className={styles.viewAllLink}>
-                View all tickets →
+                <T>View all tickets →</T>
               </Link>
             </section>
           </>

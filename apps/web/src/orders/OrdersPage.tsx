@@ -9,6 +9,7 @@ import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "../work/workUtils";
 import { OrderForm } from "./OrderForm";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
+import { T, tr } from "../i18n/I18n";
 
 export function OrdersPage() {
   const { user } = useAuth();
@@ -28,8 +29,8 @@ export function OrdersPage() {
   return (
     <div>
       <div className={styles.header}>
-        <h1>Orders</h1>
-        <span className={styles.muted}>What customers bought. Payments are recorded here, never charged.</span>
+        <h1><T>Orders</T></h1>
+        <span className={styles.muted}><T>What customers bought. Payments are recorded here, never charged.</T></span>
       </div>
       {actionError && <ErrorState message={actionError} />}
       <OrderForm
@@ -53,20 +54,20 @@ export function OrdersPage() {
       />
       <div className={styles.form}>
         <label>
-          Payment
+          <T>Payment</T>
           <select value={payment} onChange={(e) => { setPayment(e.target.value); setPage(1); }}>
-            <option value="">All</option>
+            <option value="">{tr("All")}</option>
             {PAYMENT_STATUSES.map((s) => (
-              <option key={s} value={s}>{PAYMENT_LABELS[s]}</option>
+              <option key={s} value={s}>{tr(PAYMENT_LABELS[s])}</option>
             ))}
           </select>
         </label>
         <label>
-          Delivery
+          <T>Delivery</T>
           <select value={fulfillment} onChange={(e) => { setFulfillment(e.target.value); setPage(1); }}>
-            <option value="">All</option>
+            <option value="">{tr("All")}</option>
             {FULFILLMENT_STATUSES.map((s) => (
-              <option key={s} value={s}>{FULFILLMENT_LABELS[s]}</option>
+              <option key={s} value={s}>{tr(FULFILLMENT_LABELS[s])}</option>
             ))}
           </select>
         </label>
@@ -80,12 +81,12 @@ export function OrdersPage() {
             <thead>
               <tr>
                 <th>#</th>
-                <th>Product or service</th>
-                <th>Price</th>
-                <th>Payment</th>
-                <th>Delivery</th>
-                <th>Handled by</th>
-                <th>Ticket</th>
+                <th><T>Product or service</T></th>
+                <th><T>Price</T></th>
+                <th><T>Payment</T></th>
+                <th><T>Delivery</T></th>
+                <th><T>Handled by</T></th>
+                <th><T>Ticket</T></th>
               </tr>
             </thead>
             <tbody>
@@ -96,10 +97,10 @@ export function OrdersPage() {
                     <Link to={`/orders/${o.id}`}>{o.title}</Link>
                   </td>
                   <td>{formatMoney(o.amount, o.currency)}</td>
-                  <td>{PAYMENT_LABELS[o.payment_status]}</td>
-                  <td>{FULFILLMENT_LABELS[o.fulfillment_status]}</td>
+                  <td>{tr(PAYMENT_LABELS[o.payment_status])}</td>
+                  <td>{tr(FULFILLMENT_LABELS[o.fulfillment_status])}</td>
                   <td>{o.assignee_user_id ? memberName(members, o.assignee_user_id) : "—"}</td>
-                  <td>{o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}>Open ticket</Link> : "—"}</td>
+                  <td>{o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}><T>Open ticket</T></Link> : "—"}</td>
                 </tr>
               ))}
             </tbody>

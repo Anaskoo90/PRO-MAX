@@ -7,6 +7,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad, useOrgMembers } from "../work/workUtils";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
+import { T, tr } from "../i18n/I18n";
 
 export function OrderPage() {
   const { orderId = "" } = useParams();
@@ -40,8 +41,8 @@ export function OrderPage() {
   if (error) {
     return /not found/i.test(error) ? (
       <div>
-        <h1>Order not found</h1>
-        <Link to="/orders">Back to orders</Link>
+        <h1><T>Order not found</T></h1>
+        <Link to="/orders"><T>Back to orders</T></Link>
       </div>
     ) : (
       <ErrorState message={error} onRetry={reload} />
@@ -61,7 +62,7 @@ export function OrderPage() {
   return (
     <div>
       <p>
-        <Link to="/orders">← All orders</Link>
+        <Link to="/orders"><T>← All orders</T></Link>
       </p>
       <div className={styles.header}>
         <h1>
@@ -72,10 +73,10 @@ export function OrderPage() {
       {actionError && <ErrorState message={actionError} />}
       <div className={styles.grid2}>
         <section className={styles.section} aria-label="Status">
-          <h2>Status</h2>
+          <h2><T>Status</T></h2>
           <div className={styles.form}>
             <label>
-              Payment
+              <T>Payment</T>
               <select
                 aria-label="Payment"
                 value={o.payment_status}
@@ -83,12 +84,12 @@ export function OrderPage() {
                 onChange={(e) => void save({ payment_status: e.target.value as Order["payment_status"] })}
               >
                 {PAYMENT_STATUSES.map((s) => (
-                  <option key={s} value={s}>{PAYMENT_LABELS[s]}</option>
+                  <option key={s} value={s}>{tr(PAYMENT_LABELS[s])}</option>
                 ))}
               </select>
             </label>
             <label>
-              Delivery
+              <T>Delivery</T>
               <select
                 aria-label="Delivery"
                 value={o.fulfillment_status}
@@ -96,51 +97,51 @@ export function OrderPage() {
                 onChange={(e) => void save({ fulfillment_status: e.target.value as Order["fulfillment_status"] })}
               >
                 {FULFILLMENT_STATUSES.map((s) => (
-                  <option key={s} value={s}>{FULFILLMENT_LABELS[s]}</option>
+                  <option key={s} value={s}>{tr(FULFILLMENT_LABELS[s])}</option>
                 ))}
               </select>
             </label>
             <label>
-              Handled by
+              <T>Handled by</T>
               <select
                 aria-label="Handled by"
                 value={o.assignee_user_id ?? ""}
                 disabled={busy}
                 onChange={(e) => void save({ assignee_user_id: e.target.value || null })}
               >
-                <option value="">Nobody</option>
+                <option value="">{tr("Nobody")}</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>{m.display_name || m.email}</option>
                 ))}
               </select>
             </label>
           </div>
-          <p className={styles.muted}>Payments are only recorded here. GuildDesk never charges or moves money.</p>
+          <p className={styles.muted}><T>Payments are only recorded here. GuildDesk never charges or moves money.</T></p>
         </section>
         <section className={styles.section} aria-label="Order details">
-          <h2>Details</h2>
+          <h2><T>Details</T></h2>
           {editing ? (
             <form className={styles.form} onSubmit={submitEdit} aria-label="Edit order">
               <label>
-                Product or service
+                <T>Product or service</T>
                 <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} maxLength={200} />
               </label>
               <label>
-                Price
+                <T>Price</T>
                 <input value={editing.amount} onChange={(e) => setEditing({ ...editing, amount: e.target.value })} size={10} />
               </label>
               <label>
-                Notes
+                <T>Notes</T>
                 <textarea value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} maxLength={2000} />
               </label>
-              <button type="submit" disabled={busy}>Save order</button>
-              <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" disabled={busy}><T>Save order</T></button>
+              <button type="button" className={styles.secondary} onClick={() => setEditing(null)}><T>Cancel</T></button>
             </form>
           ) : (
             <>
-              <p>{o.notes || <span className={styles.muted}>No notes.</span>}</p>
+              <p>{o.notes || <span className={styles.muted}><T>No notes.</T></span>}</p>
               <p className={styles.muted}>
-                {o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}>From a ticket</Link> : "Not linked to a ticket"}
+                {o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}><T>From a ticket</T></Link> : "Not linked to a ticket"}
                 {o.customer_discord_user_id ? ` · customer Discord ID ${o.customer_discord_user_id}` : ""}
                 {" · created "}
                 {new Date(o.created_at).toLocaleString()}
@@ -150,7 +151,7 @@ export function OrderPage() {
                 className={styles.secondary}
                 onClick={() => setEditing({ title: o.title, amount: o.amount, notes: o.notes })}
               >
-                Edit order
+                <T>Edit order</T>
               </button>
             </>
           )}

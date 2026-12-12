@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api/apiClient";
+import { T, tr, useI18n } from "../i18n/I18n";
 import { useAuth } from "../auth/AuthContext";
 import styles from "./AppShell.module.css";
 
@@ -20,6 +21,7 @@ const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
 
 export function AppShell() {
   const { user, logout } = useAuth();
+  const { language, setLanguage } = useI18n();
   const location = useLocation();
   const [unread, setUnread] = useState(0);
 
@@ -54,9 +56,13 @@ export function AppShell() {
               key={item.to}
               to={item.to}
               end={item.end}
-              className={({ isActive }) => (isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink)}
+              className={({ isActive }) =>
+                isActive
+                  ? `${styles.navLink} ${styles.navLinkActive}`
+                  : styles.navLink
+              }
             >
-              {item.label}
+              {tr(item.label)}
               {item.to === "/notifications" && unread > 0 && (
                 <span aria-label={`${unread} unread`}> ({unread})</span>
               )}
@@ -67,8 +73,16 @@ export function AppShell() {
       <div className={styles.main}>
         <header className={styles.topbar}>
           <span className={styles.userEmail}>{user?.email}</span>
+          <button
+            type="button"
+            className={styles.logoutButton}
+            lang={language === "ar" ? "en" : "ar"}
+            onClick={() => setLanguage(language === "ar" ? "en" : "ar")}
+          >
+            {language === "ar" ? "English" : "العربية"}
+          </button>
           <button className={styles.logoutButton} onClick={() => void logout()}>
-            Sign out
+            <T>Sign out</T>
           </button>
         </header>
         <main className={styles.content}>
