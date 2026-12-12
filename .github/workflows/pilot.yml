@@ -1,0 +1,104 @@
+name: Local pilot
+
+# Runs the local pilot (infrastructure/pilot) exactly as an owner would, with real Docker:
+# staging settings, generated secrets, TLS between every service, the M1 field-key check and
+# the self-check (TLS works, plain text is refused). Then restarts it to prove the secrets and
+# data survive, checks the bot accepts its staging settings, and finally tries the free Quick
+# Tunnel end to end (best effort: it depends on Cloudflare's free service being up).
+# Discord IDs and the bot token are dummies; the bot never connects to Discord here.
+on:
+  pull_request:
+    paths:
+      - infrastructure/pilot/**
+      - .github/workflows/pilot.yml
+      - services/platform/Dockerfile
+      - discord_bot/Dockerfile
+      - apps/web/Dockerfile
+      - apps/web/deploy/**
+      - docs/security/gitguardian-incident-42871909.md
+  push:
+    branches: [main]
+    paths:
+      - infrastructure/pilot/**
+      - .github/workflows/pilot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: infrastructure/pilot
+    env:
+      PILOT_PUBLIC_URL: https://pilot.example.test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dummy Discord settings
+        run: |
+          printf 'DISCORD_APPLICATION_ID=123456789012345678\nDISCORD_GUILD_ID=\n' > pilot.env
+          python3 -c 'import secrets; print(secrets.token_urlsafe(54))' > bot-token.txt
+
+      - name: The bot token never appears in the resolved Compose file
+        run: |
+          token="$(tr -d '\n' < bot-token.txt)"
+          if docker compose --env-file pilot.env config | grep -qF "$token"; then
+            echo "token leaked into docker compose config"; exit 1
+          fi
+
+      - name: Start the pilot (web and everything it needs)
+        run: ./pilot.sh start web
+
+      - name: Self-check (TLS works, plain text refused, web and API wired)
+        run: ./pilot.sh check
+
+      - name: Bot accepts its staging settings
+        run: |
+          docker compose --env-file pilot.env run --rm --no-deps -T discord-bot \
+            /bin/sh /pilot-bin/bot-env.sh python -c "
+          from discord_bot.config import get_settings
+          s = get_settings()
+          assert s.environment == 'staging' and s.api_url == '$PILOT_PUBLIC_URL'
+          print('bot settings OK')"
+
+      - name: Restart keeps secrets and data
+        run: |
+          docker compose --env-file pilot.env exec -T postgres \
+            psql -U guilddesk -d guilddesk -qtAc "create table pilot_ci_marker(id int); insert into pilot_ci_marker values (7)"
+          ./pilot.sh stop
+          ./pilot.sh start web
+          test "$(docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc 'select id from pilot_ci_marker')" = 7
+          docker compose --env-file pilot.env logs pilot-init | grep -q "already exist"
+          ./pilot.sh check
+
+      - name: Free Quick Tunnel end to end (best effort)
+        continue-on-error: true
+        env:
+          PILOT_PUBLIC_URL: ""
+        run: |
+          ./pilot.sh stop
+          ./pilot.sh start web cloudflared
+          url="$(./pilot.sh url | tr -d '\r\n')"
+          case "$url" in https://*.trycloudflare.com) ;; *) echo "unexpected address"; exit 1 ;; esac
+          curl -fsS --retry 20 --retry-delay 6 --retry-all-errors "$url/" -o page.html
+          grep -q 'id="root"' page.html
+          code="$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/users/me")"
+          test "$code" = 401
+          echo "Quick Tunnel serves the app and forwards /api/ to the API"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --env-file pilot.env logs --tail 150 || true
+
+      - name: Remove the CI stack
+        if: always()
+        run: docker compose --env-file pilot.env down -v --remove-orphans || true

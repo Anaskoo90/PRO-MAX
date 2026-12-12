@@ -56,3 +56,8 @@ node_modules
 !.env.example
 # --- Local Redis snapshots (never commit runtime data) ---
 *.rdb
+
+# Local pilot: owner-entered values, never committed
+infrastructure/pilot/pilot.env
+infrastructure/pilot/bot-token.txt
+infrastructure/pilot/backup.dump

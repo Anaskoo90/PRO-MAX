@@ -1,0 +1,6 @@
+*.sh text eol=lf
+infrastructure/pilot/scripts/** text eol=lf
+infrastructure/pilot/compose.yml text eol=lf
+infrastructure/pilot/pilot.env.example text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
