@@ -4,7 +4,7 @@ import { api } from "../api/apiClient";
 import { ErrorState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad } from "./workUtils";
-import { T, tr } from "../i18n/I18n";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 /** The team's conversation on a task: post (with @mentions that notify), edit your own,
  *  delete your own (project managers can delete any). */
@@ -76,7 +76,7 @@ export function TaskComments(props: {
               <div style={{ flex: 1 }}>
                 <strong>{name(c.author_user_id)}</strong>{" "}
                 <span className={styles.muted}>
-                  {new Date(c.created_at).toLocaleString()}
+                  {new Date(c.created_at).toLocaleString(dateLocale())}
                   {c.edited_at ? ` · ${tr("edited")}` : ""}
                 </span>
                 {editing?.id === c.id ? (

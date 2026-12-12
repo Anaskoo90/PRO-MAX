@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { AccountSettings } from "./AccountSettings";
 import { takeEmailChangeTokenFromUrl } from "./accountSettingsHelpers";
 import styles from "./SettingsPage.module.css";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 type SectionId = "general" | "account" | "security";
 
@@ -198,7 +199,7 @@ export function SettingsPage() {
 
   return (
     <div>
-      <h1>Organization Settings</h1>
+      <h1><T>Organization Settings</T></h1>
       <div className={styles.layout}>
         <nav className={styles.sectionNav}>
           {SECTIONS.map((section) => (
@@ -208,7 +209,7 @@ export function SettingsPage() {
               className={activeSection === section.id ? styles.sectionActive : styles.section}
               onClick={() => setActiveSection(section.id)}
             >
-              {section.label}
+              {tr(section.label)}
             </button>
           ))}
         </nav>
@@ -222,16 +223,16 @@ export function SettingsPage() {
               organization && (
                 <form className={styles.form} onSubmit={handleSubmit}>
                   <label className={styles.field}>
-                    Name
+                    <T>Name</T>
                     <input value={name} onChange={(event) => setName(event.target.value)} required />
                   </label>
                   <label className={styles.field}>
-                    Slug
+                    <T>Slug</T>
                     <input value={slug} onChange={(event) => setSlug(event.target.value)} required />
                   </label>
-                  <p className={styles.hint}>Used to sign in — changing it changes what members type at login.</p>
+                  <p className={styles.hint}><T>Used to sign in — changing it changes what members type at login.</T></p>
                   <label className={styles.field}>
-                    Description
+                    <T>Description</T>
                     <textarea
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
@@ -239,7 +240,7 @@ export function SettingsPage() {
                     />
                   </label>
                   <label className={styles.field}>
-                    Logo URL
+                    <T>Logo URL</T>
                     <input
                       type="url"
                       value={logoUrl}
@@ -248,15 +249,15 @@ export function SettingsPage() {
                     />
                   </label>
                   <p className={styles.hint}>
-                    GuildDesk links to an image you host elsewhere — uploading a logo file directly isn't supported yet.
+                    <T>GuildDesk links to an image you host elsewhere — uploading a logo file directly isn't supported yet.</T>
                   </p>
                   <p className={styles.readOnlyRow}>
-                    Status: <strong>{organization.status}</strong>
+                    <T>Status:</T> <strong>{tr(organization.status)}</strong>
                   </p>
                   {saveError && <ErrorState message={saveError} />}
-                  {saveSuccess && <p className={styles.success}>Saved.</p>}
+                  {saveSuccess && <p className={styles.success}><T>Saved.</T></p>}
                   <button type="submit" disabled={isSaving}>
-                    {isSaving ? "Saving…" : "Save changes"}
+                    {isSaving ? tr("Saving…") : tr("Save changes")}
                   </button>
                 </form>
               )
@@ -267,30 +268,30 @@ export function SettingsPage() {
           {activeSection === "security" && (
             <div className={styles.securityLayout}>
               <section className={styles.securitySection}>
-                <h2>Two-factor authentication</h2>
+                <h2><T>Two-factor authentication</T></h2>
                 {mfaStatusError ? (
                   <ErrorState message={mfaStatusError} onRetry={loadMfaStatus} />
                 ) : isLoadingMfaStatus ? (
                   <LoadingState label="Loading MFA status…" />
                 ) : recoveryCodes ? (
                   <div>
-                    <p className={styles.success}>Two-factor authentication is now enabled.</p>
-                    <p>Save these recovery codes somewhere safe — each one can be used once if you lose access to your authenticator app.</p>
+                    <p className={styles.success}><T>Two-factor authentication is now enabled.</T></p>
+                    <p><T>Save these recovery codes somewhere safe — each one can be used once if you lose access to your authenticator app.</T></p>
                     <ul className={styles.recoveryCodeList}>
                       {recoveryCodes.map((code) => (
                         <li key={code}>{code}</li>
                       ))}
                     </ul>
                     <button type="button" onClick={() => setRecoveryCodes(null)}>
-                      Done
+                      <T>Done</T>
                     </button>
                   </div>
                 ) : enrollment ? (
                   <form className={styles.form} onSubmit={(event) => void handleConfirmEnrollment(event)}>
-                    <p>Scan this into your authenticator app, or enter the code manually:</p>
+                    <p><T>Scan this into your authenticator app, or enter the code manually:</T></p>
                     <p className={styles.secretCode}>{enrollment.secret}</p>
                     <label className={styles.field}>
-                      Enter the 6-digit code from your app
+                      <T>Enter the 6-digit code from your app</T>
                       <input
                         value={enrollmentCode}
                         onChange={(event) => setEnrollmentCode(event.target.value)}
@@ -302,21 +303,21 @@ export function SettingsPage() {
                     {mfaActionError && <ErrorState message={mfaActionError} />}
                     <div className={styles.inlineActions}>
                       <button type="submit" disabled={isMfaActionPending || !enrollmentCode.trim()}>
-                        {isMfaActionPending ? "Confirming…" : "Confirm"}
+                        {isMfaActionPending ? tr("Confirming…") : tr("Confirm")}
                       </button>
                       <button type="button" onClick={() => setEnrollment(null)} disabled={isMfaActionPending}>
-                        Cancel
+                        <T>Cancel</T>
                       </button>
                     </div>
                   </form>
                 ) : mfaEnabled ? (
                   <div>
-                    <p>Two-factor authentication is currently <strong>enabled</strong> for your account.</p>
+                    <p><T>Two-factor authentication is currently</T> <strong><T>enabled</T></strong> <T>for your account.</T></p>
                     {mfaActionError && <ErrorState message={mfaActionError} />}
                     {isDisableMfaOpen ? (
                       <form className={styles.form} onSubmit={(event) => void handleDisableMfa(event)}>
                         <label className={styles.field}>
-                          Authenticator or recovery code
+                          <T>Authenticator or recovery code</T>
                           <input
                             value={disableMfaCode}
                             onChange={(event) => setDisableMfaCode(event.target.value)}
@@ -328,7 +329,7 @@ export function SettingsPage() {
                         </label>
                         <div className={styles.inlineActions}>
                           <button type="submit" disabled={isMfaActionPending || !disableMfaCode.trim()}>
-                            {isMfaActionPending ? "Disabling…" : "Confirm disable"}
+                            {isMfaActionPending ? tr("Disabling…") : tr("Confirm disable")}
                           </button>
                           <button
                             type="button"
@@ -338,29 +339,29 @@ export function SettingsPage() {
                             }}
                             disabled={isMfaActionPending}
                           >
-                            Cancel
+                            <T>Cancel</T>
                           </button>
                         </div>
                       </form>
                     ) : (
                       <button type="button" onClick={() => setIsDisableMfaOpen(true)}>
-                        Disable two-factor authentication
+                        <T>Disable two-factor authentication</T>
                       </button>
                     )}
                   </div>
                 ) : (
                   <div>
-                    <p>Two-factor authentication is currently <strong>disabled</strong> for your account.</p>
+                    <p><T>Two-factor authentication is currently</T> <strong><T>disabled</T></strong> <T>for your account.</T></p>
                     {mfaActionError && <ErrorState message={mfaActionError} />}
                     <button type="button" onClick={() => void handleStartEnrollment()} disabled={isMfaActionPending}>
-                      {isMfaActionPending ? "Starting…" : "Enable two-factor authentication"}
+                      {isMfaActionPending ? tr("Starting…") : tr("Enable two-factor authentication")}
                     </button>
                   </div>
                 )}
               </section>
 
               <section className={styles.securitySection}>
-                <h2>Active sessions</h2>
+                <h2><T>Active sessions</T></h2>
                 {sessionsError ? (
                   <ErrorState message={sessionsError} onRetry={loadSessions} />
                 ) : isLoadingSessions ? (
@@ -374,10 +375,10 @@ export function SettingsPage() {
                         <div>
                           <p className={styles.sessionDevice}>
                             {session.device_label || "Unknown device"}
-                            {session.is_current && <span className={styles.currentSessionBadge}>This device</span>}
+                            {session.is_current && <span className={styles.currentSessionBadge}><T>This device</T></span>}
                           </p>
                           <p className={styles.sessionMeta}>
-                            {session.ip_address} · signed in {new Date(session.created_at).toLocaleString()}
+                            {session.ip_address} · signed in {new Date(session.created_at).toLocaleString(dateLocale())}
                           </p>
                         </div>
                         <button
@@ -396,7 +397,7 @@ export function SettingsPage() {
                   </ul>
                 )}
                 <p className={styles.hint}>
-                  To end this device's current session, use sign out. Other sessions can be revoked here.
+                  <T>To end this device's current session, use sign out. Other sessions can be revoked here.</T>
                 </p>
               </section>
             </div>

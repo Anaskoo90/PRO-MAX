@@ -1,4 +1,5 @@
 import styles from "./StatusBadge.module.css";
+import { tr } from "../i18n/I18n";
 
 const LABELS: Record<string, string> = {
   open: "Open",
@@ -12,5 +13,5 @@ const LABELS: Record<string, string> = {
 
 export function StatusBadge({ status }: { status: string }) {
   const className = [styles.badge, styles[status]].filter(Boolean).join(" ");
-  return <span className={className}>{LABELS[status] ?? status}</span>;
+  return <span className={className}>{tr(LABELS[status] ?? status)}</span>;
 }

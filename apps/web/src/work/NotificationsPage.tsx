@@ -3,7 +3,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, useLoad } from "./workUtils";
-import { T } from "../i18n/I18n";
+import { T, dateLocale } from "../i18n/I18n";
 
 export function NotificationsPage() {
   const { value, error, isLoading, reload } = useLoad(
@@ -50,7 +50,7 @@ export function NotificationsPage() {
                 <strong>{n.subject ?? "Notification"}</strong>
                 {n.body && n.body !== n.subject ? ` — ${n.body}` : ""}
                 <br />
-                <span className={styles.muted}>{new Date(n.created_at).toLocaleString()}</span>
+                <span className={styles.muted}>{new Date(n.created_at).toLocaleString(dateLocale())}</span>
               </span>
               {!n.read_at && (
                 <button type="button" className={styles.secondary} onClick={() => void run(() => api.work.markNotificationRead(n.id))}>

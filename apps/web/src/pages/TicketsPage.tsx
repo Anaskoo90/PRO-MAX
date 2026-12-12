@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketsPage.module.css";
-import { T } from "../i18n/I18n";
+import { T, dateLocale } from "../i18n/I18n";
 
 const PAGE_SIZE = 20;
 
@@ -130,7 +130,7 @@ export function TicketsPage() {
                   <StatusBadge status={ticket.status} />
                 </td>
                 <td>{ticket.claimed_by_discord_user_id ?? "—"}</td>
-                <td>{new Date(ticket.created_at).toLocaleString()}</td>
+                <td>{new Date(ticket.created_at).toLocaleString(dateLocale())}</td>
               </tr>
             ))}
           </tbody>

@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./MembersPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 const PAGE_SIZE = 20;
 
@@ -78,23 +79,23 @@ export function MembersPage() {
 
   return (
     <div>
-      <h1>Members</h1>
+      <h1><T>Members</T></h1>
       <div className={styles.toolbar}>
         <label className={styles.filterField}>
-          Search
+          <T>Search</T>
           <input
             type="search"
             value={query}
             onChange={(event) => handleQueryChange(event.target.value)}
-            placeholder="Name or email"
+            placeholder={tr("Name or email")}
           />
         </label>
         <label className={styles.filterField}>
-          Status
+          <T>Status</T>
           <select value={status} onChange={(event) => handleStatusChange(event.target.value as StatusFilter)}>
             {STATUS_OPTIONS.map((option) => (
               <option key={option} value={option}>
-                {STATUS_LABELS[option]}
+                {tr(STATUS_LABELS[option])}
               </option>
             ))}
           </select>
@@ -111,9 +112,9 @@ export function MembersPage() {
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Status</th>
+              <th><T>Name</T></th>
+              <th><T>Email</T></th>
+              <th><T>Status</T></th>
               <th>MFA</th>
             </tr>
           </thead>
@@ -127,7 +128,7 @@ export function MembersPage() {
                 <td>
                   <StatusBadge status={member.status} />
                 </td>
-                <td>{member.mfa_enabled ? "Enabled" : "Off"}</td>
+                <td>{member.mfa_enabled ? tr("Enabled") : tr("Off")}</td>
               </tr>
             ))}
           </tbody>

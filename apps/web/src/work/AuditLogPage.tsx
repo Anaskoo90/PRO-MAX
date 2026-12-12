@@ -4,7 +4,7 @@ import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { memberName, useLoad, useOrgMembers } from "./workUtils";
-import { T } from "../i18n/I18n";
+import { T, dateLocale } from "../i18n/I18n";
 
 const SOURCES = ["", "identity", "projects", "tasks", "boards", "workflow_engine", "ticket_system", "discord_integration"];
 
@@ -54,7 +54,7 @@ export function AuditLogPage() {
           <tbody>
             {value.map((entry) => (
               <tr key={entry.id}>
-                <td>{new Date(entry.occurred_at).toLocaleString()}</td>
+                <td>{new Date(entry.occurred_at).toLocaleString(dateLocale())}</td>
                 <td>{entry.actor_user_id ? memberName(members, entry.actor_user_id) : "System"}</td>
                 <td>{entry.source}</td>
                 <td>{entry.action.replaceAll("_", " ")}</td>

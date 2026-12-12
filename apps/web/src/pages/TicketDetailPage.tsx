@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketDetailPage.module.css";
 import { TicketOrders } from "../orders/TicketOrders";
-import { T } from "../i18n/I18n";
+import { T, dateLocale } from "../i18n/I18n";
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -73,7 +73,7 @@ function AttachmentRow({ orgId, attachment }: { orgId: string; attachment: Ticke
         <div>{attachment.filename}</div>
         <div className={styles.muted}>
           {formatSize(attachment.size_bytes)} · {who(attachment.uploaded_by_discord_user_id, attachment.uploaded_by_user_id)} ·{" "}
-          {new Date(attachment.created_at).toLocaleString()}
+          {new Date(attachment.created_at).toLocaleString(dateLocale())}
         </div>
         {error && <p role="alert">{error}</p>}
       </div>
@@ -168,12 +168,12 @@ export function TicketDetailPage() {
                   : "Nobody yet"}
               </dd>
               <dt><T>Opened</T></dt>
-              <dd>{new Date(ticket.created_at).toLocaleString()}</dd>
+              <dd>{new Date(ticket.created_at).toLocaleString(dateLocale())}</dd>
               {ticket.closed_at && (
                 <>
                   <dt><T>Closed</T></dt>
                   <dd>
-                    {new Date(ticket.closed_at).toLocaleString()} by{" "}
+                    {new Date(ticket.closed_at).toLocaleString(dateLocale())} by{" "}
                     {who(ticket.closed_by_discord_user_id, ticket.closed_by_user_id)}
                   </dd>
                 </>
@@ -191,7 +191,7 @@ export function TicketDetailPage() {
                   <li key={message.id} className={message.is_internal ? `${styles.message} ${styles.internal}` : styles.message}>
                     <div className={styles.messageHeader}>
                       <span>{who(message.author_discord_user_id, message.author_user_id)}</span>
-                      <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
+                      <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString(dateLocale())}</time>
                       {message.is_internal && <span><T>Internal note</T></span>}
                     </div>
                     <p className={styles.messageBody}>{message.body}</p>

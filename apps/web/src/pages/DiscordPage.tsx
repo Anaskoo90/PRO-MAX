@@ -9,6 +9,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./DiscordPage.module.css";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 function messageOf(err: unknown, fallback: string): string {
   if (err instanceof ApiRequestError) {
@@ -76,10 +77,10 @@ function CategoryRow({
               required
             />
             <button type="submit" disabled={isBusy || !name.trim()}>
-              Save
+              <T>Save</T>
             </button>
             <button type="button" onClick={() => setIsEditing(false)} disabled={isBusy}>
-              Cancel
+              <T>Cancel</T>
             </button>
           </form>
         ) : (
@@ -89,10 +90,10 @@ function CategoryRow({
               {!category.is_active && " (inactive)"}
             </span>
             <button type="button" onClick={() => setIsEditing(true)} disabled={isBusy}>
-              Rename
+              <T>Rename</T>
             </button>
             <button type="button" onClick={handleToggle} disabled={isBusy}>
-              {category.is_active ? "Deactivate" : "Reactivate"}
+              {category.is_active ? tr("Deactivate") : tr("Reactivate")}
             </button>
           </>
         )}
@@ -124,7 +125,7 @@ function GuildCategories({ orgId, guild }: { orgId: string; guild: DiscordGuildL
   if (error) return <ErrorState message={error} />;
   if (categories === null) return <LoadingState label="Loading ticket categories…" />;
   if (categories.length === 0) {
-    return <p className={styles.muted}>No ticket categories yet. Create one in Discord with /ticket-category-create.</p>;
+    return <p className={styles.muted}><T>No ticket categories yet. Create one in Discord with /ticket-category-create.</T></p>;
   }
   return (
     <ul className={styles.categories} aria-label={`Ticket categories in ${guild.discord_guild_name}`}>
@@ -206,28 +207,28 @@ export function DiscordPage() {
 
   return (
     <div>
-      <h1>Discord</h1>
+      <h1><T>Discord</T></h1>
 
       <section className={styles.section} aria-labelledby="link-server">
-        <h2 id="link-server">Link a Discord server</h2>
+        <h2 id="link-server"><T>Link a Discord server</T></h2>
         <ol>
-          <li>Add the GuildDesk bot to your server.</li>
-          <li>Create a one-time setup code here.</li>
+          <li><T>Add the GuildDesk bot to your server.</T></li>
+          <li><T>Create a one-time setup code here.</T></li>
           <li>
-            In your server, run <code>/guilddesk-setup</code> and enter the code. You need the Manage Server permission.
+            <T>In your server, run</T> <code>/guilddesk-setup</code> <T>and enter the code. You need the Manage Server permission.</T>
           </li>
         </ol>
         <button type="button" onClick={() => void handleCreateCode()} disabled={isBusy}>
-          Create setup code
+          <T>Create setup code</T>
         </button>
         {setupCode && (
           <div className={styles.card} role="status">
             <p>Your setup code (shown only once):</p>
             <p className={styles.code}>{setupCode.raw_code}</p>
-            <p className={styles.muted}>Expires {new Date(setupCode.expires_at).toLocaleString()}.</p>
+            <p className={styles.muted}>Expires {new Date(setupCode.expires_at).toLocaleString(dateLocale())}.</p>
             <p>
               <a href={setupCode.invite_url} target="_blank" rel="noopener noreferrer">
-                Add the GuildDesk bot to a server
+                <T>Add the GuildDesk bot to a server</T>
               </a>
             </p>
           </div>
@@ -236,7 +237,7 @@ export function DiscordPage() {
       </section>
 
       <section className={styles.section} aria-labelledby="linked-servers">
-        <h2 id="linked-servers">Linked servers</h2>
+        <h2 id="linked-servers"><T>Linked servers</T></h2>
         {loadError ? (
           <ErrorState message={loadError} onRetry={() => setReloadToken((n) => n + 1)} />
         ) : links === null ? (
@@ -248,14 +249,14 @@ export function DiscordPage() {
             <div key={link.id} className={styles.card}>
               <div className={styles.row}>
                 <strong>{link.discord_guild_name}</strong>
-                <span className={styles.muted}>Linked {new Date(link.linked_at).toLocaleDateString()}</span>
+                <span className={styles.muted}>Linked {new Date(link.linked_at).toLocaleDateString(dateLocale())}</span>
                 <button type="button" onClick={() => void handleUnlink(link)} disabled={isBusy}>
-                  Unlink
+                  <T>Unlink</T>
                 </button>
               </div>
               {orgId && (
                 <>
-                  <h3>Ticket categories</h3>
+                  <h3><T>Ticket categories</T></h3>
                   <GuildCategories orgId={orgId} guild={link} />
                 </>
               )}

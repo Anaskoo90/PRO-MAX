@@ -4,6 +4,7 @@ import { ApiRequestError, type RegisteredOrganization } from "@guilddesk/api-cli
 import { api } from "../api/apiClient";
 import { isValidSlug, passwordProblems, suggestSlug } from "./formRules";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 function messageOf(err: unknown): string {
   if (err instanceof ApiRequestError) {
@@ -74,13 +75,13 @@ export function SignUpPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card} role="status">
-          <h1>Check your email</h1>
+          <h1><T>Check your email</T></h1>
           <p>
-            <strong>{created.name}</strong> is ready. We sent a verification link to <strong>{email.trim()}</strong>.
+            <strong>{created.name}</strong> <T>is ready. We sent a verification link to</T> <strong>{email.trim()}</strong>.
             Open it, then sign in with the organization name <strong>{created.slug}</strong>.
           </p>
           <Link to="/login" state={{ orgSlug: created.slug, email: email.trim() }}>
-            Go to sign in
+            <T>Go to sign in</T>
           </Link>
         </div>
       </div>
@@ -90,13 +91,13 @@ export function SignUpPage() {
   return (
     <div className={styles.page}>
       <form className={styles.card} onSubmit={(event) => void handleSubmit(event)}>
-        <h1>Create your organization</h1>
+        <h1><T>Create your organization</T></h1>
         <label className={styles.field}>
-          Organization name
+          <T>Organization name</T>
           <input value={orgName} onChange={(e) => handleOrgName(e.target.value)} maxLength={200} required />
         </label>
         <label className={styles.field}>
-          Sign-in name
+          <T>Sign-in name</T>
           <input
             value={slug}
             onChange={(e) => {
@@ -108,17 +109,17 @@ export function SignUpPage() {
             required
           />
         </label>
-        <p className={styles.hint}>Members type this when they sign in.</p>
+        <p className={styles.hint}><T>Members type this when they sign in.</T></p>
         <label className={styles.field}>
-          Your name
+          <T>Your name</T>
           <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={200} required />
         </label>
         <label className={styles.field}>
-          Email
+          <T>Email</T>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
         </label>
         <label className={styles.field}>
-          Password
+          <T>Password</T>
           <input
             type="password"
             value={password}
@@ -129,7 +130,7 @@ export function SignUpPage() {
         </label>
         {problems.length > 0 && <p className={styles.hint}>Still needed: {problems.join(", ")}.</p>}
         <label className={styles.field}>
-          Confirm password
+          <T>Confirm password</T>
           <input
             type="password"
             value={confirmPassword}
@@ -140,10 +141,10 @@ export function SignUpPage() {
         </label>
         {error && <p className={styles.error}>{error}</p>}
         <button type="submit" disabled={isBusy}>
-          {isBusy ? "Creating…" : "Create organization"}
+          {isBusy ? tr("Creating…") : tr("Create organization")}
         </button>
         <p className={styles.hint}>
-          Already have an account? <Link to="/login">Sign in</Link>
+          <T>Already have an account?</T> <Link to="/login"><T>Sign in</T></Link>
         </p>
       </form>
     </div>

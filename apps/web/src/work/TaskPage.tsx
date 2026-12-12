@@ -19,7 +19,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 import { TaskComments } from "./TaskComments";
-import { T, tr } from "../i18n/I18n";
+import { T, dateLocale, tr } from "../i18n/I18n";
 
 const ALL_STATUSES = Object.keys(STATUS_LABELS);
 
@@ -348,7 +348,7 @@ function AutomationPanel(props: {
                     {r.reason ? ` (${r.reason})` : ""}
                   </span>
                   <span className={styles.muted}>
-                    {memberName(orgMembers, r.actor_user_id)} · {new Date(r.occurred_at).toLocaleString()}
+                    {memberName(orgMembers, r.actor_user_id)} · {new Date(r.occurred_at).toLocaleString(dateLocale())}
                   </span>
                 </li>
               ))}

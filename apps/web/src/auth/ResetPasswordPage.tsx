@@ -4,6 +4,7 @@ import { ApiRequestError } from "@guilddesk/api-client";
 import { api } from "../api/apiClient";
 import { prefillFromState, takeTokenFromUrl } from "./urlToken";
 import styles from "./LoginPage.module.css";
+import { T, tr } from "../i18n/I18n";
 
 function messageOf(err: unknown, fallback: string): string {
   if (err instanceof ApiRequestError) {
@@ -65,28 +66,28 @@ export function ResetPasswordPage() {
     return (
       <div className={styles.page}>
         <form className={styles.card} onSubmit={(event) => void handleReset(event)}>
-          <h1>Choose a new password</h1>
+          <h1><T>Choose a new password</T></h1>
           {done ? (
             <>
-              <p role="status">Your password has been reset and every device was signed out. Sign in with your new password.</p>
-              <Link to="/login">Go to sign in</Link>
+              <p role="status"><T>Your password has been reset and every device was signed out. Sign in with your new password.</T></p>
+              <Link to="/login"><T>Go to sign in</T></Link>
             </>
           ) : (
             <>
               <label className={styles.field}>
-                New password
+                <T>New password</T>
                 <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
               </label>
               <label className={styles.field}>
-                Confirm new password
+                <T>Confirm new password</T>
                 <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required />
               </label>
               {error && <p className={styles.error}>{error}</p>}
               <button type="submit" disabled={isBusy}>
-                {isBusy ? "Saving…" : "Set new password"}
+                {isBusy ? tr("Saving…") : tr("Set new password")}
               </button>
               <p className={styles.hint}>
-                Link expired? <Link to="/reset-password" reloadDocument>Ask for a new one</Link>.
+                <T>Link expired?</T> <Link to="/reset-password" reloadDocument><T>Ask for a new one</T></Link>.
               </p>
             </>
           )}
@@ -98,26 +99,26 @@ export function ResetPasswordPage() {
   return (
     <div className={styles.page}>
       <form className={styles.card} onSubmit={(event) => void handleRequest(event)}>
-        <h1>Reset your password</h1>
+        <h1><T>Reset your password</T></h1>
         <label className={styles.field}>
-          Organization
+          <T>Organization</T>
           <input value={orgSlug} onChange={(event) => setOrgSlug(event.target.value)} placeholder="acme" required />
         </label>
         <label className={styles.field}>
-          Email
+          <T>Email</T>
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
         {error && <p className={styles.error}>{error}</p>}
         {done && (
           <p role="status">
-            If an account with that email exists in that organization, a reset link is on its way. Check your inbox.
+            <T>If an account with that email exists in that organization, a reset link is on its way. Check your inbox.</T>
           </p>
         )}
         <button type="submit" disabled={isBusy}>
-          {isBusy ? "Sending…" : "Send reset link"}
+          {isBusy ? tr("Sending…") : tr("Send reset link")}
         </button>
         <p className={styles.hint}>
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login"><T>Back to sign in</T></Link>
         </p>
       </form>
     </div>

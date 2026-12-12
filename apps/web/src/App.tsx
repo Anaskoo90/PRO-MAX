@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import { I18nProvider, LanguageRoot } from "./i18n/I18n";
+import { SignedOutLanguageToggle } from "./i18n/LanguageToggle";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { LoginPage } from "./auth/LoginPage";
 import { FindOrganizationPage } from "./auth/FindOrganizationPage";
@@ -33,6 +34,7 @@ export function App() {
     <BrowserRouter>
       <I18nProvider>
         <AuthProvider>
+          <SignedOutLanguageToggle />
           <LanguageRoot>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
