@@ -1,0 +1,325 @@
+# GuildDesk local pilot: the whole product on one PC, with staging-grade settings, reachable
+# from the internet through a free Cloudflare Quick Tunnel. Start it with pilot.sh (Linux,
+# macOS) or pilot.ps1 / start-pilot.cmd (Windows); the Arabic guide is
+# docs/operations/local-pilot.ar.md.
+#
+# What makes it "staging-grade":
+# - ENVIRONMENT=staging, so the API and the bot refuse to start on any weak setting.
+# - Random secrets generated on first start (pilot-init), kept in the pilot_secrets volume and
+#   read from files at process start: none is in this file or in `docker compose config`.
+# - TLS with certificate checks between the API and PostgreSQL (verify-full), Redis (rediss),
+#   RabbitMQ (amqps), MinIO (https) and Mailpit (STARTTLS), signed by a local CA whose key is
+#   thrown away once the certificates exist. Plain-text ports are closed.
+# - Only cloudflared reaches the web container; nothing but Mailpit's inbox (127.0.0.1) is
+#   published on the PC.
+#
+# Never run `docker compose down -v` on this project unless you mean to erase the pilot's data.
+
+name: guilddesk-pilot
+
+x-hardening: &hardening
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-platform-build: &platform-build
+  image: guilddesk-platform:pilot
+  build:
+    context: ../..
+    dockerfile: services/platform/Dockerfile
+
+x-platform-volumes: &platform-volumes
+  - ./scripts:/pilot-bin:ro
+  - {type: volume, source: pilot_secrets, target: /pilot/app, read_only: true, volume: {subpath: app}}
+  - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
+  - {type: volume, source: pilot_secrets, target: /pilot/public, read_only: true, volume: {subpath: public}}
+
+x-platform-environment: &platform-environment
+  SERVICE_NAME: guilddesk-platform
+  API_VERSION: v1
+  AUTH_COOKIE_SECURE: "true"
+  # The web container and cloudflared: the only hops allowed to set X-Forwarded-*.
+  TRUSTED_PROXY_CIDRS: '["${PILOT_SUBNET_PREFIX:-172.29.53}.10/32", "${PILOT_SUBNET_PREFIX:-172.29.53}.11/32"]'
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_START_TLS: "true"
+  SMTP_FROM_ADDRESS: no-reply@guilddesk.pilot
+  SMTP_FROM_NAME: GuildDesk
+  STORAGE_BACKEND: s3
+  S3_ENDPOINT_URL: https://minio:9000
+  S3_REGION: us-east-1
+  S3_BUCKET: guilddesk
+  AI_PROVIDER: disabled
+  DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:?set DISCORD_APPLICATION_ID in pilot.env}
+
+services:
+  pilot-init:
+    <<: [*platform-build, *hardening]
+    user: "0:0"
+    command: ["python", "/pilot-bin/init_pilot.py"]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    tmpfs: [/tmp]
+    volumes:
+      - pilot_secrets:/pilot
+      - ./scripts:/pilot-bin:ro
+    network_mode: none
+    restart: "no"
+
+  postgres:
+    image: postgres:16
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/pilot/postgres/server.crt
+      - -c
+      - ssl_key_file=/pilot/postgres/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/pilot/postgres/pg_hba.conf
+    environment:
+      POSTGRES_USER: guilddesk
+      POSTGRES_DB: guilddesk
+      POSTGRES_PASSWORD_FILE: /pilot/postgres/password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - {type: volume, source: pilot_secrets, target: /pilot/postgres, read_only: true, volume: {subpath: postgres}}
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guilddesk -d guilddesk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "/pilot/redis/redis.conf"]
+    volumes:
+      - redisdata:/data
+      - {type: volume, source: pilot_secrets, target: /pilot/redis, read_only: true, volume: {subpath: redis}}
+      - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$(cat /pilot/redis/password)" redis-cli --tls --cacert /pilot/ca/ca.crt -h localhost ping | grep -q PONG
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13
+    environment:
+      RABBITMQ_CONFIG_FILE: /pilot/rabbitmq/rabbitmq.conf
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+      - {type: volume, source: pilot_secrets, target: /pilot/rabbitmq, read_only: true, volume: {subpath: rabbitmq}}
+      - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    restart: unless-stopped
+
+  mailpit:
+    # The pilot's mailbox: emails the product sends (verification, invitations) land here
+    # instead of real inboxes. Read them at http://127.0.0.1:8025 on this PC.
+    image: axllent/mailpit:v1.30.3
+    environment:
+      MP_SMTP_TLS_CERT: /pilot/mailpit/server.crt
+      MP_SMTP_TLS_KEY: /pilot/mailpit/server.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    volumes:
+      - {type: volume, source: pilot_secrets, target: /pilot/mailpit, read_only: true, volume: {subpath: mailpit}}
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [pilot]
+    restart: unless-stopped
+
+  minio:
+    # MinIO, Inc. withdrew its public images (Docker Hub and quay.io) in 2025-2026; pgsty/minio
+    # is the maintained, drop-in community fork (same flags, same --certs-dir TLS).
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        MINIO_ROOT_USER="$$(cat /pilot/minio/access_key)"
+        MINIO_ROOT_PASSWORD="$$(cat /pilot/minio/secret_key)"
+        exec minio server /data --certs-dir /pilot/minio/certs
+    volumes:
+      - miniodata:/data
+      - {type: volume, source: pilot_secrets, target: /pilot/minio, read_only: true, volume: {subpath: minio}}
+      - {type: volume, source: pilot_secrets, target: /pilot/ca, read_only: true, volume: {subpath: ca}}
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--cacert", "/pilot/ca/ca.crt", "https://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  minio-init:
+    # Creates the bucket over HTTPS with the API's own client and settings (no extra image).
+    <<: [*platform-build, *hardening]
+    command: ["/bin/sh", "/pilot-bin/app-env.sh", "python", "/pilot-bin/create_bucket.py"]
+    environment: *platform-environment
+    volumes: *platform-volumes
+    tmpfs: [/tmp]
+    depends_on:
+      minio: {condition: service_healthy}
+      tunnel-url: {condition: service_completed_successfully}
+    networks: [pilot]
+    restart: "no"
+
+  cloudflared:
+    # Free Quick Tunnel: a new random https://<words>.trycloudflare.com address on every start,
+    # no account, no uptime promise. It forwards only to the web container.
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "--url", "http://web:8080"]
+    <<: *hardening
+    tmpfs: [/tmp]
+    networks:
+      pilot:
+        ipv4_address: ${PILOT_SUBNET_PREFIX:-172.29.53}.11
+    restart: unless-stopped
+
+  tunnel-url:
+    <<: [*platform-build, *hardening]
+    command: ["python", "/pilot-bin/tunnel_url.py"]
+    environment:
+      PILOT_PUBLIC_URL: ${PILOT_PUBLIC_URL:-}
+    volumes:
+      - ./scripts:/pilot-bin:ro
+      - {type: volume, source: pilot_secrets, target: /pilot/public, volume: {subpath: public}}
+    tmpfs: [/tmp]
+    depends_on:
+      pilot-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    restart: "no"
+
+  migrate:
+    <<: [*platform-build, *hardening]
+    command: ["/bin/sh", "/pilot-bin/app-env.sh", "alembic", "upgrade", "head"]
+    environment: *platform-environment
+    volumes: *platform-volumes
+    tmpfs: [/tmp]
+    depends_on:
+      postgres: {condition: service_healthy}
+      tunnel-url: {condition: service_completed_successfully}
+    networks: [pilot]
+    restart: "no"
+
+  api:
+    <<: [*platform-build, *hardening]
+    command:
+      - /bin/sh
+      - /pilot-bin/app-env.sh
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-proxy-headers
+    environment: *platform-environment
+    volumes: *platform-volumes
+    tmpfs: [/tmp]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      mailpit: {condition: service_started}
+      minio-init: {condition: service_completed_successfully}
+    networks: [pilot]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  web:
+    image: guilddesk-web:pilot
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      GUILDDESK_API_UPSTREAM: http://api:8000
+    <<: *hardening
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101
+      - /tmp:uid=101,gid=101
+    depends_on:
+      api: {condition: service_healthy}
+    networks:
+      pilot:
+        ipv4_address: ${PILOT_SUBNET_PREFIX:-172.29.53}.10
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+  discord-bot:
+    image: guilddesk-discord-bot:pilot
+    build:
+      context: ../..
+      dockerfile: discord_bot/Dockerfile
+    command: ["/bin/sh", "/pilot-bin/bot-env.sh", "python", "-m", "discord_bot.bot"]
+    # The token, typed by the owner into bot-token.txt, arrives as a file secret: it is not
+    # an environment variable of the container and `docker compose config` never shows it.
+    secrets: [bot_token]
+    environment:
+      DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:?set DISCORD_APPLICATION_ID in pilot.env}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+    <<: *hardening
+    tmpfs: [/tmp]
+    volumes:
+      - ./scripts:/pilot-bin:ro
+      - {type: volume, source: pilot_secrets, target: /pilot/bot, read_only: true, volume: {subpath: bot}}
+      - {type: volume, source: pilot_secrets, target: /pilot/public, read_only: true, volume: {subpath: public}}
+    depends_on:
+      api: {condition: service_healthy}
+      web: {condition: service_started}
+    networks: [pilot]
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+networks:
+  pilot:
+    ipam:
+      config:
+        - subnet: ${PILOT_SUBNET_PREFIX:-172.29.53}.0/24
+
+secrets:
+  bot_token:
+    file: ./bot-token.txt
+
+volumes:
+  pilot_secrets:
+  pgdata:
+  redisdata:
+  rabbitmqdata:
+  miniodata:

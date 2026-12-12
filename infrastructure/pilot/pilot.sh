@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# GuildDesk local pilot. Usage: ./pilot.sh start | stop | status | url | check | logs [service]
+# (start [service...] starts only those services and what they need; CI uses it.)
+# Guide (Arabic): docs/operations/local-pilot.ar.md. Never prints a secret.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+compose() { docker compose --env-file pilot.env "$@"; }
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+preflight() {
+  command -v docker >/dev/null || die "Docker is not installed (see the guide, step 1)."
+  docker info >/dev/null 2>&1 || die "Docker is not running. Start Docker Desktop and try again."
+  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing."
+
+  if [[ ! -f pilot.env ]]; then
+    cp pilot.env.example pilot.env
+    die "Created pilot.env. Put your Discord Application ID in it, then run start again."
+  fi
+  local app_id
+  app_id="$(sed -n 's/^DISCORD_APPLICATION_ID=\([0-9]*\)[[:space:]]*$/\1/p' pilot.env | head -n1)"
+  [[ ${#app_id} -ge 17 ]] || die "pilot.env: DISCORD_APPLICATION_ID must be the numeric Application ID."
+
+  if [[ ! -f bot-token.txt ]]; then
+    : > bot-token.txt
+    chmod 600 bot-token.txt
+    die "Created an empty bot-token.txt. Paste the bot token into it yourself (guide, step 4)."
+  fi
+  local length
+  length="$(tr -d '\r\n\t ' < bot-token.txt | wc -c | tr -d ' ')"
+  [[ $length -ge 50 ]] || die "bot-token.txt looks empty or too short. Paste the full bot token."
+  # The bot container runs as a different user and reads this file through a bind mount.
+  chmod 644 bot-token.txt
+}
+
+wait_for_api() {
+  echo "Waiting for the API to become healthy (first start builds images: allow 5-15 minutes)..."
+  local i state
+  for i in $(seq 1 180); do
+    state="$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q api)" 2>/dev/null || true)"
+    [[ $state == healthy ]] && return 0
+    sleep 5
+  done
+  die "The API did not become healthy. Run: ./pilot.sh logs api"
+}
+
+public_url() { compose exec -T api cat /pilot/public/url; }
+
+start() {
+  preflight
+  # Stop the previous run (data volumes are kept): a Quick Tunnel gets a new address on every
+  # start, and the API must be started with the address of the current one.
+  compose down --remove-orphans >/dev/null 2>&1 || true
+  compose up -d --build "$@"
+  wait_for_api
+  local url
+  url="$(public_url)"
+  echo
+  echo "M1 check 1/2: the API started with staging settings and /health/ready passed."
+  echo -n "M1 check 2/2: field-key checker says: "
+  compose exec -T api /bin/sh /pilot-bin/app-env.sh python /pilot-bin/field_key_check.py env
+  echo
+  echo "GuildDesk pilot is running at: $url"
+  echo "Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)"
+  echo "Full check: ./pilot.sh check     Stop: ./pilot.sh stop"
+}
+
+case "${1:-}" in
+  start) shift; start "$@" ;;
+  stop) compose down ;;
+  status) compose ps ;;
+  url) public_url; echo ;;
+  check) compose exec -T api /bin/sh /pilot-bin/app-env.sh python /pilot-bin/pilot_selfcheck.py ;;
+  logs) shift; compose logs --tail 200 "$@" ;;
+  *) echo "Usage: $0 start | stop | status | url | check | logs [service]"; exit 2 ;;
+esac
