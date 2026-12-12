@@ -239,6 +239,26 @@ class FakeTaskCommentRepository:
         self.comments[comment.id] = comment
 
 
+class FakeTaskLinkRepository:
+    def __init__(self) -> None:
+        self.links = {}
+
+    async def list_for_task(self, task_id):
+        return sorted((l for l in self.links.values() if l.task_id == task_id), key=lambda l: l.created_at)
+
+    async def list_for_target(self, org_id, kind, target_id):
+        return [l for l in self.links.values() if l.org_id == org_id and l.kind.value == kind and l.target_id == target_id]
+
+    async def get_by_id(self, link_id):
+        return self.links.get(link_id)
+
+    async def add(self, link) -> None:
+        self.links[link.id] = link
+
+    async def delete(self, link_id) -> None:
+        self.links.pop(link_id, None)
+
+
 class FakeTasksUnitOfWork:
     def __init__(self) -> None:
         self.tasks = FakeTaskRepository()
@@ -250,6 +270,7 @@ class FakeTasksUnitOfWork:
         self.task_relations = FakeTaskRelationRepository()
         self.workflow_definitions = FakeWorkflowDefinitionRepository()
         self.task_comments = FakeTaskCommentRepository()
+        self.task_links = FakeTaskLinkRepository()
         self.audit_logs = FakeTasksAuditLogRepository()
         self.outbox = FakeOutboxWriter()
 

@@ -34,6 +34,7 @@ from app.projects.infrastructure.identity_adapter import IdentityUserDirectoryAd
 from app.tasks.application.label_management import LabelService
 from app.tasks.application.task_assignment import TaskAssignmentService
 from app.tasks.application.task_comments import TaskCommentService
+from app.tasks.application.task_links import TaskLinkService
 from app.tasks.application.task_lifecycle import TaskLifecycleService
 from app.tasks.application.task_management import TaskService
 from app.tasks.application.task_ordering import TaskOrderingService
@@ -48,6 +49,7 @@ from app.tasks.infrastructure.unit_of_work import TasksUnitOfWork
 from app.tasks.presentation import (
     assignment_router,
     comments_router,
+    links_router,
     deps,
     labels_router,
     ordering_router,
@@ -111,6 +113,9 @@ class TasksModule:
             uow_factory=uow_factory, permission_checker=permission_checker, project_context=project_context,
             notification_dispatcher=self.notification_dispatcher, user_directory=user_directory,
         )
+        self.task_link_service = TaskLinkService(
+            uow_factory=uow_factory, permission_checker=permission_checker, project_context=project_context,
+        )
         self.label_service = LabelService(
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             project_context=project_context,
@@ -165,6 +170,7 @@ class TasksModule:
         app.include_router(tasks_router.router)
         app.include_router(assignment_router.router)
         app.include_router(comments_router.router)
+        app.include_router(links_router.router)
         app.include_router(labels_router.router)
         app.include_router(relationships_router.router)
         app.include_router(ordering_router.router)
@@ -176,6 +182,7 @@ class TasksModule:
         app.dependency_overrides[deps.get_task_scheduling_service] = lambda: self.task_scheduling_service
         app.dependency_overrides[deps.get_task_assignment_service] = lambda: self.task_assignment_service
         app.dependency_overrides[deps.get_task_comment_service] = lambda: self.task_comment_service
+        app.dependency_overrides[deps.get_task_link_service] = lambda: self.task_link_service
         app.dependency_overrides[deps.get_label_service] = lambda: self.label_service
         app.dependency_overrides[deps.get_task_relationship_service] = lambda: self.task_relationship_service
         app.dependency_overrides[deps.get_task_ordering_service] = lambda: self.task_ordering_service

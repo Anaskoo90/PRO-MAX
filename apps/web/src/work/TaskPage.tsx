@@ -20,6 +20,7 @@ import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 import { TaskComments } from "./TaskComments";
 import { TaskExtras } from "./TaskExtras";
+import { TaskLinks } from "./TaskLinks";
 import { TransitionGate } from "./TransitionGate";
 import { T, dateLocale, tr } from "../i18n/I18n";
 
@@ -288,6 +289,12 @@ export function TaskPage() {
         task={task}
         canManage={members.some((m) => m.user_id === user?.id && m.status === "active" && ["owner", "admin", "contributor"].includes(m.role))}
         onChanged={reload}
+      />
+
+      <TaskLinks
+        taskId={task.id}
+        orgId={user?.org_id ?? ""}
+        canManage={members.some((m) => m.user_id === user?.id && m.status === "active" && ["owner", "admin", "contributor"].includes(m.role))}
       />
 
       <TaskComments

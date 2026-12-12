@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketDetailPage.module.css";
 import { TicketOrders } from "../orders/TicketOrders";
+import { LinkedTasks } from "../work/TaskLinks";
 import { T, dateLocale } from "../i18n/I18n";
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
@@ -212,6 +213,7 @@ export function TicketDetailPage() {
             )}
 
             {orgId && <TicketOrders orgId={orgId} ticketId={ticket.id} />}
+            <LinkedTasks kind="ticket" targetId={ticket.id} />
           </>
         )
       )}
