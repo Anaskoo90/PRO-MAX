@@ -1,0 +1,63 @@
+name: Web image
+
+# Builds the web app's production image (apps/web/Dockerfile) and checks the running container:
+# the nginx config is valid, the app shell and client-side routes are served with the security
+# headers, hashed assets are cached, unknown assets are 404, and /api/ reaches the upstream.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build -f apps/web/Dockerfile -t guilddesk-web:ci .
+
+      # A stand-in API: any request to it answers 200 "upstream-ok", so the proxy hop is visible.
+      - name: Start a stand-in API and the web container
+        run: |
+          docker network create gd
+          docker run -d --name api --network gd --network-alias api hashicorp/http-echo:1.0 \
+            -listen=:8000 -text=upstream-ok
+          docker run -d --name web --network gd -p 127.0.0.1:8080:8080 \
+            --cap-drop ALL --security-opt no-new-privileges:true guilddesk-web:ci
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8080/healthz && break; sleep 1; done
+
+      - name: Check the running container
+        run: |
+          set -euo pipefail
+          docker exec web nginx -t
+          fail() { echo "FAIL: $1"; docker logs web; exit 1; }
+
+          headers="$(curl -fsSI http://127.0.0.1:8080/tickets/some-id)"
+          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'" || fail "CSP missing on a client route"
+          echo "$headers" | grep -qi "^x-frame-options: DENY" || fail "X-Frame-Options missing"
+          echo "$headers" | grep -qi "^x-content-type-options: nosniff" || fail "nosniff missing"
+          echo "$headers" | grep -qi "^cache-control: no-cache" || fail "app shell must not be cached"
+          curl -fsS http://127.0.0.1:8080/login | grep -q '<div id="root">' || fail "app shell not served"
+
+          asset="$(curl -fsS http://127.0.0.1:8080/ | grep -o '/assets/[^"]*\.js' | head -1)"
+          curl -fsSI "http://127.0.0.1:8080${asset}" | grep -qi "immutable" || fail "assets not cached"
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/missing.js)"
+          [ "$code" = 404 ] || fail "missing asset answered $code, not 404"
+
+          curl -fsS http://127.0.0.1:8080/api/v1/anything | grep -q upstream-ok || fail "/api/ not proxied"
+          echo "all checks passed"
+
+      - name: Container logs
+        if: always()
+        run: docker logs web || true

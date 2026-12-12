@@ -204,6 +204,30 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
+  # The built web app behind nginx, with /api/ forwarded to the api service on the same origin.
+  # Optional: `docker compose --profile web up`. For emailed links to open it, set
+  # WEB_APP_BASE_URL to http://localhost:8080 as well. See docs/operations/staging.md.
+  web:
+    profiles: ["web"]
+    image: guilddesk-web:local
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      GUILDDESK_API_UPSTREAM: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+    restart: unless-stopped
+
 volumes:
   pgdata:
   minio_data:

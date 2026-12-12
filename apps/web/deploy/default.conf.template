@@ -1,0 +1,58 @@
+# GuildDesk web app: serves the built single-page app and forwards /api/ to the platform API on
+# the same origin, so the browser never makes a cross-origin call and the refresh cookie stays
+# same-site (as the Vite dev proxy does in development).
+#
+# ${GUILDDESK_API_UPSTREAM} is filled in at container start (nginx image templates), for example
+# http://api:8000. TLS is terminated in front of this container; see docs/operations/staging.md.
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Ticket attachments are limited to 25 MiB by the API; allow a little for the multipart form.
+    client_max_body_size 26m;
+
+    include /etc/nginx/snippets/security-headers.conf;
+
+    location /api/ {
+        proxy_pass ${GUILDDESK_API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $guilddesk_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+        # API responses keep their own headers; nginx adds nothing here.
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Built assets carry a content hash in their names, so they never change.
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Every other path is a client-side route: answer with the app shell, never cached.
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}
+
+# Keep the scheme the TLS terminator saw (https) when there is one; otherwise this hop's scheme.
+map $http_x_forwarded_proto $guilddesk_forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
