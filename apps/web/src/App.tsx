@@ -19,6 +19,8 @@ import { TicketDetailPage } from "./pages/TicketDetailPage";
 import { DiscordPage } from "./pages/DiscordPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { WorkPage } from "./work/WorkPage";
+import { OrdersPage } from "./orders/OrdersPage";
+import { OrderPage } from "./orders/OrderPage";
 import { ProjectPage } from "./work/ProjectPage";
 import { TaskPage } from "./work/TaskPage";
 import { AutomationsPage } from "./work/AutomationsPage";
@@ -41,6 +43,8 @@ export function App() {
               <Route index element={<DashboardHomePage />} />
               <Route path="tickets" element={<TicketsPage />} />
               <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
+              <Route path="orders" element={<OrdersPage />} />
+              <Route path="orders/:orderId" element={<OrderPage />} />
               <Route path="work" element={<WorkPage />} />
               <Route path="projects/:projectId" element={<ProjectPage />} />
               <Route path="projects/:projectId/automations" element={<AutomationsPage />} />

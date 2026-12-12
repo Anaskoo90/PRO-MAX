@@ -17,7 +17,9 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -220,3 +222,47 @@ class TicketAuditLogOrmModel(TicketSystemBase):
     resource_id: Mapped[str] = mapped_column(String, nullable=False)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
     occurred_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
+
+
+class OrderNumberSequenceOrmModel(TicketSystemBase):
+    """One row per org, incremented atomically (same pattern as ticket numbers)."""
+
+    __tablename__ = "order_number_sequences"
+    __table_args__ = ({"schema": "ticket_system"},)
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    next_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class OrderOrmModel(TicketSystemBase):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("org_id", "order_number", name="uq_orders_org_id_order_number"),
+        CheckConstraint("payment_status IN ('pending','received','refunded')", name="ck_orders_payment_status"),
+        CheckConstraint(
+            "fulfillment_status IN ('new','in_progress','delivered','cancelled')", name="ck_orders_fulfillment_status"
+        ),
+        CheckConstraint("amount >= 0", name="ck_orders_amount_non_negative"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_orders_currency"),
+        Index("ix_orders_org_id_created_at", "org_id", "created_at"),
+        Index("ix_orders_ticket_id", "ticket_id"),
+        {"schema": "ticket_system"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    order_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ticket_system.tickets.id", ondelete="SET NULL"), nullable=True
+    )
+    customer_discord_user_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    amount = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    payment_status: Mapped[str] = mapped_column(String, nullable=False)
+    fulfillment_status: Mapped[str] = mapped_column(String, nullable=False)
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -241,6 +241,34 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
         page.get_by_role("button", name="Download").click()
     assert download.value.suggested_filename == "receipt.png"
 
+    # 4b. Orders: the refund ticket becomes an order, tracked to delivery and refund.
+    ticket_orders = page.get_by_role("region", name="Orders for this ticket")
+    form = ticket_orders.get_by_role("form", name="Create order for this ticket")
+    form.get_by_label("Product or service").fill("Premium plan (1 month)")
+    form.get_by_label("Price").fill("12.5")
+    expect(form.get_by_role("button", name="Add order")).to_be_enabled()
+    form.get_by_label("Price").fill("12.555")
+    expect(form.get_by_role("button", name="Add order")).to_be_disabled()  # two decimals at most
+    form.get_by_label("Price").fill("1250.50")
+    form.get_by_label("Currency").select_option("EGP")
+    form.get_by_role("button", name="Add order").click()
+    order_link = ticket_orders.get_by_role("link", name="#1 Premium plan (1 month)")
+    expect(order_link).to_be_visible()
+    expect(ticket_orders.get_by_text("1,250.50 EGP · Payment pending · New")).to_be_visible()
+    order_link.click()
+    expect(page.get_by_role("heading", name="Order #1: Premium plan (1 month)")).to_be_visible()
+    page.get_by_label("Payment", exact=True).select_option(label="Paid")
+    expect(page.get_by_label("Payment", exact=True)).to_have_value("received")
+    page.get_by_label("Delivery", exact=True).select_option(label="Delivered")
+    expect(page.get_by_label("Delivery", exact=True)).to_have_value("delivered")
+    page.get_by_label("Payment", exact=True).select_option(label="Refunded")
+    expect(page.get_by_label("Payment", exact=True)).to_have_value("refunded")
+    page.get_by_role("link", name="Orders", exact=True).click()
+    orders = page.get_by_role("table", name="Orders")
+    expect(orders.get_by_role("row", name=re.compile("Premium plan"))).to_contain_text("Refunded")
+    page.get_by_label("Payment").select_option(label="Payment pending")
+    expect(page.get_by_text("No orders yet.")).to_be_visible()  # filter: none pending
+
     # 5. Category management: rename, then deactivate (confirmed).
     page.get_by_role("link", name="Discord", exact=True).click()
     categories = page.get_by_role("list", name=f"Ticket categories in E2E Server {RUN}")
@@ -281,6 +309,8 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
     sign_in(other, f"other-{RUN}", other_mail)
     other.goto(f"{WEB}/tickets/{ticket_id}")
     expect(other.get_by_role("heading", name="Ticket not found")).to_be_visible()
+    other.goto(f"{WEB}/orders")
+    expect(other.get_by_text("No orders yet.")).to_be_visible()  # the other org's orders are not listed
     other.goto(f"{WEB}/no-such-page")
     expect(other.get_by_role("heading", name="Page not found")).to_be_visible()
 

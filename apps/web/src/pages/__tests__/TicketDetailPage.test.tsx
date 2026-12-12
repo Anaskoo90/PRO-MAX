@@ -14,6 +14,12 @@ vi.mock("../../auth/AuthContext", () => ({
 vi.mock("../../api/apiClient", () => ({
   api: {
     ticketDetail: { get: vi.fn(), listAllMessages: vi.fn(), listAttachments: vi.fn(), downloadAttachment: vi.fn() },
+    // The ticket's Orders section (orders/TicketOrders.tsx).
+    organizations: { searchMembers: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 100, total_pages: 1 }) },
+    work: {
+      listOrders: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 20, total_pages: 1 }),
+      createOrder: vi.fn(),
+    },
   },
 }));
 
@@ -104,5 +110,12 @@ describe("TicketDetailPage", () => {
     await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("heading", { name: "#7 Can't log in" })).toBeInTheDocument();
+  });
+
+  it("shows the ticket's orders section with a form to create one", async () => {
+    renderPage();
+    expect(await screen.findByRole("region", { name: "Orders for this ticket" })).toBeInTheDocument();
+    expect(await screen.findByText("No orders from this ticket yet.")).toBeInTheDocument();
+    expect(api.work.listOrders).toHaveBeenCalledWith("org-1", { ticket_id: TICKET.id });
   });
 });
