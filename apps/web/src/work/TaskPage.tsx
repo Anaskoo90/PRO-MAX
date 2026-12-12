@@ -18,6 +18,7 @@ import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "../pages/Work.module.css";
 import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
+import { TaskComments } from "./TaskComments";
 
 const ALL_STATUSES = Object.keys(STATUS_LABELS);
 
@@ -279,6 +280,14 @@ export function TaskPage() {
           )}
         </section>
       </div>
+
+      <TaskComments
+        taskId={task.id}
+        currentUserId={user?.id}
+        members={members}
+        orgMembers={orgMembers}
+        canModerate={members.some((m) => m.user_id === user?.id && m.status === "active" && ["owner", "admin", "contributor"].includes(m.role))}
+      />
 
       <section className={styles.section} aria-label="Automations for this task">
         <h2>Automations</h2>

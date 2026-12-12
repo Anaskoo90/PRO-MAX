@@ -92,6 +92,16 @@ export interface TaskAssignment {
   is_primary: boolean;
 }
 
+export interface TaskComment {
+  id: string;
+  task_id: string;
+  author_user_id: string;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+  is_deleted: boolean;
+}
+
 export interface Automation {
   id: string;
   project_id: string;
@@ -265,6 +275,19 @@ export function createWorkApi(client: ApiClient) {
       ),
     unassignTask: (taskId: string, userId: string) =>
       client.delete<void>(`${v1}/tasks/${taskId}/assignments/${userId}`),
+
+    // Comments
+    listComments: (taskId: string) => data(client.get<DataResponse<TaskComment[]>>(`${v1}/tasks/${taskId}/comments`)),
+    addComment: (taskId: string, body: string, mentionedUserIds: string[] = []) =>
+      data(
+        client.post<DataResponse<TaskComment>>(`${v1}/tasks/${taskId}/comments`, {
+          body,
+          mentioned_user_ids: mentionedUserIds,
+        }),
+      ),
+    editComment: (commentId: string, body: string) =>
+      data(client.patch<DataResponse<TaskComment>>(`${v1}/task-comments/${commentId}`, { body })),
+    deleteComment: (commentId: string) => client.delete<void>(`${v1}/task-comments/${commentId}`),
 
     // Automations (workflow engine)
     listAutomations: (projectId: string) =>

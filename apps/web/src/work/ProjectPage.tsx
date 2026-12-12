@@ -61,6 +61,7 @@ export function ProjectPage() {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("medium");
   const [inviteId, setInviteId] = useState("");
+  const [dragOver, setDragOver] = useState<string | null>(null);
 
   async function run(action: () => Promise<void>, fallback: string) {
     setBusy(true);
@@ -179,7 +180,28 @@ export function ProjectPage() {
               .filter((c) => c.column_id === column.id)
               .sort((a, b) => a.position - b.position);
             return (
-              <section key={column.id} className={styles.column} aria-label={`Column ${column.name}`}>
+              <section
+                key={column.id}
+                className={styles.column}
+                aria-label={`Column ${column.name}`}
+                data-drop-target={dragOver === column.id ? "true" : undefined}
+                onDragOver={(e) => {
+                  if (!isActiveMember || !e.dataTransfer.types.includes("application/x-guilddesk-card")) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDragOver(column.id);
+                }}
+                onDragLeave={() => setDragOver((current) => (current === column.id ? null : current))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(null);
+                  const cardId = e.dataTransfer.getData("application/x-guilddesk-card");
+                  const card = cards.find((c) => c.id === cardId);
+                  if (card && card.column_id !== column.id) {
+                    void run(() => api.work.moveCard(card.id, column.id).then(() => undefined), "Could not move the task.");
+                  }
+                }}
+              >
                 <h3>
                   {column.name} <span className={styles.muted}>{columnCards.length}</span>
                 </h3>
@@ -187,7 +209,16 @@ export function ProjectPage() {
                   const task = taskById.get(card.task_id);
                   if (!task) return null;
                   return (
-                    <article key={card.id} className={styles.card} aria-label={`Task ${task.title}`}>
+                    <article
+                      key={card.id}
+                      className={styles.card}
+                      aria-label={`Task ${task.title}`}
+                      draggable={isActiveMember && !busy}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("application/x-guilddesk-card", card.id);
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                    >
                       <Link to={`/tasks/${task.id}`}>{task.title}</Link>
                       <span>
                         <span className={`${styles.badge} ${styles[`priority_${task.priority}`] ?? ""}`}>{task.priority}</span>

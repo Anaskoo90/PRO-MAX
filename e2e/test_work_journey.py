@@ -88,7 +88,9 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     owner.get_by_label("Move Write the refund FAQ").select_option(label="In progress")
     expect(board.get_by_role("region", name="Column In progress").get_by_role(
         "article", name="Task Write the refund FAQ")).to_be_visible()
-    owner.get_by_label("Move Write the refund FAQ").select_option(label="Done")
+    # Drag and drop works too (the picker stays for keyboard users).
+    owner.get_by_role("article", name="Task Write the refund FAQ").drag_to(
+        board.get_by_role("region", name="Column Done"))
     expect(board.get_by_role("region", name="Column Done").get_by_role(
         "article", name="Task Write the refund FAQ")).to_be_visible()
 
@@ -109,6 +111,32 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     owner.get_by_role("button", name="Assign").click()
     assignees = owner.get_by_role("region", name="Assignees")
     expect(assignees.get_by_text("Mo Mate")).to_be_visible()
+
+    # 4b. Comments: the owner mentions the teammate, who replies; edit and delete.
+    comments = owner.get_by_role("region", name="Comments")
+    comments.get_by_label("Write a comment").fill("Please review the wording.")
+    comments.get_by_label("Mention").select_option(label="Mo Mate")
+    expect(comments.get_by_label("Write a comment")).to_have_value("Please review the wording. @Mo Mate ")
+    comments.get_by_role("button", name="Post comment").click()
+    owner_comment = comments.get_by_role("listitem", name="Comment by Olivia Owner")
+    expect(owner_comment.get_by_text("Please review the wording. @Mo Mate")).to_be_visible()
+    owner_comment.get_by_role("button", name="Edit comment").click()
+    comments.get_by_label("Edited comment").fill("Please review the wording today. @Mo Mate")
+    comments.get_by_role("button", name="Save comment").click()
+    expect(owner_comment.get_by_text("edited", exact=False)).to_be_visible()
+
+    mate.goto(task_url)
+    mate_comments = mate.get_by_role("region", name="Comments")
+    expect(mate_comments.get_by_text("Please review the wording today. @Mo Mate")).to_be_visible()
+    expect(mate_comments.get_by_role("listitem", name="Comment by Olivia Owner").get_by_role(
+        "button", name="Edit comment")).to_have_count(0)  # not the author
+    mate_comments.get_by_label("Write a comment").fill("Typo, ignore")
+    mate_comments.get_by_role("button", name="Post comment").click()
+    mine = mate_comments.get_by_role("listitem", name="Comment by Mo Mate")
+    expect(mine).to_be_visible()
+    mate.once("dialog", lambda dialog: dialog.accept())
+    mine.get_by_role("button", name="Delete comment").click()
+    expect(mate_comments.get_by_text("Typo, ignore")).to_have_count(0)
 
     # 5. Automation: Open -> Escalated raises the priority and notifies the teammate.
     owner.goto(project_url)
@@ -142,6 +170,7 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     notifications = mate.get_by_role("list", name="Notifications")
     expect(notifications.get_by_text("The refund FAQ needs you now")).to_be_visible()
     expect(notifications.get_by_text(re.compile("assigned to 'Write the refund FAQ'"))).to_be_visible()
+    expect(notifications.get_by_text("Olivia Owner mentioned you on 'Write the refund FAQ'")).to_be_visible()
     mate.get_by_role("button", name="Mark all as read").click()
     expect(mate.get_by_role("button", name="Mark all as read")).to_be_hidden()
     mate.goto(task_url)
@@ -150,7 +179,7 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     # 7. The audit log records the work.
     owner.get_by_role("link", name="Audit log").click()
     entries = owner.get_by_role("table", name="Audit log entries")
-    for action in ("project created", "task created", "task assigned", "workflow created"):
+    for action in ("project created", "task created", "task assigned", "workflow created", "task comment added"):
         expect(entries.get_by_text(action, exact=True).first).to_be_visible()
 
     # 8. Isolation: another organization cannot open the project or the task.

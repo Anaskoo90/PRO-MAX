@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.tasks.domain.comments import TaskComment
 from app.tasks.domain.audit import TasksAuditEventCategory, TasksAuditLogRecord
 from app.tasks.domain.entities import (
     Label,
@@ -22,6 +23,7 @@ from app.tasks.infrastructure.orm_models import (
     LabelOrmModel,
     TaskAssignmentHistoryOrmModel,
     TaskAssignmentOrmModel,
+    TaskCommentOrmModel,
     TaskDependencyOrmModel,
     TaskLabelOrmModel,
     TaskOrmModel,
@@ -357,3 +359,47 @@ class SqlAlchemyTasksAuditLogRepository:
         stmt = stmt.order_by(TasksAuditLogOrmModel.occurred_at.desc()).limit(limit)
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.audit_log_to_domain(r) for r in rows]
+
+
+class SqlAlchemyTaskCommentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(row: TaskCommentOrmModel) -> TaskComment:
+        return TaskComment(
+            id=EntityId(row.id), task_id=EntityId(row.task_id), org_id=OrgId(row.org_id),
+            author_user_id=UserId(row.author_user_id), body=row.body, created_at=row.created_at,
+            edited_at=row.edited_at, deleted_at=row.deleted_at,
+        )
+
+    async def get_by_id(self, comment_id: EntityId) -> TaskComment | None:
+        row = await self._session.get(TaskCommentOrmModel, comment_id)
+        return self._to_domain(row) if row else None
+
+    async def list_for_task(self, task_id: EntityId, *, limit: int = 500) -> list[TaskComment]:
+        stmt = (
+            select(TaskCommentOrmModel)
+            .where(TaskCommentOrmModel.task_id == task_id)
+            .order_by(TaskCommentOrmModel.created_at, TaskCommentOrmModel.id)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [self._to_domain(r) for r in rows]
+
+    async def add(self, comment: TaskComment) -> None:
+        self._session.add(
+            TaskCommentOrmModel(
+                id=comment.id, task_id=comment.task_id, org_id=comment.org_id,
+                author_user_id=comment.author_user_id, body=comment.body, created_at=comment.created_at,
+                edited_at=comment.edited_at, deleted_at=comment.deleted_at,
+            )
+        )
+
+    async def update(self, comment: TaskComment) -> None:
+        row = await self._session.get(TaskCommentOrmModel, comment.id)
+        if row is None:
+            return
+        row.body = comment.body
+        row.edited_at = comment.edited_at
+        row.deleted_at = comment.deleted_at

@@ -221,6 +221,24 @@ class FakeOutboxWriter:
         self.events.append(event)
 
 
+class FakeTaskCommentRepository:
+    def __init__(self) -> None:
+        self.comments: dict = {}
+
+    async def get_by_id(self, comment_id):
+        return self.comments.get(comment_id)
+
+    async def list_for_task(self, task_id, *, limit: int = 500):
+        found = [c for c in self.comments.values() if c.task_id == task_id]
+        return sorted(found, key=lambda c: (c.created_at, c.id))[:limit]
+
+    async def add(self, comment) -> None:
+        self.comments[comment.id] = comment
+
+    async def update(self, comment) -> None:
+        self.comments[comment.id] = comment
+
+
 class FakeTasksUnitOfWork:
     def __init__(self) -> None:
         self.tasks = FakeTaskRepository()
@@ -231,6 +249,7 @@ class FakeTasksUnitOfWork:
         self.task_dependencies = FakeTaskDependencyRepository()
         self.task_relations = FakeTaskRelationRepository()
         self.workflow_definitions = FakeWorkflowDefinitionRepository()
+        self.task_comments = FakeTaskCommentRepository()
         self.audit_logs = FakeTasksAuditLogRepository()
         self.outbox = FakeOutboxWriter()
 
