@@ -74,7 +74,7 @@ export function WorkPage() {
           <T>Workspace name</T>
           <input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} maxLength={200} />
         </label>
-        <button type="submit" disabled={busy || !workspaceName.trim()}>
+        <button type="submit" aria-busy={busy || undefined} disabled={busy || !workspaceName.trim()}>
           <T>Create workspace</T>
         </button>
       </form>
@@ -175,7 +175,7 @@ function WorkspaceSection(props: {
           <T>Project name</T>
           <input value={projectName} onChange={(e) => setProjectName(e.target.value)} maxLength={200} />
         </label>
-        <button type="submit" disabled={busy || !projectName.trim()}>
+        <button type="submit" aria-busy={busy || undefined} disabled={busy || !projectName.trim()}>
           <T>Create project</T>
         </button>
       </form>
@@ -200,7 +200,7 @@ function WorkspaceSection(props: {
               ))}
             </select>
           </label>
-          <button type="submit" disabled={busy || !memberId}>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || !memberId}>
             <T>Add to workspace</T>
           </button>
         </form>

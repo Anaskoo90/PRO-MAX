@@ -140,7 +140,7 @@ export function SignUpPage() {
           />
         </label>
         {error && <p className={styles.error}>{error}</p>}
-        <button type="submit" disabled={isBusy}>
+        <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy}>
           {isBusy ? tr("Creating…") : tr("Create organization")}
         </button>
         <p className={styles.hint}>

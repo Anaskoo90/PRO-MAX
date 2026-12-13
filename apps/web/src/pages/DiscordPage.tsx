@@ -80,7 +80,7 @@ function CategoryRow({
               maxLength={100}
               required
             />
-            <button type="submit" disabled={isBusy || !name.trim()}>
+            <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy || !name.trim()}>
               <T>Save</T>
             </button>
             <button type="button" onClick={() => setIsEditing(false)} disabled={isBusy}>

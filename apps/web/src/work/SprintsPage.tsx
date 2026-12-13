@@ -107,7 +107,7 @@ export function SprintsPage() {
             <T>Goal</T>
             <input aria-label="Sprint goal" value={goal} onChange={(e) => setGoal(e.target.value)} maxLength={500} />
           </label>
-          <button type="submit" disabled={busy || !name.trim()}>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || !name.trim()}>
             <T>Create sprint</T>
           </button>
         </form>
@@ -191,7 +191,7 @@ export function SprintsPage() {
                       ))}
                     </select>
                   </label>
-                  <button type="submit" disabled={busy}>
+                  <button type="submit" aria-busy={busy || undefined} disabled={busy}>
                     <T>Add to sprint</T>
                   </button>
                 </form>

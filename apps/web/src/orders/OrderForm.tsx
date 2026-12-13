@@ -72,7 +72,7 @@ export function OrderForm(props: {
         <T>Notes</T>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
       </label>
-      <button type="submit" disabled={props.busy || !title.trim() || !validAmount}>
+      <button type="submit" aria-busy={props.busy || undefined} disabled={props.busy || !title.trim() || !validAmount}>
         <T>Add order</T>
       </button>
       {amount && !validAmount && (

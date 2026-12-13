@@ -483,4 +483,8 @@ export const AR: Record<string, string> = {
   "Linked tasks": "المهام المرتبطة",
   "Add a link": "إضافة ربط",
   "Reload": "إعادة تحميل",
+  "Theme": "المظهر",
+  "Theme: System": "المظهر: حسب الجهاز",
+  "Theme: Light": "المظهر: فاتح",
+  "Theme: Dark": "المظهر: داكن",
 };

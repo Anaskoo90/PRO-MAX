@@ -97,7 +97,7 @@ export function TaskComments(props: {
                       onChange={(e) => setEditing({ id: c.id, body: e.target.value })}
                       maxLength={5000}
                     />
-                    <button type="submit" disabled={busy || !editing.body.trim()}>
+                    <button type="submit" aria-busy={busy || undefined} disabled={busy || !editing.body.trim()}>
                       <T>Save comment</T>
                     </button>
                     <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>
@@ -151,7 +151,7 @@ export function TaskComments(props: {
             </select>
           </label>
         )}
-        <button type="submit" disabled={busy || !body.trim()}>
+        <button type="submit" aria-busy={busy || undefined} disabled={busy || !body.trim()}>
           <T>Post comment</T>
         </button>
       </form>

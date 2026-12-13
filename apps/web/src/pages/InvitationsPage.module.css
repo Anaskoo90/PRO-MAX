@@ -32,7 +32,7 @@
 .table td {
   text-align: start;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border-default);
   font-size: 14px;
 }
 

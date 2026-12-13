@@ -173,7 +173,7 @@ export function ProjectPage() {
                           {tr("Limit (WIP)")}
                           <input name="wip" type="number" min={1} max={999} defaultValue={column.wip_limit ?? ""} />
                         </label>
-                        <button type="submit" disabled={busy}>
+                        <button type="submit" aria-busy={busy || undefined} disabled={busy}>
                           {tr("Save column")}
                         </button>
                         <button
@@ -307,7 +307,7 @@ export function ProjectPage() {
               ))}
             </select>
           </label>
-          <button type="submit" disabled={busy || !title.trim()}>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || !title.trim()}>
             <T>Add task</T>
           </button>
         </form>
@@ -425,7 +425,7 @@ export function ProjectPage() {
                 ))}
               </select>
             </label>
-            <button type="submit" disabled={busy || !inviteId}>
+            <button type="submit" aria-busy={busy || undefined} disabled={busy || !inviteId}>
               <T>Invite</T>
             </button>
           </form>

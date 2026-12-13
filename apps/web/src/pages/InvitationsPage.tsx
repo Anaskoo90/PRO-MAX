@@ -119,7 +119,7 @@ export function InvitationsPage() {
             </option>
           ))}
         </select>
-        <button type="submit" disabled={isCreating || !email.trim() || !roleId}>
+        <button type="submit" aria-busy={isCreating || undefined} disabled={isCreating || !email.trim() || !roleId}>
           {isCreating ? tr("Sending…") : tr("Send invitation")}
         </button>
       </form>

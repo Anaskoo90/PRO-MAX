@@ -141,7 +141,7 @@ export function OrderPage() {
                 <T>Notes</T>
                 <textarea value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} maxLength={2000} />
               </label>
-              <button type="submit" disabled={busy}><T>Save order</T></button>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy}><T>Save order</T></button>
               <button type="button" className={styles.secondary} onClick={() => setEditing(null)}><T>Cancel</T></button>
             </form>
           ) : (

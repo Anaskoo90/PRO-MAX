@@ -6,24 +6,19 @@
 .sidebar {
   width: 220px;
   flex-shrink: 0;
-  /* Gloss black with fine ribs, like the badge on the reference shirt. */
-  background-color: #161418;
-  background-image:
-    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 4px),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 40%);
+  background: var(--color-bg-sidebar);
+  border-inline-end: 1px solid var(--color-border-default);
   display: flex;
   flex-direction: column;
   padding: 20px 12px;
 }
 
 .brand {
-  color: var(--color-gold);
-  letter-spacing: 0.04em;
-  font-weight: 600;
-  font-size: 16px;
-  padding: 0 8px 16px;
-  box-shadow: 0 1px 0 rgba(4, 4, 5, 0.2);
-  margin-bottom: 8px;
+  color: var(--color-text-primary);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  padding: 0 10px 16px;
 }
 
 .nav {
@@ -33,26 +28,25 @@
 }
 
 .navLink {
-  padding: 6px 8px;
-  border-radius: 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-small);
   text-decoration: none;
-  color: var(--color-text-muted);
-  font-size: 16px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
 
 .navLink:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text);
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
 }
 
-/* Selected page: violet with a gold edge. */
+/* Selected page: Blue 600 (the spec's "navigation selected"). */
 .navLinkActive,
 .navLinkActive:hover {
-  background: var(--color-surface-selected);
-  color: #ffffff;
-  border-inline-start: 3px solid var(--color-gold);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
 }
 
 .main {
@@ -68,9 +62,8 @@
   justify-content: flex-end;
   gap: 16px;
   padding: 12px 24px;
-  /* A thin red trim under the top bar, like the kit's collar. */
-  border-bottom: 2px solid var(--color-danger);
-  background: rgba(18, 18, 18, 0.6);
+  border-bottom: 1px solid var(--color-border-default);
+  background: var(--color-bg-app);
 }
 
 .userEmail {
@@ -86,4 +79,10 @@
   flex: 1;
   padding: 24px;
   overflow: auto;
+}
+
+.themeSelect {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 13px;
 }

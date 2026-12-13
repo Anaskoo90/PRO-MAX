@@ -188,7 +188,7 @@ export function SchedulePage() {
               <T>To</T>
               <input aria-label="Shift end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
             </label>
-            <button type="submit" disabled={busy || !shiftUser || end <= start}>
+            <button type="submit" aria-busy={busy || undefined} disabled={busy || !shiftUser || end <= start}>
               <T>Add shift</T>
             </button>
           </form>
@@ -212,7 +212,7 @@ export function SchedulePage() {
             <T>Reason</T>
             <input aria-label="Leave reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
           </label>
-          <button type="submit" disabled={busy || !leaveFrom || !leaveTo || leaveTo < leaveFrom}>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || !leaveFrom || !leaveTo || leaveTo < leaveFrom}>
             <T>Request leave</T>
           </button>
         </form>

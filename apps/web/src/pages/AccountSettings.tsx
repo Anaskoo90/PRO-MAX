@@ -145,7 +145,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
           </p>
           {usernameError && <ErrorState message={usernameError} />}
           {usernameSuccess && <p className={styles.success}>{usernameSuccess}</p>}
-          <button type="submit" disabled={isSavingUsername || !username.trim()}>
+          <button type="submit" aria-busy={isSavingUsername || undefined} disabled={isSavingUsername || !username.trim()}>
             {isSavingUsername ? tr("Saving…") : tr("Save username")}
           </button>
         </form>
@@ -177,7 +177,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
               required
             />
           </label>
-          <button type="submit" disabled={isEmailPending || !newEmail.trim() || !emailPassword}>
+          <button type="submit" aria-busy={isEmailPending || undefined} disabled={isEmailPending || !newEmail.trim() || !emailPassword}>
             {isEmailPending ? tr("Sending…") : tr("Send confirmation link")}
           </button>
         </form>
@@ -186,7 +186,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
             <T>Confirmation code from the email</T>
             <input value={emailToken} onChange={(event) => setEmailToken(event.target.value)} autoComplete="off" />
           </label>
-          <button type="submit" disabled={isEmailPending || !emailToken.trim()}>
+          <button type="submit" aria-busy={isEmailPending || undefined} disabled={isEmailPending || !emailToken.trim()}>
             {isEmailPending ? tr("Confirming…") : tr("Confirm new email")}
           </button>
         </form>
@@ -234,7 +234,7 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
           </label>
           {passwordError && <ErrorState message={passwordError} />}
           {passwordSuccess && <p className={styles.success}>{passwordSuccess}</p>}
-          <button type="submit" disabled={isPasswordPending || !currentPassword || !newPassword}>
+          <button type="submit" aria-busy={isPasswordPending || undefined} disabled={isPasswordPending || !currentPassword || !newPassword}>
             {isPasswordPending ? tr("Changing…") : tr("Change password")}
           </button>
         </form>

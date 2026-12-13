@@ -4,6 +4,7 @@ import { api } from "../api/apiClient";
 import { T, tr, useI18n } from "../i18n/I18n";
 import { useAuth } from "../auth/AuthContext";
 import styles from "./AppShell.module.css";
+import { ThemeSelect } from "../theme/ThemeSelect";
 
 const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
   { to: "/", label: "Dashboard", end: true },
@@ -75,6 +76,7 @@ export function AppShell() {
       <div className={styles.main}>
         <header className={styles.topbar}>
           <span className={styles.userEmail}>{user?.email}</span>
+          <ThemeSelect className={styles.themeSelect} />
           <button
             type="button"
             className={styles.logoutButton}

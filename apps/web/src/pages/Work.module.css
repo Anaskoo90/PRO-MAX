@@ -12,8 +12,8 @@
 }
 
 .section {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 16px;
@@ -76,7 +76,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border-default);
   font-size: 14px;
 }
 
@@ -94,15 +94,15 @@
 }
 
 .column {
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
   padding: 10px;
   min-height: 160px;
 }
 
 .column[data-drop-target="true"] {
-  outline: 2px dashed var(--color-accent);
+  outline: 2px dashed var(--color-primary);
   outline-offset: -4px;
 }
 
@@ -117,8 +117,8 @@
 }
 
 .card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: 6px;
   padding: 8px 10px;
   margin-bottom: 8px;
@@ -134,18 +134,28 @@
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 12px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border-default);
 }
 
 .priority_critical {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+  border-color: var(--color-priority-critical);
+  color: var(--color-priority-critical);
 }
 
 .priority_high {
-  border-color: var(--color-warning);
-  color: var(--color-warning);
+  border-color: var(--color-priority-high);
+  color: var(--color-priority-high);
+}
+
+.priority_medium {
+  border-color: var(--color-priority-medium);
+  color: var(--color-priority-medium);
+}
+
+.priority_low {
+  border-color: var(--color-priority-low);
+  color: var(--color-priority-low);
 }
 
 .grid2 {
@@ -164,15 +174,15 @@
 .table td {
   text-align: start;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border-default);
   vertical-align: top;
 }
 
 .notice {
   padding: 10px 12px;
   border-radius: 6px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border-default);
   margin-bottom: 12px;
 }
 
@@ -187,10 +197,10 @@
 
 /* A main action that isn't a form submit (e.g. "Set up board"): Discord's brand button. */
 .button {
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
 }
 
 .button:hover:not(:disabled) {
-  background: var(--color-accent-hover);
+  background: var(--color-primary-hover);
 }

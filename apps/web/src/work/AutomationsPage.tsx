@@ -160,7 +160,7 @@ export function AutomationsPage() {
           Steps (comma-separated)
           <input value={steps} onChange={(e) => setSteps(e.target.value)} />
         </label>
-        <button type="submit" disabled={busy}>
+        <button type="submit" aria-busy={busy || undefined} disabled={busy}>
           <T>Create automation</T>
         </button>
       </form>
@@ -277,7 +277,7 @@ function AddActionForm(props: {
           <input aria-label="Action message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={500} />
         </label>
       )}
-      <button type="submit" disabled={props.busy || (needsUser && !userId)}>
+      <button type="submit" aria-busy={props.busy || undefined} disabled={props.busy || (needsUser && !userId)}>
         <T>Add action</T>
       </button>
     </form>
@@ -334,7 +334,7 @@ function GateSettings(props: {
           {tr("Checklist item")}
           <input aria-label="Checklist item" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} />
         </label>
-        <button type="submit" disabled={props.busy || !label.trim()}>
+        <button type="submit" aria-busy={props.busy || undefined} disabled={props.busy || !label.trim()}>
           {tr("Add item")}
         </button>
       </form>

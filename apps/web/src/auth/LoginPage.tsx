@@ -77,7 +77,7 @@ export function LoginPage() {
             />
           </label>
           {error && <p className={styles.error}>{error}</p>}
-          <button type="submit" disabled={isSubmitting}>
+          <button type="submit" aria-busy={isSubmitting || undefined} disabled={isSubmitting}>
             {isSubmitting ? tr("Verifying…") : tr("Verify")}
           </button>
         </form>
@@ -122,7 +122,7 @@ export function LoginPage() {
             </Link>
           </p>
         )}
-        <button type="submit" disabled={isSubmitting}>
+        <button type="submit" aria-busy={isSubmitting || undefined} disabled={isSubmitting}>
           {isSubmitting ? tr("Signing in…") : tr("Sign in")}
         </button>
         <div className={styles.links}>
