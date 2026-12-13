@@ -107,7 +107,7 @@ export function CommissionsPage() {
                   {isManager && (
                     <button
                       type="button"
-                      className={styles.secondary}
+                      className={`danger ${styles.secondary}`}
                       disabled={busy}
                       onClick={() => void run(() => api.work.deleteCommissionRule(orgId, r.user_id), "Could not remove the rule.")}
                     >

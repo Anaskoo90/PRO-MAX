@@ -381,7 +381,7 @@ export function SettingsPage() {
                             {session.ip_address} · signed in {new Date(session.created_at).toLocaleString(dateLocale())}
                           </p>
                         </div>
-                        <button
+                        <button className="danger"
                           type="button"
                           onClick={() => void handleRevokeSession(session)}
                           disabled={session.is_current || revokingSessionId === session.id}

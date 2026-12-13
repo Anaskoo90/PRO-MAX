@@ -104,7 +104,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                     <button
                       type="button"
                       aria-label={`Remove label ${l.name}`}
-                      className={styles.linkButton}
+                      className={`danger ${styles.linkButton}`}
                       disabled={busy}
                       onClick={() => void run(() => api.work.detachLabel(task.id, l.id), "Could not remove the label.")}
                     >
@@ -181,7 +181,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                     {canManage && (
                       <button
                         type="button"
-                        className={styles.secondary}
+                        className={`danger ${styles.secondary}`}
                         disabled={busy}
                         onClick={() => void run(() => api.work.removeDependency(task.id, b.id), "Could not remove it.")}
                       >
@@ -264,7 +264,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
             ) : (
               <button
                 type="button"
-                className={styles.secondary}
+                className={`danger ${styles.secondary}`}
                 disabled={busy}
                 onClick={() => {
                   if (window.confirm(tr("Archive this task? It leaves the board; you can restore it later."))) {

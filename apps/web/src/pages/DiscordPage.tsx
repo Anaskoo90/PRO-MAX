@@ -231,7 +231,7 @@ export function DiscordPage() {
             <T>In your server, run</T> <code>/guilddesk-setup</code> <T>and enter the code. You need the Manage Server permission.</T>
           </li>
         </ol>
-        <button type="button" onClick={() => void handleCreateCode()} disabled={isBusy}>
+        <button type="button" className="primary" onClick={() => void handleCreateCode()} disabled={isBusy}>
           <T>Create setup code</T>
         </button>
         {setupCode && (
@@ -263,7 +263,7 @@ export function DiscordPage() {
               <div className={styles.row}>
                 <strong>{link.discord_guild_name}</strong>
                 <span className={styles.muted}>Linked {new Date(link.linked_at).toLocaleDateString(dateLocale())}</span>
-                <button type="button" onClick={() => void handleUnlink(link)} disabled={isBusy}>
+                <button className="danger" type="button" onClick={() => void handleUnlink(link)} disabled={isBusy}>
                   <T>Unlink</T>
                 </button>
               </div>

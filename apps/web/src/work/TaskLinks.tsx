@@ -74,7 +74,7 @@ export function TaskLinks({ taskId, orgId, canManage }: { taskId: string; orgId:
               <span>{tr(l.kind === "order" ? "Order" : "Ticket")}: </span>
               {l.title ? <Link to={targetPath(l.kind, l.target_id)}>{l.title}</Link> : <span>{tr("Not available")}</span>}
               {canManage && (
-                <button
+                <button className="danger"
                   type="button"
                   disabled={busy}
                   aria-label={`${tr("Remove link")} ${l.title ?? ""}`}

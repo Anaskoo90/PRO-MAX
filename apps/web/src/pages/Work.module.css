@@ -159,8 +159,8 @@
 }
 
 .priority_high {
-  border-color: #c2410c;
-  color: #c2410c;
+  border-color: var(--color-warning);
+  color: var(--color-warning);
 }
 
 .grid2 {

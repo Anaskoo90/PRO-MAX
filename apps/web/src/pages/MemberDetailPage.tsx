@@ -117,7 +117,7 @@ export function MemberDetailPage() {
               <T>To assign or remove roles for this member, use the</T> <Link to="/roles"><T>Roles</T></Link> <T>page.</T>
             </p>
             {member.id !== user?.id && member.status === "active" && (
-              <button type="button" onClick={() => void changeStatus("suspend")} disabled={isChangingStatus}>
+              <button className="danger" type="button" onClick={() => void changeStatus("suspend")} disabled={isChangingStatus}>
                 <T>Suspend member</T>
               </button>
             )}

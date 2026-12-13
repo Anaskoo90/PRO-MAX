@@ -312,7 +312,7 @@ function GateSettings(props: {
           {props.checklist.map((item) => (
             <li key={item.id}>
               <span>☐ {item.label}</span>
-              <button type="button" className={styles.secondary} disabled={props.busy} onClick={() => props.onDeleteItem(item.id)}>
+              <button type="button" className={`danger ${styles.secondary}`} disabled={props.busy} onClick={() => props.onDeleteItem(item.id)}>
                 {tr("Remove")}
               </button>
             </li>

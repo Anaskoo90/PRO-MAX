@@ -243,7 +243,7 @@ export function TaskPage() {
                   <span>{memberName(orgMembers, a.user_id)}</span>
                   <button
                     type="button"
-                    className={styles.secondary}
+                    className={`danger ${styles.secondary}`}
                     disabled={busy}
                     onClick={() => void run(() => api.work.unassignTask(task.id, a.user_id), "Could not remove the assignee.")}
                   >

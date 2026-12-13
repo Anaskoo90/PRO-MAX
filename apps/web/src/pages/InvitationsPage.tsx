@@ -151,7 +151,7 @@ export function InvitationsPage() {
                 <td>{invitation.status}</td>
                 <td>{new Date(invitation.expires_at).toLocaleDateString(dateLocale())}</td>
                 <td>
-                  <button
+                  <button className="danger"
                     type="button"
                     onClick={() => void handleRevoke(invitation)}
                     disabled={revokingId === invitation.id}
