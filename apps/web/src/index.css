@@ -1,39 +1,39 @@
 /*
- * GuildDesk theme: Discord's own dark theme, colour for colour, so the site and the bot
- * look like one product. Values are Discord's dark-theme tokens:
- *   background-primary #313338 (main area), background-secondary #2b2d31 (sidebar, cards),
- *   background-tertiary #1e1f22 (inputs, page edges), brand #5865f2, text-normal #dbdee1,
- *   header-primary #f2f3f5, text-muted #949ba4, interactive-normal #b5bac1.
+ * GuildDesk theme: deep violet and gloss black, with gold and red accents and off-white text.
+ * Colours sampled from the owner's two reference photos (a violet knit shirt with a black
+ * badge; a white, navy, red and gold football kit):
+ *   violet #340c6d / #25084c, black #262626, off-white #e3e2e2, gold #988162, red #882d32.
  * Every page styles itself with these variables; change a colour here and it changes everywhere.
  */
 :root {
-  --color-bg: #313338;
-  --color-surface: #2b2d31;
-  --color-surface-raised: #383a40;
-  --color-surface-hover: #35373c;
-  --color-surface-selected: #404249;
-  --color-border: #3f4147;
-  --color-border-strong: #4e5058;
-  --color-text: #dbdee1;
-  --color-heading: #f2f3f5;
-  --color-text-muted: #949ba4;
-  --color-interactive: #b5bac1;
-  --color-accent: #5865f2;
-  --color-accent-hover: #4752c4;
-  --color-accent-active: #3c45a5;
-  --color-accent-contrast: #ffffff;
-  --color-link: #00a8fc;
-  --color-input: #1e1f22;
-  --color-button-secondary: #4e5058;
-  --color-button-secondary-hover: #6d6f78;
-  --color-button-secondary-active: #80848e;
-  --color-danger: #da373c;
-  --color-danger-hover: #a12828;
-  --color-danger-text: #f23f43;
-  --color-danger-surface: #3d2427;
-  --color-success: #23a55a;
-  --color-warning: #f0b232;
-  --color-focus: #00a8fc;
+  --color-bg: #25084c;
+  --color-surface: rgba(20, 18, 24, 0.86);
+  --color-surface-raised: #262626;
+  --color-surface-hover: #2e2a36;
+  --color-surface-selected: #340c6d;
+  --color-border: #34303c;
+  --color-border-strong: #4a4454;
+  --color-text: #e3e2e2;
+  --color-heading: #ffffff;
+  --color-text-muted: #b3abc2;
+  --color-interactive: #c9c2d6;
+  --color-accent: #988162;
+  --color-accent-hover: #ab9474;
+  --color-accent-active: #85704f;
+  --color-accent-contrast: #121212;
+  --color-gold: #988162;
+  --color-link: #c7b2f5;
+  --color-input: #121212;
+  --color-button-secondary: #262626;
+  --color-button-secondary-hover: #34303c;
+  --color-button-secondary-active: #423c4c;
+  --color-danger: #882d32;
+  --color-danger-hover: #a23a40;
+  --color-danger-text: #e07a80;
+  --color-danger-surface: #3a1a22;
+  --color-success: #3fa66b;
+  --color-warning: #d9b45a;
+  --color-focus: #988162;
 
   --radius: 8px;
   --radius-small: 3px;
@@ -62,9 +62,19 @@ body {
   font-size: 16px;
   line-height: 1.375;
   color: var(--color-text);
-  background: var(--color-bg);
+  background-color: var(--color-bg);
+  /* Violet knit fabric, like the reference shirt: a soft light fold, a small woven
+   * diamond pattern, and fine fibre grain (generated, no image files). */
+  background-image:
+    radial-gradient(ellipse 110% 80% at 30% 20%, rgba(90, 40, 170, 0.55) 0%, transparent 65%),
+    radial-gradient(ellipse 90% 70% at 85% 95%, rgba(10, 2, 25, 0.6) 0%, transparent 70%),
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.045) 0 1.5px, transparent 1.5px 7px),
+    repeating-linear-gradient(-60deg, rgba(0, 0, 0, 0.16) 0 1.5px, transparent 1.5px 7px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.35 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
+
 
 h1,
 h2,
@@ -86,7 +96,7 @@ a:not([class]):hover {
 }
 
 ::selection {
-  background: rgba(88, 101, 242, 0.45);
+  background: rgba(152, 129, 98, 0.45);
 }
 
 /* Keyboard focus only (Discord's focus ring colour). */
@@ -270,4 +280,10 @@ th {
   * {
     transition: none !important;
   }
+}
+
+/* Page titles in gold, like the lettering on the kit. */
+h1 {
+  color: var(--color-gold);
+  letter-spacing: 0.02em;
 }
