@@ -188,6 +188,7 @@
 /* A main action that isn't a form submit (e.g. "Set up board"): Discord's brand button. */
 .button {
   background: var(--color-accent);
+  color: var(--color-accent-contrast);
 }
 
 .button:hover:not(:disabled) {
