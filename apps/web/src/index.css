@@ -6,8 +6,8 @@
  * Every page styles itself with these variables; change a colour here and it changes everywhere.
  */
 :root {
-  --color-bg: #25084c;
-  --color-surface: rgba(20, 18, 24, 0.86);
+  --color-bg: #1a0538;
+  --color-surface: rgba(16, 14, 20, 0.84);
   --color-surface-raised: #262626;
   --color-surface-hover: #2e2a36;
   --color-surface-selected: #340c6d;
@@ -66,11 +66,11 @@ body {
   /* Violet knit fabric, like the reference shirt: a soft light fold, a small woven
    * diamond pattern, and fine fibre grain (generated, no image files). */
   background-image:
-    radial-gradient(ellipse 110% 80% at 30% 20%, rgba(90, 40, 170, 0.55) 0%, transparent 65%),
-    radial-gradient(ellipse 90% 70% at 85% 95%, rgba(10, 2, 25, 0.6) 0%, transparent 70%),
-    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.045) 0 1.5px, transparent 1.5px 7px),
-    repeating-linear-gradient(-60deg, rgba(0, 0, 0, 0.16) 0 1.5px, transparent 1.5px 7px),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.35 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+    radial-gradient(ellipse 110% 80% at 30% 20%, rgba(70, 25, 140, 0.4) 0%, transparent 65%),
+    radial-gradient(ellipse 100% 80% at 85% 95%, rgba(6, 1, 16, 0.75) 0%, transparent 70%),
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.085) 0 1.5px, transparent 1.5px 6px),
+    repeating-linear-gradient(-60deg, rgba(0, 0, 0, 0.32) 0 1.5px, transparent 1.5px 6px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.6 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
