@@ -378,6 +378,25 @@ class ApiClient:
             return TicketResult(ok=False, error_message=self._error_message(response))
         return TicketResult(ok=True, ticket=self._ticket_from_data(response.json()["data"]))
 
+    async def resolve_ticket(self, *, ticket_id: str, resolved_by_discord_user_id: str) -> TicketResult:
+        """POST /api/v1/discord/tickets/{id}/resolve — mark solved; the channel stays open."""
+        return await self._ticket_action(
+            f"/api/v1/discord/tickets/{ticket_id}/resolve", {"resolved_by_discord_user_id": resolved_by_discord_user_id}
+        )
+
+    async def reopen_ticket(self, *, ticket_id: str) -> TicketResult:
+        """POST /api/v1/discord/tickets/{id}/reopen — undo a resolve."""
+        return await self._ticket_action(f"/api/v1/discord/tickets/{ticket_id}/reopen", None)
+
+    async def _ticket_action(self, path: str, body: dict | None) -> TicketResult:
+        try:
+            response = await self._http.post(path, json=body, headers=self._bot_headers)
+        except httpx.HTTPError:
+            return TicketResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return TicketResult(ok=False, error_message=self._error_message(response))
+        return TicketResult(ok=True, ticket=self._ticket_from_data(response.json()["data"]))
+
     async def close_ticket(self, *, ticket_id: str, closed_by_discord_user_id: str) -> TicketResult:
         try:
             response = await self._http.post(

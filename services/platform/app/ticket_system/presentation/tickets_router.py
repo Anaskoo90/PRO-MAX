@@ -54,6 +54,8 @@ def _to_response(dto) -> TicketResponse:
         claimed_by_discord_user_id=dto.claimed_by_discord_user_id, claimed_by_user_id=dto.claimed_by_user_id,
         closed_at=dto.closed_at, closed_by_discord_user_id=dto.closed_by_discord_user_id,
         closed_by_user_id=dto.closed_by_user_id, created_at=dto.created_at,
+        resolved_at=dto.resolved_at, resolved_by_discord_user_id=dto.resolved_by_discord_user_id,
+        resolved_by_user_id=dto.resolved_by_user_id,
     )
 
 
@@ -345,6 +347,41 @@ async def close_ticket(
     actor = TicketActor(user_id=claims.subject_user_id)
     ticket = await service.close_ticket(
         org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id), actor=actor,
+    )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.post(
+    "/organizations/{org_id}/tickets/{ticket_id}/resolve", response_model=DataResponse[TicketResponse],
+)
+async def resolve_ticket(
+    org_id: str,
+    ticket_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[TicketResponse]:
+    """Mark the ticket solved (from open or claimed); its channel stays open for the customer."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    ticket = await service.resolve_ticket(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
+        actor=TicketActor(user_id=claims.subject_user_id),
+    )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.post(
+    "/organizations/{org_id}/tickets/{ticket_id}/reopen", response_model=DataResponse[TicketResponse],
+)
+async def reopen_ticket(
+    org_id: str,
+    ticket_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[TicketResponse]:
+    """Undo a resolve: back to claimed if someone holds it, else open."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    ticket = await service.reopen_ticket(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
     )
     return DataResponse(data=_to_response(ticket))
 

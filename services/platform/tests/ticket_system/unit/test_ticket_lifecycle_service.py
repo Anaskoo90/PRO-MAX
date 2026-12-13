@@ -661,3 +661,20 @@ async def test_bot_cannot_access_a_ticket_after_its_guild_is_relinked(context) -
             ticket_id=ticket.id,
             claimant=TicketActor(discord_user_id="777"),
         )
+
+
+async def test_resolve_and_reopen_through_the_service_write_audit_records(context) -> None:
+    uow, org_id, actor_id = context
+    service = _make_service(uow)
+    ticket = await service.create_ticket(
+        org_id=org_id, actor_user_id=actor_id, discord_guild_id="111", discord_channel_id="222",
+        title="Need help", opener=TicketActor(discord_user_id="333"),
+    )
+    resolved = await service.resolve_ticket(
+        org_id=org_id, actor_user_id=actor_id, ticket_id=ticket.id, actor=TicketActor(user_id=actor_id),
+    )
+    assert resolved.status == "resolved" and resolved.resolved_by_user_id == actor_id
+    reopened = await service.reopen_ticket(org_id=org_id, actor_user_id=actor_id, ticket_id=ticket.id)
+    assert reopened.status == "open" and reopened.resolved_at is None
+    actions = [r.action for r in uow.audit_logs.records]
+    assert "ticket_resolved" in actions and "ticket_reopened" in actions

@@ -135,7 +135,7 @@ class SqlAlchemyTicketRepository:
         conditions = [
             TicketOrmModel.org_id == org_id,
             TicketOrmModel.discord_guild_id == discord_guild_id,
-            TicketOrmModel.status.in_(("open", "claimed")),
+            TicketOrmModel.status.in_(("open", "claimed", "resolved")),
         ]
         if after_id is not None:
             conditions.append(TicketOrmModel.id > after_id)

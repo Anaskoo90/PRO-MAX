@@ -31,8 +31,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 # Widened in Phase 1B (migration 0009) to add 'claimed' — same incremental
 # discipline as every other addition in this context (see entities.py's
 # module docstring).
-_TICKET_STATUS_CHECK = "status IN ('open','claimed','closed')"
-_ACTIVE_TICKET_STATUSES = "status IN ('open','claimed')"
+_TICKET_STATUS_CHECK = "status IN ('open','claimed','resolved','closed')"
+_ACTIVE_TICKET_STATUSES = "status IN ('open','claimed','resolved')"
 
 
 class TicketSystemBase(DeclarativeBase):
@@ -86,6 +86,9 @@ class TicketOrmModel(TicketSystemBase):
     closed_at: Mapped[datetime | None] = mapped_column(nullable=True)
     closed_by_discord_user_id: Mapped[str | None] = mapped_column(String, nullable=True)
     closed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    resolved_by_discord_user_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    resolved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))

@@ -29,6 +29,8 @@ from app.platform_core.shared_kernel.utils import new_uuid7, utcnow
 from app.ticket_system.domain.events import (
     TicketClaimed,
     TicketClosed,
+    TicketReopened,
+    TicketResolved,
     TicketOpened,
     TicketTransferred,
     TicketUnclaimed,
@@ -40,6 +42,9 @@ from app.ticket_system.domain.value_objects import TicketActor
 class TicketStatus(StrEnum):
     OPEN = "open"
     CLAIMED = "claimed"
+    # Staff marked it solved; the channel stays open so the customer can confirm. From here a
+    # ticket is closed, or reopened (back to claimed if someone had it, else open).
+    RESOLVED = "resolved"
     CLOSED = "closed"
 
 
@@ -197,6 +202,9 @@ class Ticket(EventRecordingMixin):
         closed_by_discord_user_id: str | None = None,
         closed_by_user_id: UserId | None = None,
         created_at: datetime | None = None,
+        resolved_at: datetime | None = None,
+        resolved_by_discord_user_id: str | None = None,
+        resolved_by_user_id: UserId | None = None,
         version: int = 1,
     ) -> None:
         super().__init__()
@@ -215,6 +223,9 @@ class Ticket(EventRecordingMixin):
         self.closed_at = closed_at
         self.closed_by_discord_user_id = closed_by_discord_user_id
         self.closed_by_user_id = closed_by_user_id
+        self.resolved_at = resolved_at
+        self.resolved_by_discord_user_id = resolved_by_discord_user_id
+        self.resolved_by_user_id = resolved_by_user_id
         # Phase 2A: needed for the dashboard's sort-by/display-creation-date
         # requirement — not generic bookkeeping, an actual, present need
         # (same reasoning GuildLink.linked_at / Session.created_at already
@@ -299,6 +310,27 @@ class Ticket(EventRecordingMixin):
                 aggregate_id=self.id, org_id=self.org_id, claimed_by_discord_user_id=new_claimant.discord_user_id,
             )
         )
+
+    def resolve(self, *, actor: TicketActor) -> None:
+        """Mark solved. Allowed from open or claimed; the claimant (if any) is kept."""
+        if self.status not in (TicketStatus.OPEN, TicketStatus.CLAIMED):
+            raise InvalidTicketTransitionError(self.status.value, TicketStatus.RESOLVED.value)
+        self.status = TicketStatus.RESOLVED
+        self.resolved_at = utcnow()
+        self.resolved_by_discord_user_id = actor.discord_user_id
+        self.resolved_by_user_id = actor.user_id
+        self.record_event(TicketResolved(aggregate_id=self.id, org_id=self.org_id))
+
+    def reopen(self) -> None:
+        """Undo a resolve: back to claimed if someone still holds it, else open."""
+        if self.status != TicketStatus.RESOLVED:
+            raise InvalidTicketTransitionError(self.status.value, TicketStatus.OPEN.value)
+        has_claimant = bool(self.claimed_by_discord_user_id or self.claimed_by_user_id)
+        self.status = TicketStatus.CLAIMED if has_claimant else TicketStatus.OPEN
+        self.resolved_at = None
+        self.resolved_by_discord_user_id = None
+        self.resolved_by_user_id = None
+        self.record_event(TicketReopened(aggregate_id=self.id, org_id=self.org_id))
 
     def close(self, *, actor: TicketActor) -> None:
         if self.status == TicketStatus.CLOSED:

@@ -94,6 +94,9 @@ class TicketResponse(BaseModel):
     closed_by_discord_user_id: str | None
     closed_by_user_id: UUID | None
     created_at: datetime
+    resolved_at: datetime | None = None
+    resolved_by_discord_user_id: str | None = None
+    resolved_by_user_id: UUID | None = None
 
 
 class TicketMessageResponse(BaseModel):
@@ -162,6 +165,10 @@ class ClaimTicketViaBotRequest(BaseModel):
 
 class TransferTicketViaBotRequest(BaseModel):
     new_claimant_discord_user_id: str = Field(min_length=1, max_length=64)
+
+
+class ResolveTicketViaBotRequest(BaseModel):
+    resolved_by_discord_user_id: str = Field(min_length=1, max_length=64)
 
 
 class CloseTicketViaBotRequest(BaseModel):

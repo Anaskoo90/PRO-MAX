@@ -169,3 +169,56 @@ def test_transfer_rejects_a_closed_ticket() -> None:
 
     with pytest.raises(InvalidTicketTransitionError):
         ticket.transfer(new_claimant=TicketActor(discord_user_id="888"))
+
+
+def test_resolve_keeps_the_claimant_and_reopen_returns_to_claimed() -> None:
+    from app.ticket_system.domain.events import TicketReopened, TicketResolved
+
+    ticket = _ticket()
+    ticket.claim(claimant=TicketActor(discord_user_id="777"))
+    ticket.pull_domain_events()
+
+    ticket.resolve(actor=TicketActor(discord_user_id="777"))
+    assert ticket.status == TicketStatus.RESOLVED
+    assert ticket.resolved_by_discord_user_id == "777" and ticket.resolved_at is not None
+    assert ticket.claimed_by_discord_user_id == "777"
+    assert isinstance(ticket.pull_domain_events()[0], TicketResolved)
+
+    ticket.reopen()
+    assert ticket.status == TicketStatus.CLAIMED
+    assert ticket.resolved_at is None and ticket.resolved_by_discord_user_id is None
+    assert isinstance(ticket.pull_domain_events()[0], TicketReopened)
+
+
+def test_an_unclaimed_resolved_ticket_reopens_as_open_and_can_then_be_closed() -> None:
+    ticket = _ticket()
+    ticket.resolve(actor=TicketActor(discord_user_id="777"))
+    ticket.reopen()
+    assert ticket.status == TicketStatus.OPEN
+    ticket.resolve(actor=TicketActor(discord_user_id="777"))
+    ticket.close(actor=TicketActor(discord_user_id="777"))
+    assert ticket.status == TicketStatus.CLOSED
+
+
+def test_resolved_tickets_refuse_claim_unclaim_transfer_and_a_second_resolve() -> None:
+    ticket = _ticket()
+    ticket.resolve(actor=TicketActor(discord_user_id="777"))
+    for action in (
+        lambda: ticket.claim(claimant=TicketActor(discord_user_id="1")),
+        lambda: ticket.unclaim(),
+        lambda: ticket.transfer(new_claimant=TicketActor(discord_user_id="2")),
+        lambda: ticket.resolve(actor=TicketActor(discord_user_id="3")),
+    ):
+        with pytest.raises(InvalidTicketTransitionError):
+            action()
+
+
+def test_closed_and_open_tickets_cannot_be_reopened_and_closed_cannot_be_resolved() -> None:
+    ticket = _ticket()
+    with pytest.raises(InvalidTicketTransitionError):
+        ticket.reopen()
+    ticket.close(actor=TicketActor(discord_user_id="777"))
+    with pytest.raises(InvalidTicketTransitionError):
+        ticket.resolve(actor=TicketActor(discord_user_id="777"))
+    with pytest.raises(InvalidTicketTransitionError):
+        ticket.reopen()

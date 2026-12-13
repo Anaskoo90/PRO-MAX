@@ -25,6 +25,9 @@ class TicketDTO:
     closed_by_discord_user_id: str | None
     closed_by_user_id: UUID | None
     created_at: datetime
+    resolved_at: datetime | None = None
+    resolved_by_discord_user_id: str | None = None
+    resolved_by_user_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

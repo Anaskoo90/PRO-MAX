@@ -350,6 +350,47 @@ class TicketControlView(discord.ui.View):
             ephemeral=True,
         )
 
+    @discord.ui.button(label="Resolve", style=discord.ButtonStyle.success, custom_id="ticket_control:resolve", row=1)
+    async def resolve(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        ticket = await self._resolve_ticket(interaction)
+        if ticket is None:
+            return
+        if not await self._assert_staff(interaction, category_id=ticket.category_id):
+            return
+        await report_names(getattr(self._bot, "name_reporter", None), interaction.guild, interaction.user)
+        result = await self._bot.api_client.resolve_ticket(
+            ticket_id=ticket.id, resolved_by_discord_user_id=str(interaction.user.id)
+        )
+        if not result.ok:
+            await interaction.response.send_message(
+                embed=build_error_embed(title="Resolve failed", description=result.error_message or "Unknown error"),
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message(
+            embed=build_status_embed(
+                title="Ticket resolved", healthy=True,
+                description="Marked as solved. Reply here if you still need help; staff can reopen or close it.",
+            ),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @discord.ui.button(label="Reopen", style=discord.ButtonStyle.secondary, custom_id="ticket_control:reopen", row=1)
+    async def reopen(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        ticket = await self._resolve_ticket(interaction)
+        if ticket is None:
+            return
+        if not await self._assert_staff(interaction, category_id=ticket.category_id):
+            return
+        result = await self._bot.api_client.reopen_ticket(ticket_id=ticket.id)
+        if not result.ok:
+            await interaction.response.send_message(
+                embed=build_error_embed(title="Reopen failed", description=result.error_message or "Unknown error"),
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message("↩️ Ticket reopened.")
+
     @discord.ui.button(label="Close", style=discord.ButtonStyle.danger, custom_id="ticket_control:close")
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         ticket = await self._resolve_ticket(interaction)

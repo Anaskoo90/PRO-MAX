@@ -302,3 +302,20 @@ async def test_remember_member_names_puts_the_names() -> None:
     assert await _client(handler).remember_member_names(discord_guild_id="111", names={"5": "Mo"}) is True
     assert await _client(lambda r: httpx.Response(422, json={})).remember_member_names(
         discord_guild_id="111", names={"5": "Mo"}) is False
+
+
+async def test_resolve_and_reopen_call_the_bot_endpoints() -> None:
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.content))
+        return httpx.Response(200, json={"data": {
+            "id": "t1", "org_id": "o", "discord_guild_id": "g", "ticket_number": 1, "discord_channel_id": "c",
+            "title": "x", "status": "resolved", "category_id": None, "opener_discord_user_id": "1",
+            "claimed_by_discord_user_id": None, "created_at": "2026-12-13T00:00:00Z"}})
+
+    client = _client(handler)
+    assert (await client.resolve_ticket(ticket_id="t1", resolved_by_discord_user_id="9")).ok
+    assert (await client.reopen_ticket(ticket_id="t1")).ok
+    assert seen[0][0] == "/api/v1/discord/tickets/t1/resolve" and b'"resolved_by_discord_user_id"' in seen[0][1]
+    assert seen[1][0] == "/api/v1/discord/tickets/t1/reopen"

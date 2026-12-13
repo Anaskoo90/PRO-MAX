@@ -43,6 +43,8 @@ def _to_dto(ticket: Ticket) -> TicketDTO:
         claimed_by_user_id=ticket.claimed_by_user_id, closed_at=ticket.closed_at,
         closed_by_discord_user_id=ticket.closed_by_discord_user_id, closed_by_user_id=ticket.closed_by_user_id,
         created_at=ticket.created_at,
+        resolved_at=ticket.resolved_at, resolved_by_discord_user_id=ticket.resolved_by_discord_user_id,
+        resolved_by_user_id=ticket.resolved_by_user_id,
     )
 
 
@@ -118,6 +120,23 @@ class TicketLifecycleService:
         return await self._transfer(
             ticket_id=ticket_id, org_id=org_id, new_claimant=new_claimant, actor_user_id=actor_user_id,
         )
+
+    async def resolve_ticket(
+        self, *, org_id: OrgId, actor_user_id: UserId, ticket_id: EntityId, actor: TicketActor,
+    ) -> TicketDTO:
+        # A staff action, like claim and close.
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="claim")
+        return await self._resolve(ticket_id=ticket_id, org_id=org_id, actor=actor, actor_user_id=actor_user_id)
+
+    async def reopen_ticket(self, *, org_id: OrgId, actor_user_id: UserId, ticket_id: EntityId) -> TicketDTO:
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="claim")
+        return await self._reopen(ticket_id=ticket_id, org_id=org_id, actor_user_id=actor_user_id)
+
+    async def resolve_ticket_from_bot(self, *, ticket_id: EntityId, actor: TicketActor) -> TicketDTO:
+        return await self._resolve(ticket_id=ticket_id, org_id=None, actor=actor, actor_user_id=None)
+
+    async def reopen_ticket_from_bot(self, *, ticket_id: EntityId) -> TicketDTO:
+        return await self._reopen(ticket_id=ticket_id, org_id=None, actor_user_id=None)
 
     async def get(self, *, org_id: OrgId, actor_user_id: UserId, ticket_id: EntityId) -> TicketDTO:
         await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")
@@ -318,6 +337,53 @@ class TicketLifecycleService:
             await uow.audit_logs.add(
                 TicketAuditLogRecord.create(
                     org_id=ticket.org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="ticket_unclaimed",
+                    actor_user_id=actor_user_id, resource_type="ticket", resource_id=str(ticket.id),
+                )
+            )
+            await append_domain_events_to_outbox(uow.outbox, events, org_id=ticket.org_id)
+            await uow.commit()
+            await self._dispatcher.dispatch_all(events)
+            return _to_dto(ticket)
+
+    async def _resolve(
+        self, *, ticket_id: EntityId, org_id: OrgId | None, actor: TicketActor, actor_user_id: UserId | None,
+    ) -> TicketDTO:
+        async with self._uow_factory() as uow:
+            ticket = await uow.tickets.get_by_id(ticket_id)
+            if ticket is None or (org_id is not None and ticket.org_id != org_id):
+                raise TicketNotFoundError(ticket_id)
+            if org_id is None:
+                await self._assert_bot_ticket_still_accessible(ticket)
+            ticket.resolve(actor=actor)
+            await uow.tickets.update(ticket)
+            events = ticket.pull_domain_events()
+            await uow.audit_logs.add(
+                TicketAuditLogRecord.create(
+                    org_id=ticket.org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="ticket_resolved",
+                    actor_user_id=actor_user_id, resource_type="ticket", resource_id=str(ticket.id),
+                    metadata={"resolved_by_discord_user_id": actor.discord_user_id},
+                )
+            )
+            await append_domain_events_to_outbox(uow.outbox, events, org_id=ticket.org_id)
+            await uow.commit()
+            await self._dispatcher.dispatch_all(events)
+            return _to_dto(ticket)
+
+    async def _reopen(
+        self, *, ticket_id: EntityId, org_id: OrgId | None, actor_user_id: UserId | None,
+    ) -> TicketDTO:
+        async with self._uow_factory() as uow:
+            ticket = await uow.tickets.get_by_id(ticket_id)
+            if ticket is None or (org_id is not None and ticket.org_id != org_id):
+                raise TicketNotFoundError(ticket_id)
+            if org_id is None:
+                await self._assert_bot_ticket_still_accessible(ticket)
+            ticket.reopen()
+            await uow.tickets.update(ticket)
+            events = ticket.pull_domain_events()
+            await uow.audit_logs.add(
+                TicketAuditLogRecord.create(
+                    org_id=ticket.org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="ticket_reopened",
                     actor_user_id=actor_user_id, resource_type="ticket", resource_id=str(ticket.id),
                 )
             )
