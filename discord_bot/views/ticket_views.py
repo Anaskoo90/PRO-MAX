@@ -94,12 +94,29 @@ class TicketFormModal(discord.ui.Modal):
                 name=f"{self._category.name}-{interaction.user.name}"[:100], category=category_channel,
                 overwrites=overwrites,
             )
+        except discord.Forbidden:
+            # Seen on a real server: the ticket category was private and the bot wasn't in it.
+            where = f"**{category_channel.name}**" if category_channel is not None else "the ticket category"
+            await interaction.followup.send(
+                embed=build_error_embed(
+                    title="Could not open ticket",
+                    description=(
+                        f"I don't have access to {where}. A server admin needs to add the bot to that "
+                        "category (Edit Category → Permissions → Add members or roles) and make sure it "
+                        "has Manage Channels."
+                    ),
+                ),
+                ephemeral=True,
+            )
+            _logger.warning("ticket_channel_creation_forbidden", extra={"category_id": self._category.id})
+            return
         except discord.HTTPException:
             await interaction.followup.send(
                 embed=build_error_embed(
                     title="Could not open ticket",
                     description="Discord wouldn't let me create a channel for this ticket. Please tell a staff member.",
-                )
+                ),
+                ephemeral=True,
             )
             _logger.warning("ticket_channel_creation_failed", exc_info=True)
             return
