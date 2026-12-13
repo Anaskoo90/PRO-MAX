@@ -382,3 +382,26 @@ async def test_transfer_select_view_calls_transfer_ticket() -> None:
 
     bot.api_client.transfer_ticket.assert_awaited_once_with(ticket_id="ticket-1", new_claimant_discord_user_id="888")
     interaction.response.edit_message.assert_awaited_once()
+
+
+async def test_form_modal_explains_when_the_bot_cannot_see_the_ticket_category() -> None:
+    """Seen on a real server: a private category the bot isn't in. The person is told what to
+    change instead of a generic error."""
+    bot = _bot()
+    category = TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10")
+    modal = TicketFormModal(bot=bot, category=category)
+    modal.description._value = "Help"
+    interaction = _interaction()
+    category_channel = MagicMock()
+    category_channel.name = "OPEN TICKETS"
+    interaction.guild.get_channel.return_value = category_channel
+    interaction.guild.create_text_channel = AsyncMock(
+        side_effect=discord.Forbidden(MagicMock(status=403), "Missing Access")
+    )
+
+    await modal.on_submit(interaction)
+
+    embed = interaction.followup.send.call_args.kwargs["embed"]
+    assert "OPEN TICKETS" in embed.description and "Add members or roles" in embed.description
+    assert interaction.followup.send.call_args.kwargs["ephemeral"] is True
+    bot.api_client.create_ticket.assert_not_awaited()
