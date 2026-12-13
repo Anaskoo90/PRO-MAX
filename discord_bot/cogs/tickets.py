@@ -86,15 +86,17 @@ class TicketsCog(commands.Cog):
             )
             return
 
+        # Answer within Discord's 3-second window first; the API call and the post can take longer.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         result = await self.bot.api_client.list_ticket_categories(discord_guild_id=str(interaction.guild.id))
         if not result.ok:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 embed=build_error_embed(title="Could not load categories", description=result.error_message or "Unknown error"),
                 ephemeral=True,
             )
             return
         if not result.categories:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 embed=build_error_embed(
                     title="No ticket categories configured",
                     description="Run `/ticket-category-create` first to add at least one category.",
@@ -106,8 +108,28 @@ class TicketsCog(commands.Cog):
         embed = build_status_embed(
             title="Need help?", healthy=True, description="Click a button below to open a ticket.",
         )
-        await interaction.channel.send(embed=embed, view=TicketPanelView(bot=self.bot, categories=result.categories))
-        await interaction.response.send_message("Panel posted.", ephemeral=True)
+        try:
+            await interaction.channel.send(embed=embed, view=TicketPanelView(bot=self.bot, categories=result.categories))
+        except discord.Forbidden:
+            await interaction.followup.send(
+                embed=build_error_embed(
+                    title="I can't post in this channel",
+                    description=(
+                        "Give the bot **View Channel** and **Send Messages** here "
+                        "(channel settings → Permissions), or run this in another channel."
+                    ),
+                ),
+                ephemeral=True,
+            )
+            return
+        except discord.HTTPException:
+            _logger.warning("ticket_panel_post_failed", exc_info=True)
+            await interaction.followup.send(
+                embed=build_error_embed(title="Could not post the panel", description="Discord refused the message. Try again."),
+                ephemeral=True,
+            )
+            return
+        await interaction.followup.send("Panel posted.", ephemeral=True)
 
 
 async def setup(bot: GuildDeskBot) -> None:

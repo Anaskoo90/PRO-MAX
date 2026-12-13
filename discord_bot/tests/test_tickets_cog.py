@@ -47,6 +47,7 @@ def _interaction(*, guild_id: int = 111) -> discord.Interaction:
     interaction.guild.id = guild_id
     interaction.user = MagicMock(spec=discord.Member)
     interaction.response = AsyncMock()
+    interaction.followup = AsyncMock()
     interaction.channel = MagicMock()
     interaction.channel.send = AsyncMock()
     return interaction
@@ -107,7 +108,8 @@ async def test_panel_post_rejects_when_no_categories_exist() -> None:
         await cog.ticket_panel_post.callback(cog, interaction)
 
     interaction.channel.send.assert_not_awaited()
-    interaction.response.send_message.assert_awaited_once()
+    interaction.response.defer.assert_awaited_once()
+    interaction.followup.send.assert_awaited_once()
 
 
 async def test_panel_post_sends_the_panel_when_categories_exist() -> None:
@@ -121,8 +123,28 @@ async def test_panel_post_sends_the_panel_when_categories_exist() -> None:
     with patch("discord_bot.cogs.tickets.has_manage_guild_permission", return_value=True):
         await cog.ticket_panel_post.callback(cog, interaction)
 
+    interaction.response.defer.assert_awaited_once()  # answered within Discord's 3 seconds
     interaction.channel.send.assert_awaited_once()
-    interaction.response.send_message.assert_awaited_once()
+    assert interaction.followup.send.call_args.args[0] == "Panel posted."
+
+
+async def test_panel_post_explains_when_the_bot_cannot_post_in_the_channel() -> None:
+    """A private channel the bot isn't in used to end in Discord's "The application did not
+    respond"; now the person is told what to change."""
+    bot = _bot()
+    bot.api_client.list_ticket_categories.return_value = TicketCategoriesResult(
+        ok=True, categories=[TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10")]
+    )
+    cog = TicketsCog(bot)
+    interaction = _interaction()
+    interaction.channel.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "Missing Access"))
+
+    with patch("discord_bot.cogs.tickets.has_manage_guild_permission", return_value=True):
+        await cog.ticket_panel_post.callback(cog, interaction)
+
+    embed = interaction.followup.send.call_args.kwargs["embed"]
+    assert embed.title == "I can't post in this channel"
+    assert interaction.followup.send.call_args.kwargs["ephemeral"] is True
 
 
 async def test_human_ticket_channel_message_is_archived() -> None:
