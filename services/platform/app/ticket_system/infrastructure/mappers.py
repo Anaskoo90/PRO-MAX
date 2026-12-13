@@ -37,6 +37,9 @@ def ticket_to_domain(row: TicketOrmModel) -> Ticket:
         closed_at=row.closed_at,
         closed_by_discord_user_id=row.closed_by_discord_user_id,
         closed_by_user_id=UserId(row.closed_by_user_id) if row.closed_by_user_id else None,
+        resolved_at=row.resolved_at,
+        resolved_by_discord_user_id=row.resolved_by_discord_user_id,
+        resolved_by_user_id=UserId(row.resolved_by_user_id) if row.resolved_by_user_id else None,
         created_at=row.created_at,
         version=row.version,
     )
@@ -58,6 +61,9 @@ def ticket_to_orm(entity: Ticket, row: TicketOrmModel | None = None) -> TicketOr
     row.closed_at = entity.closed_at
     row.closed_by_discord_user_id = entity.closed_by_discord_user_id
     row.closed_by_user_id = entity.closed_by_user_id
+    row.resolved_at = entity.resolved_at
+    row.resolved_by_discord_user_id = entity.resolved_by_discord_user_id
+    row.resolved_by_user_id = entity.resolved_by_user_id
     row.created_at = entity.created_at
     return row
 

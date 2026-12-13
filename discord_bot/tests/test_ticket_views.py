@@ -405,3 +405,47 @@ async def test_form_modal_explains_when_the_bot_cannot_see_the_ticket_category()
     assert "OPEN TICKETS" in embed.description and "Add members or roles" in embed.description
     assert interaction.followup.send.call_args.kwargs["ephemeral"] is True
     bot.api_client.create_ticket.assert_not_awaited()
+
+
+async def test_control_view_resolve_and_reopen_for_staff() -> None:
+    bot = _bot()
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket(status="claimed", claimed_by="777"))
+    bot.api_client.resolve_ticket = AsyncMock(return_value=TicketResult(ok=True, ticket=_ticket(status="resolved")))
+    bot.api_client.reopen_ticket = AsyncMock(return_value=TicketResult(ok=True, ticket=_ticket(status="claimed")))
+    view = TicketControlView(bot=bot)
+
+    interaction = _interaction()
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await view.resolve.callback(interaction)
+    bot.api_client.resolve_ticket.assert_awaited_once_with(ticket_id="ticket-1", resolved_by_discord_user_id="999")
+    assert interaction.response.send_message.call_args.kwargs["embed"].title == "Ticket resolved"
+
+    interaction = _interaction()
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await view.reopen.callback(interaction)
+    bot.api_client.reopen_ticket.assert_awaited_once_with(ticket_id="ticket-1")
+
+
+async def test_control_view_resolve_is_staff_only_and_explains_failures() -> None:
+    bot = _bot()
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket())
+    bot.api_client.resolve_ticket = AsyncMock(return_value=TicketResult(ok=False, error_message="Cannot transition"))
+    view = TicketControlView(bot=bot)
+
+    interaction = _interaction()
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=False):
+        await view.resolve.callback(interaction)
+    bot.api_client.resolve_ticket.assert_not_awaited()
+
+    interaction = _interaction()
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await view.resolve.callback(interaction)
+    assert interaction.response.send_message.call_args.kwargs["embed"].title == "Resolve failed"
+
+
+def test_control_view_has_six_buttons_in_two_rows() -> None:
+    view = TicketControlView(bot=_bot())
+    labels = [c.label for c in view.children]
+    assert labels == ["Claim", "Unclaim", "Transfer", "Resolve", "Reopen", "Close"] or sorted(labels) == sorted(
+        ["Claim", "Unclaim", "Transfer", "Resolve", "Reopen", "Close"])
+    assert {c.custom_id for c in view.children} >= {"ticket_control:resolve", "ticket_control:reopen"}

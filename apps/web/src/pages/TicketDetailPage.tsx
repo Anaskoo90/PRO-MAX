@@ -90,8 +90,8 @@ function AttachmentRow({ orgId, attachment, names }: { orgId: string; attachment
 
 /**
  * /tickets/:ticketId — a ticket's details, its whole conversation (as archived from Discord,
- * oldest first) and its attachments. Read-only: tickets are claimed, transferred and closed in
- * Discord, where the bot keeps the channel and the archive in step.
+ * oldest first) and its attachments. Staff can mark it resolved or reopen it here; claiming,
+ * transferring and closing happen in Discord, where the bot keeps the channel and the archive in step.
  */
 export function TicketDetailPage() {
   const { user } = useAuth();
@@ -105,6 +105,22 @@ export function TicketDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [reloadToken, setReloadToken] = useState(0);
   const [names, setNames] = useState<Names>({});
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function runAction(action: "resolve" | "reopen") {
+    if (!orgId || !ticketId) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const updated = await api.ticketDetail[action](orgId, ticketId);
+      setTicket(updated);
+    } catch (err: unknown) {
+      setActionError(err instanceof ApiRequestError ? err.message : "Could not update this ticket.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!orgId || !ticketId) return;
@@ -126,6 +142,7 @@ export function TicketDetailPage() {
           ticketResult.opener_discord_user_id,
           ticketResult.claimed_by_discord_user_id,
           ticketResult.closed_by_discord_user_id,
+          ticketResult.resolved_by_discord_user_id ?? null,
           ...messageResult.map((m) => m.author_discord_user_id),
           ...attachmentResult.map((a) => a.uploaded_by_discord_user_id),
         ].filter((id): id is string => Boolean(id));
@@ -177,6 +194,19 @@ export function TicketDetailPage() {
               <dt><T>Status</T></dt>
               <dd>
                 <StatusBadge status={ticket.status} />
+                {(ticket.status === "open" || ticket.status === "claimed") && (
+                  <button type="button" className="primary" aria-busy={busy} disabled={busy}
+                    style={{ marginInlineStart: "0.75rem" }} onClick={() => void runAction("resolve")}>
+                    <T>Mark resolved</T>
+                  </button>
+                )}
+                {ticket.status === "resolved" && (
+                  <button type="button" aria-busy={busy} disabled={busy}
+                    style={{ marginInlineStart: "0.75rem" }} onClick={() => void runAction("reopen")}>
+                    <T>Reopen</T>
+                  </button>
+                )}
+                {actionError && <p role="alert"><T>{actionError}</T></p>}
               </dd>
               <dt><T>Opened by</T></dt>
               <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id, names)}</dd>
@@ -188,6 +218,15 @@ export function TicketDetailPage() {
               </dd>
               <dt><T>Opened</T></dt>
               <dd>{new Date(ticket.created_at).toLocaleString(dateLocale())}</dd>
+              {ticket.resolved_at && (
+                <>
+                  <dt><T>Resolved</T></dt>
+                  <dd>
+                    {new Date(ticket.resolved_at).toLocaleString(dateLocale())} by{" "}
+                    {who(ticket.resolved_by_discord_user_id ?? null, ticket.resolved_by_user_id ?? null, names)}
+                  </dd>
+                </>
+              )}
               {ticket.closed_at && (
                 <>
                   <dt><T>Closed</T></dt>

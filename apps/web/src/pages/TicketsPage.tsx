@@ -11,7 +11,7 @@ import { T, dateLocale } from "../i18n/I18n";
 
 const PAGE_SIZE = 20;
 
-const STATUS_OPTIONS = ["all", "open", "claimed", "closed"] as const;
+const STATUS_OPTIONS = ["all", "open", "claimed", "resolved", "closed"] as const;
 type StatusFilter = (typeof STATUS_OPTIONS)[number];
 
 const SORT_OPTIONS: { label: string; value: string }[] = [

@@ -19,6 +19,8 @@ vi.mock("../../api/apiClient", () => ({
       listAttachments: vi.fn(),
       downloadAttachment: vi.fn(),
       discordNames: vi.fn(),
+      resolve: vi.fn(),
+      reopen: vi.fn(),
     },
     // The ticket's Orders section (orders/TicketOrders.tsx).
     organizations: { searchMembers: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 100, total_pages: 1 }) },
@@ -72,6 +74,30 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("lets staff mark a ticket resolved and reopen it", async () => {
+    const resolvedAt = "2026-12-13T09:00:00Z";
+    vi.mocked(api.ticketDetail.resolve).mockReset().mockResolvedValue({
+      ...TICKET, status: "resolved", resolved_at: resolvedAt, resolved_by_discord_user_id: null,
+      resolved_by_user_id: "u1",
+    });
+    vi.mocked(api.ticketDetail.reopen).mockReset().mockResolvedValue(TICKET);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Mark resolved" }));
+    expect(api.ticketDetail.resolve).toHaveBeenCalledWith("org-1", "t1");
+    expect(await screen.findByText("Resolved", { selector: "dt" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    expect(api.ticketDetail.reopen).toHaveBeenCalledWith("org-1", "t1");
+    expect(await screen.findByRole("button", { name: "Mark resolved" })).toBeInTheDocument();
+  });
+
+  it("shows why a resolve failed", async () => {
+    vi.mocked(api.ticketDetail.resolve).mockReset().mockRejectedValue(new Error("boom"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Mark resolved" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not update this ticket.");
+  });
+
+
   it("shows Discord names the bot reported instead of raw IDs", async () => {
     vi.mocked(api.ticketDetail.discordNames).mockResolvedValue({ "222": "Mo Mate" });
     renderPage();

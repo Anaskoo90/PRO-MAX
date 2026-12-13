@@ -24,6 +24,16 @@ class TicketClosed(DomainEvent):
     org_id: UUID
 
 
+class TicketResolved(DomainEvent):
+    event_type = "ticket_system.ticket_resolved"
+    org_id: UUID
+
+
+class TicketReopened(DomainEvent):
+    event_type = "ticket_system.ticket_reopened"
+    org_id: UUID
+
+
 class TicketClaimed(DomainEvent):
     event_type = "ticket_system.ticket_claimed"
     org_id: UUID

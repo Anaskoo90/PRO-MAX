@@ -25,6 +25,7 @@ from app.ticket_system.presentation import deps
 from app.ticket_system.presentation.schemas import (
     ClaimTicketViaBotRequest,
     CloseTicketViaBotRequest,
+    ResolveTicketViaBotRequest,
     CreateTicketCategoryRequest,
     CreateTicketMessageViaBotRequest,
     CreateTicketViaBotRequest,
@@ -51,6 +52,8 @@ def _to_response(dto) -> TicketResponse:
         claimed_by_discord_user_id=dto.claimed_by_discord_user_id, claimed_by_user_id=dto.claimed_by_user_id,
         closed_at=dto.closed_at, closed_by_discord_user_id=dto.closed_by_discord_user_id,
         closed_by_user_id=dto.closed_by_user_id, created_at=dto.created_at,
+        resolved_at=dto.resolved_at, resolved_by_discord_user_id=dto.resolved_by_discord_user_id,
+        resolved_by_user_id=dto.resolved_by_user_id,
     )
 
 
@@ -259,6 +262,35 @@ async def transfer_ticket_via_bot(
     ticket = await service.transfer_ticket_from_bot(
         ticket_id=path_uuid(ticket_id), new_claimant=TicketActor(discord_user_id=request.new_claimant_discord_user_id),
     )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.post(
+    "/discord/tickets/{ticket_id}/resolve",
+    response_model=DataResponse[TicketResponse],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def resolve_ticket_via_bot(
+    ticket_id: str,
+    request: ResolveTicketViaBotRequest,
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[TicketResponse]:
+    ticket = await service.resolve_ticket_from_bot(
+        ticket_id=path_uuid(ticket_id), actor=TicketActor(discord_user_id=request.resolved_by_discord_user_id),
+    )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.post(
+    "/discord/tickets/{ticket_id}/reopen",
+    response_model=DataResponse[TicketResponse],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def reopen_ticket_via_bot(
+    ticket_id: str,
+    service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
+) -> DataResponse[TicketResponse]:
+    ticket = await service.reopen_ticket_from_bot(ticket_id=path_uuid(ticket_id))
     return DataResponse(data=_to_response(ticket))
 
 

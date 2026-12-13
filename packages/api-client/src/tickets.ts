@@ -55,6 +55,9 @@ export interface TicketDetail extends TicketListItem {
   claimed_by_user_id: string | null;
   closed_by_discord_user_id: string | null;
   closed_by_user_id: string | null;
+  resolved_at?: string | null;
+  resolved_by_discord_user_id?: string | null;
+  resolved_by_user_id?: string | null;
 }
 
 export interface TicketMessage {
@@ -123,6 +126,18 @@ export function createTicketDetailApi(client: ApiClient) {
       const response = await client.get<{ data: Record<string, string> }>(
         `/api/v1/organizations/${orgId}/discord-member-names?ids=${encodeURIComponent(ids.join(","))}`,
       );
+      return response.data;
+    },
+
+    /** Mark the ticket solved (from open or claimed); its Discord channel stays open. */
+    async resolve(orgId: string, ticketId: string): Promise<TicketDetail> {
+      const response = await client.post<{ data: TicketDetail }>(`${base(orgId, ticketId)}/resolve`, {});
+      return response.data;
+    },
+
+    /** Undo a resolve: back to claimed if someone holds it, else open. */
+    async reopen(orgId: string, ticketId: string): Promise<TicketDetail> {
+      const response = await client.post<{ data: TicketDetail }>(`${base(orgId, ticketId)}/reopen`, {});
       return response.data;
     },
 

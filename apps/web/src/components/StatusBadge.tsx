@@ -4,6 +4,7 @@ import { tr } from "../i18n/I18n";
 const LABELS: Record<string, string> = {
   open: "Open",
   claimed: "Claimed",
+  resolved: "Resolved",
   closed: "Closed",
   active: "Active",
   pending_verification: "Pending verification",
