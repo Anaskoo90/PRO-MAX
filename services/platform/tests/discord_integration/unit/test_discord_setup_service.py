@@ -415,3 +415,21 @@ async def test_one_inactive_organization_does_not_affect_another_tenants_guild(c
     with pytest.raises(GuildOrganizationNotActiveError):
         await service.resolve_org_id_by_discord_guild_id(discord_guild_id="guild-a")
     assert await service.resolve_org_id_by_discord_guild_id(discord_guild_id="guild-b") == org_b
+
+
+async def test_the_invite_asks_for_exactly_what_tickets_need(context) -> None:
+    """Ticket channels are created and removed by the bot (Manage Channels), and their
+    overwrites can only grant what the bot holds (Attach Files). Nothing more: no
+    Administrator, no Manage Roles, no Manage Server."""
+    from urllib.parse import parse_qs, urlparse
+
+    uow, org_id, actor_id = context
+    token = await _make_service(uow).request_setup_token(org_id=org_id, requested_by_user_id=actor_id)
+    query = parse_qs(urlparse(token.invite_url).query)
+    granted = int(query["permissions"][0])
+    wanted = {4: "manage channels", 10: "view channel", 11: "send messages", 14: "embed links",
+              15: "attach files", 16: "read message history", 31: "use application commands"}
+    assert granted == sum(1 << bit for bit in wanted)
+    for forbidden in (3, 5, 28):  # administrator, manage server, manage roles
+        assert not granted & (1 << forbidden)
+    assert query["scope"] == ["bot applications.commands"]
