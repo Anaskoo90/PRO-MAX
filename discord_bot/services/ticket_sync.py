@@ -27,6 +27,8 @@ from typing import Any
 
 import discord
 
+from discord_bot.services.name_reporter import report_names
+
 _logger = logging.getLogger("discord_bot.services.ticket_sync")
 
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
@@ -82,8 +84,10 @@ class TicketMessageSync:
         *,
         retry_delays: Sequence[float] = DEFAULT_RETRY_DELAYS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        name_reporter: Any = None,
     ) -> None:
         self._api = api_client
+        self._names = name_reporter
         self._delays = tuple(retry_delays)
         self._sleep = sleep
         self._backfill_lock = asyncio.Lock()
@@ -100,6 +104,8 @@ class TicketMessageSync:
     ) -> SyncOutcome:
         if message.guild is None or message.author.bot:
             return SyncOutcome(is_ticket_channel=False, complete=True)
+        if not replay:
+            await report_names(self._names, message.guild, message.author)
         channel_id = str(message.channel.id)
         sent_at = message.created_at if replay else None
         complete = True

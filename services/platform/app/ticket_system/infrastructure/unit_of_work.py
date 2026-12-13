@@ -11,6 +11,7 @@ from app.ticket_system.infrastructure.repositories import (
     SqlAlchemyCommissionRepository,
     SqlAlchemyOrderRepository,
     SqlAlchemyStaffingRepository,
+    SqlAlchemyDiscordNameRepository,
     SqlAlchemyTicketAttachmentRepository,
     SqlAlchemyTicketAuditLogRepository,
     SqlAlchemyTicketCategoryRepository,
@@ -27,6 +28,7 @@ class TicketUnitOfWork:
         self.orders: SqlAlchemyOrderRepository | None = None
         self.commissions: SqlAlchemyCommissionRepository | None = None
         self.staffing: SqlAlchemyStaffingRepository | None = None
+        self.discord_names: SqlAlchemyDiscordNameRepository | None = None
         self.ticket_categories: SqlAlchemyTicketCategoryRepository | None = None
         self.ticket_messages: SqlAlchemyTicketMessageRepository | None = None
         self.audit_logs: SqlAlchemyTicketAuditLogRepository | None = None
@@ -39,6 +41,7 @@ class TicketUnitOfWork:
         self.orders = SqlAlchemyOrderRepository(self.session)
         self.commissions = SqlAlchemyCommissionRepository(self.session)
         self.staffing = SqlAlchemyStaffingRepository(self.session)
+        self.discord_names = SqlAlchemyDiscordNameRepository(self.session)
         self.ticket_categories = SqlAlchemyTicketCategoryRepository(self.session)
         self.ticket_messages = SqlAlchemyTicketMessageRepository(self.session)
         self.audit_logs = SqlAlchemyTicketAuditLogRepository(self.session)

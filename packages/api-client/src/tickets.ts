@@ -116,6 +116,16 @@ export function createTicketDetailApi(client: ApiClient) {
       return response.data;
     },
 
+    /** Display names the bot has seen for these Discord user IDs (unknown IDs are left out). */
+    async discordNames(orgId: string, discordUserIds: string[]): Promise<Record<string, string>> {
+      const ids = [...new Set(discordUserIds)].slice(0, 100);
+      if (ids.length === 0) return {};
+      const response = await client.get<{ data: Record<string, string> }>(
+        `/api/v1/organizations/${orgId}/discord-member-names?ids=${encodeURIComponent(ids.join(","))}`,
+      );
+      return response.data;
+    },
+
     /** The attachment's bytes, fetched with the caller's own authorization. */
     downloadAttachment(orgId: string, ticketId: string, attachmentId: string): Promise<Blob> {
       return client.getBlob(`${base(orgId, ticketId)}/attachments/${attachmentId}/content`);

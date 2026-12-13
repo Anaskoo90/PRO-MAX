@@ -18,8 +18,11 @@ import { T, dateLocale } from "../i18n/I18n";
 /** Image types previewed inline. SVG is excluded: it can carry script. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
-function who(discordUserId: string | null, userId: string | null): string {
-  if (discordUserId) return `Discord user ${discordUserId}`;
+type Names = Record<string, string>;
+
+/** A person's label: their Discord name when the bot has reported it, else their Discord ID. */
+function who(discordUserId: string | null, userId: string | null, names: Names = {}): string {
+  if (discordUserId) return names[discordUserId] ?? `Discord user ${discordUserId}`;
   if (userId) return "GuildDesk staff";
   return "Unknown";
 }
@@ -30,7 +33,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function AttachmentRow({ orgId, attachment }: { orgId: string; attachment: TicketAttachment }) {
+function AttachmentRow({ orgId, attachment, names }: { orgId: string; attachment: TicketAttachment; names: Names }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,7 +76,7 @@ function AttachmentRow({ orgId, attachment }: { orgId: string; attachment: Ticke
       <div>
         <div>{attachment.filename}</div>
         <div className={styles.muted}>
-          {formatSize(attachment.size_bytes)} · {who(attachment.uploaded_by_discord_user_id, attachment.uploaded_by_user_id)} ·{" "}
+          {formatSize(attachment.size_bytes)} · {who(attachment.uploaded_by_discord_user_id, attachment.uploaded_by_user_id, names)} ·{" "}
           {new Date(attachment.created_at).toLocaleString(dateLocale())}
         </div>
         {error && <p role="alert">{error}</p>}
@@ -101,6 +104,7 @@ export function TicketDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [reloadToken, setReloadToken] = useState(0);
+  const [names, setNames] = useState<Names>({});
 
   useEffect(() => {
     if (!orgId || !ticketId) return;
@@ -118,6 +122,20 @@ export function TicketDetailPage() {
         setTicket(ticketResult);
         setMessages(messageResult);
         setAttachments(attachmentResult);
+        const ids = [
+          ticketResult.opener_discord_user_id,
+          ticketResult.claimed_by_discord_user_id,
+          ticketResult.closed_by_discord_user_id,
+          ...messageResult.map((m) => m.author_discord_user_id),
+          ...attachmentResult.map((a) => a.uploaded_by_discord_user_id),
+        ].filter((id): id is string => Boolean(id));
+        // Names are a nicety: if they can't be loaded, the page still shows the IDs.
+        api.ticketDetail
+          .discordNames(orgId, ids)
+          .then((found) => {
+            if (!cancelled) setNames(found);
+          })
+          .catch(() => undefined);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -161,11 +179,11 @@ export function TicketDetailPage() {
                 <StatusBadge status={ticket.status} />
               </dd>
               <dt><T>Opened by</T></dt>
-              <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id)}</dd>
+              <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id, names)}</dd>
               <dt><T>Claimed by</T></dt>
               <dd>
                 {ticket.claimed_by_discord_user_id || ticket.claimed_by_user_id
-                  ? who(ticket.claimed_by_discord_user_id, ticket.claimed_by_user_id)
+                  ? who(ticket.claimed_by_discord_user_id, ticket.claimed_by_user_id, names)
                   : "Nobody yet"}
               </dd>
               <dt><T>Opened</T></dt>
@@ -175,7 +193,7 @@ export function TicketDetailPage() {
                   <dt><T>Closed</T></dt>
                   <dd>
                     {new Date(ticket.closed_at).toLocaleString(dateLocale())} by{" "}
-                    {who(ticket.closed_by_discord_user_id, ticket.closed_by_user_id)}
+                    {who(ticket.closed_by_discord_user_id, ticket.closed_by_user_id, names)}
                   </dd>
                 </>
               )}
@@ -191,7 +209,7 @@ export function TicketDetailPage() {
                 {messages.map((message) => (
                   <li key={message.id} className={message.is_internal ? `${styles.message} ${styles.internal}` : styles.message}>
                     <div className={styles.messageHeader}>
-                      <span>{who(message.author_discord_user_id, message.author_user_id)}</span>
+                      <span>{who(message.author_discord_user_id, message.author_user_id, names)}</span>
                       <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString(dateLocale())}</time>
                       {message.is_internal && <span><T>Internal note</T></span>}
                     </div>
@@ -207,7 +225,7 @@ export function TicketDetailPage() {
             ) : (
               <ul className={styles.attachments} aria-label="Attachments">
                 {attachments.map((attachment) => (
-                  <AttachmentRow key={attachment.id} orgId={orgId} attachment={attachment} />
+                  <AttachmentRow key={attachment.id} orgId={orgId} attachment={attachment} names={names} />
                 ))}
               </ul>
             )}

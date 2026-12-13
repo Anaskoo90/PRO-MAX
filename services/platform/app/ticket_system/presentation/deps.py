@@ -19,6 +19,11 @@ Authentication is *not* reimplemented here:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.ticket_system.application.discord_names import DiscordNameService
+
 from app.discord_integration.presentation.bot_authentication import (
     require_bot_service_secret,  # noqa: F401
 )
@@ -60,3 +65,7 @@ def get_commission_service() -> CommissionService:
 
 def get_staffing_service() -> StaffingService:
     raise NotImplementedError("StaffingService dependency not wired")
+
+
+def get_discord_name_service() -> "DiscordNameService":
+    raise NotImplementedError("DiscordNameService dependency not wired")

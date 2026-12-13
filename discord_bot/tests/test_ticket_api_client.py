@@ -291,3 +291,14 @@ async def test_archived_ids_asks_about_one_page() -> None:
     result = await _client(handler).archived_ids(discord_channel_id="222", message_ids=["1", "2"],
                                                  attachment_ids=["9"])
     assert result.ok and result.message_ids == {"2"} and result.attachment_ids == frozenset()
+
+
+async def test_remember_member_names_puts_the_names() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "PUT" and request.url.path == "/api/v1/discord/guilds/111/member-names"
+        assert __import__("json").loads(request.content) == {"names": {"5": "Mo"}}
+        return httpx.Response(200, json={"data": {"stored": 1}})
+
+    assert await _client(handler).remember_member_names(discord_guild_id="111", names={"5": "Mo"}) is True
+    assert await _client(lambda r: httpx.Response(422, json={})).remember_member_names(
+        discord_guild_id="111", names={"5": "Mo"}) is False
