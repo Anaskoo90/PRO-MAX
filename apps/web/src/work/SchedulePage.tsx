@@ -140,7 +140,7 @@ export function SchedulePage() {
                             {isManager && (
                               <button
                                 type="button"
-                                className={styles.linkButton}
+                                className={`danger ${styles.linkButton}`}
                                 aria-label={`Remove shift ${name(userId)} ${d} ${s.start_time}`}
                                 disabled={busy}
                                 onClick={() => void run(() => api.work.deleteShift(orgId, s.id), "Could not remove the shift.")}
@@ -242,7 +242,7 @@ export function SchedulePage() {
                     </button>{" "}
                     <button
                       type="button"
-                      className={styles.secondary}
+                      className={`danger ${styles.secondary}`}
                       disabled={busy}
                       onClick={() => void run(() => api.work.decideLeave(orgId, l.id, false), "Could not reject.")}
                     >

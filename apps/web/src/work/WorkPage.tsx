@@ -150,7 +150,7 @@ function WorkspaceSection(props: {
                 <span className={styles.badge}>{tr(project.status)}</span>{" "}
                 <button
                   type="button"
-                  className={styles.secondary}
+                  className={`danger ${styles.secondary}`}
                   disabled={busy}
                   onClick={() => {
                     if (window.confirm(tr("Archive this project? It disappears from this list."))) props.onArchive(project.id);

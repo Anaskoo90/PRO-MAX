@@ -158,7 +158,7 @@ export function SprintsPage() {
                         {editable && (
                           <button
                             type="button"
-                            className={styles.secondary}
+                            className={`danger ${styles.secondary}`}
                             disabled={busy}
                             onClick={() => void run(() => api.work.removeFromSprint(card.id), "Could not remove the task.")}
                           >

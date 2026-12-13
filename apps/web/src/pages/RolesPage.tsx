@@ -335,7 +335,7 @@ export function RolesPage() {
                           <button
                             type="button"
                             disabled={isBusy}
-                            className={styles.dangerButton}
+                            className={`danger ${styles.dangerButton}`}
                             onClick={() => void handleDeleteRole(role)}
                           >
                             <T>Delete</T>

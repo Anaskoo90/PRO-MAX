@@ -89,7 +89,7 @@ export function TransitionGate(props: {
                   </button>{" "}
                   <button
                     type="button"
-                    className={styles.secondary}
+                    className={`danger ${styles.secondary}`}
                     disabled={busy}
                     onClick={() => void act(() => api.work.decideApproval(approval.id, false), "Could not reject.")}
                   >

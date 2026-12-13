@@ -178,7 +178,7 @@ export function ProjectPage() {
                         </button>
                         <button
                           type="button"
-                          className={styles.secondary}
+                          className={`danger ${styles.secondary}`}
                           disabled={busy || columnCards.length > 0}
                           title={columnCards.length > 0 ? tr("Move its tasks out first") : undefined}
                           onClick={() => {

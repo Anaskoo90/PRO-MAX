@@ -1,32 +1,38 @@
+/*
+ * GuildDesk theme: always dark, in Discord's palette, so the site and the bot feel like one product.
+ * Every page styles itself with these variables; change a colour here and it changes everywhere.
+ */
 :root {
-  --color-bg: #f7f7f9;
-  --color-surface: #ffffff;
-  --color-border: #e2e2e7;
-  --color-text: #1c1c22;
-  --color-text-muted: #66666f;
-  --color-accent: #4f46e5;
+  --color-bg: #1e1f22;
+  --color-surface: #2b2d31;
+  --color-surface-raised: #313338;
+  --color-surface-hover: #35373c;
+  --color-border: #3f4147;
+  --color-border-strong: #4e5058;
+  --color-text: #f2f3f5;
+  --color-text-muted: #b5bac1;
+  --color-accent: #5865f2;
+  --color-accent-hover: #4752c4;
+  --color-accent-active: #3c45a5;
   --color-accent-contrast: #ffffff;
-  --color-danger: #b3261e;
-  --color-danger-surface: #fdecea;
-  --color-success: #1e7a3e;
+  --color-link: #00a8fc;
+  --color-danger: #f23f43;
+  --color-danger-text: #fa777c;
+  --color-danger-surface: #3b2326;
+  --color-success: #23a55a;
+  --color-warning: #f0b232;
+  --color-focus: #00a8fc;
 
-  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
+  --radius: 8px;
+  --radius-small: 4px;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+  --font-sans:
+    "gg sans", "Noto Sans", "Segoe UI", system-ui, Roboto, "Helvetica Neue",
+    Tahoma, sans-serif;
   --font-mono: ui-monospace, Consolas, monospace;
 
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #17171b;
-    --color-surface: #202024;
-    --color-border: #33333a;
-    --color-text: #e9e9ec;
-    --color-text-muted: #9a9aa3;
-    --color-accent: #8583ff;
-    --color-accent-contrast: #101014;
-    --color-danger-surface: #3a1f1e;
-  }
+  color-scheme: dark;
 }
 
 * {
@@ -42,27 +48,218 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
+  line-height: 1.5;
   color: var(--color-text);
   background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
 h2,
 h3 {
   margin: 0 0 0.5em;
-  font-weight: 600;
-}
-
-button {
-  font-family: inherit;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 a {
-  color: var(--color-accent);
+  color: var(--color-link);
+  text-decoration: none;
 }
 
-input,
-select {
+/* Plain links underline on hover; styled links (nav, buttons-as-links) keep their own look. */
+a:not([class]):hover {
+  text-decoration: underline;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+/* Keyboard focus: always visible, never on mouse clicks. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* ---- Buttons ----
+ * Every button is a quiet "secondary" button by default; a form's submit button is the
+ * blurple primary. A page can still give a button its own class (that wins over these). */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-small);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: var(--color-text-muted);
+}
+
+button:active:not(:disabled) {
+  background: var(--color-border);
+}
+
+button[type="submit"],
+button.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+button[type="submit"]:hover:not(:disabled),
+button.primary:hover:not(:disabled) {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
+button[type="submit"]:active:not(:disabled),
+button.primary:active:not(:disabled) {
+  background: var(--color-accent-active);
+}
+
+button.danger {
+  border-color: var(--color-danger);
+  background: transparent;
+  color: var(--color-danger-text);
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---- Form fields ---- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+    [type="color"]
+  ),
+select,
+textarea {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+  color: var(--color-text);
   font-family: inherit;
   font-size: inherit;
+  transition: border-color 0.15s ease;
+}
+
+textarea {
+  line-height: 1.5;
+  resize: vertical;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  outline-offset: 0;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: color-mix(in srgb, var(--color-text-muted) 70%, transparent);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+}
+
+input[type="file"] {
+  color: var(--color-text-muted);
+  font-family: inherit;
+}
+
+input[type="file"]::file-selector-button {
+  margin-inline-end: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-small);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* ---- Tables ---- */
+table {
+  border-collapse: collapse;
+}
+
+th {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* ---- Scrollbars (Chromium, Firefox) ---- */
+* {
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--color-border-strong) padding-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

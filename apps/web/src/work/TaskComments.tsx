@@ -117,7 +117,7 @@ export function TaskComments(props: {
                 {(mine || canModerate) && (
                   <button
                     type="button"
-                    className={styles.secondary}
+                    className={`danger ${styles.secondary}`}
                     disabled={busy}
                     onClick={() => {
                       if (window.confirm("Delete this comment?")) {
