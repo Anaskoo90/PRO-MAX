@@ -7,7 +7,8 @@
   width: 220px;
   flex-shrink: 0;
   border-inline-end: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: rgba(42, 44, 50, 0.7);
+  backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
   padding: 20px 12px;

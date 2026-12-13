@@ -3,19 +3,20 @@
  * Every page styles itself with these variables; change a colour here and it changes everywhere.
  */
 :root {
-  --color-bg: #1e1f22;
-  --color-surface: #2b2d31;
-  --color-surface-raised: #313338;
-  --color-surface-hover: #35373c;
-  --color-border: #3f4147;
-  --color-border-strong: #4e5058;
-  --color-text: #f2f3f5;
-  --color-text-muted: #b5bac1;
+  --color-bg: #2a2c32;
+  --color-surface: rgba(52, 54, 61, 0.92);
+  --color-surface-raised: #3c3f46;
+  --color-surface-hover: #43464e;
+  --color-border: #4a4d56;
+  --color-border-strong: #5d606a;
+  --color-text: #f6f7f9;
+  --color-text-muted: #c3c8d0;
   --color-accent: #5865f2;
   --color-accent-hover: #4752c4;
   --color-accent-active: #3c45a5;
   --color-accent-contrast: #ffffff;
-  --color-link: #00a8fc;
+  --color-link: #3fb8ff;
+  --color-input: #24262b;
   --color-danger: #f23f43;
   --color-danger-text: #fa777c;
   --color-danger-surface: #3b2326;
@@ -50,7 +51,19 @@ body {
   font-family: var(--font-sans);
   line-height: 1.5;
   color: var(--color-text);
-  background: var(--color-bg);
+  /* Soft blurple and teal glows over a faint dot grid; fixed so it stays put while scrolling. */
+  background-color: var(--color-bg);
+  background-image:
+    radial-gradient(900px 600px at 0% 0%, rgba(88, 101, 242, 0.4), transparent 60%),
+    radial-gradient(800px 600px at 100% 100%, rgba(0, 168, 252, 0.24), transparent 60%),
+    radial-gradient(600px 400px at 85% 10%, rgba(235, 69, 158, 0.18), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size:
+    auto,
+    auto,
+    auto,
+    22px 22px;
+  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -161,7 +174,7 @@ textarea {
   padding: 7px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-small);
-  background: var(--color-bg);
+  background: var(--color-input);
   color: var(--color-text);
   font-family: inherit;
   font-size: inherit;
