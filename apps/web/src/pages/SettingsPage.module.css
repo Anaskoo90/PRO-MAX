@@ -40,6 +40,7 @@
   border-radius: 8px;
   padding: 20px;
   min-height: 160px;
+  box-shadow: var(--shadow);
 }
 
 .success {

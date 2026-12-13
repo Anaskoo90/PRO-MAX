@@ -26,7 +26,8 @@
 
   --radius: 8px;
   --radius-small: 4px;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --glow-accent: 0 0 0 1px rgba(88, 101, 242, 0.35), 0 6px 20px rgba(88, 101, 242, 0.35);
 
   --font-sans:
     "gg sans", "Noto Sans", "Segoe UI", system-ui, Roboto, "Helvetica Neue",
@@ -51,18 +52,19 @@ body {
   font-family: var(--font-sans);
   line-height: 1.5;
   color: var(--color-text);
-  /* Soft blurple and teal glows over a faint dot grid; fixed so it stays put while scrolling. */
+  /* Calm and deep: one large blurple glow, a cool teal one, a darker vignette at the edges for
+   * depth, over a faint dot grid. Fixed so it stays put while scrolling. */
   background-color: var(--color-bg);
   background-image:
-    radial-gradient(900px 600px at 0% 0%, rgba(88, 101, 242, 0.4), transparent 60%),
-    radial-gradient(800px 600px at 100% 100%, rgba(0, 168, 252, 0.24), transparent 60%),
-    radial-gradient(600px 400px at 85% 10%, rgba(235, 69, 158, 0.18), transparent 60%),
-    radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+    radial-gradient(ellipse 140% 100% at 50% 50%, transparent 45%, rgba(10, 11, 14, 0.55) 100%),
+    radial-gradient(1100px 750px at 10% -5%, rgba(88, 101, 242, 0.45), transparent 65%),
+    radial-gradient(1000px 700px at 100% 105%, rgba(45, 140, 170, 0.28), transparent 65%),
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
   background-size:
     auto,
     auto,
     auto,
-    22px 22px;
+    24px 24px;
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
@@ -117,6 +119,7 @@ button {
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
+    box-shadow 0.2s ease,
     color 0.15s ease;
 }
 
@@ -136,10 +139,16 @@ button.primary {
   color: var(--color-accent-contrast);
 }
 
+button[type="submit"]:not(:disabled),
+button.primary:not(:disabled) {
+  box-shadow: 0 4px 14px rgba(88, 101, 242, 0.3);
+}
+
 button[type="submit"]:hover:not(:disabled),
 button.primary:hover:not(:disabled) {
   border-color: var(--color-accent-hover);
   background: var(--color-accent-hover);
+  box-shadow: var(--glow-accent);
 }
 
 button[type="submit"]:active:not(:disabled),

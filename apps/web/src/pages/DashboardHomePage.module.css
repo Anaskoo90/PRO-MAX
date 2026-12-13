@@ -16,6 +16,7 @@
   background: var(--color-surface);
   text-decoration: none;
   color: inherit;
+  box-shadow: var(--shadow);
 }
 
 .statCard:hover {
