@@ -15,11 +15,6 @@
 }
 
 .retryButton {
-  padding: 4px 10px;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
   cursor: pointer;
   white-space: nowrap;
 }

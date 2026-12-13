@@ -1,41 +1,47 @@
 /*
- * GuildDesk theme: always dark, warm '70s retro-futurist (apricot and lemon on warm charcoal,
- * with a cool teal), inspired by ARC Raiders' palette. Every page styles itself with these
- * variables; change a colour here and it changes everywhere.
+ * GuildDesk theme: Discord's own dark theme, colour for colour, so the site and the bot
+ * look like one product. Values are Discord's dark-theme tokens:
+ *   background-primary #313338 (main area), background-secondary #2b2d31 (sidebar, cards),
+ *   background-tertiary #1e1f22 (inputs, page edges), brand #5865f2, text-normal #dbdee1,
+ *   header-primary #f2f3f5, text-muted #949ba4, interactive-normal #b5bac1.
+ * Every page styles itself with these variables; change a colour here and it changes everywhere.
  */
 :root {
-  --color-bg: #201e22;
-  --color-surface: rgba(44, 41, 46, 0.92);
-  --color-surface-raised: #36323a;
-  --color-surface-hover: #3e3a42;
-  --color-border: #4a4550;
-  --color-border-strong: #5e5864;
-  --color-text: #f4ede1;
-  --color-text-muted: #c9bfb2;
-  --color-accent: #f2a541;
-  --color-accent-hover: #f7b65c;
-  --color-accent-active: #dc8f2c;
-  --color-accent-contrast: #1d1b1f;
-  --color-link: #5cc8c8;
-  --color-input: #19171b;
-  --color-danger: #e5533d;
-  --color-danger-text: #f2836f;
-  --color-danger-surface: #3d2422;
-  --color-success: #7cc36e;
-  --color-warning: #f5d547;
-  --color-focus: #5cc8c8;
-  /* The retro stripe: red, apricot, lemon, green, teal. */
-  --stripe: linear-gradient(90deg, #e5533d 0 20%, #f2a541 20% 40%, #f5d547 40% 60%, #7cc36e 60% 80%, #5cc8c8 80% 100%);
+  --color-bg: #313338;
+  --color-surface: #2b2d31;
+  --color-surface-raised: #383a40;
+  --color-surface-hover: #35373c;
+  --color-surface-selected: #404249;
+  --color-border: #3f4147;
+  --color-border-strong: #4e5058;
+  --color-text: #dbdee1;
+  --color-heading: #f2f3f5;
+  --color-text-muted: #949ba4;
+  --color-interactive: #b5bac1;
+  --color-accent: #5865f2;
+  --color-accent-hover: #4752c4;
+  --color-accent-active: #3c45a5;
+  --color-accent-contrast: #ffffff;
+  --color-link: #00a8fc;
+  --color-input: #1e1f22;
+  --color-button-secondary: #4e5058;
+  --color-button-secondary-hover: #6d6f78;
+  --color-button-secondary-active: #80848e;
+  --color-danger: #da373c;
+  --color-danger-hover: #a12828;
+  --color-danger-text: #f23f43;
+  --color-danger-surface: #3d2427;
+  --color-success: #23a55a;
+  --color-warning: #f0b232;
+  --color-focus: #00a8fc;
 
   --radius: 8px;
-  --radius-small: 4px;
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
-  --glow-accent: 0 0 0 1px rgba(242, 165, 65, 0.4), 0 6px 22px rgba(242, 165, 65, 0.35);
+  --radius-small: 3px;
+  /* Discord's "elevation-low": a hairline, not a glow. */
+  --shadow: 0 1px 0 rgba(4, 4, 5, 0.2), 0 1.5px 0 rgba(6, 6, 7, 0.05), 0 2px 0 rgba(4, 4, 5, 0.05);
 
-  --font-sans:
-    "gg sans", "Noto Sans", "Segoe UI", system-ui, Roboto, "Helvetica Neue",
-    Tahoma, sans-serif;
-  --font-mono: ui-monospace, Consolas, monospace;
+  --font-sans: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, "Segoe UI", Tahoma, sans-serif;
+  --font-mono: Consolas, "Andale Mono WT", "Andale Mono", "Lucida Console", monospace;
 
   color-scheme: dark;
 }
@@ -53,22 +59,10 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 1.375;
   color: var(--color-text);
-  /* Warm and deep: an apricot glow, a cool teal one, a darker vignette at the edges for depth,
-   * over a faint dot grid. Fixed so it stays put while scrolling. */
-  background-color: var(--color-bg);
-  background-image:
-    radial-gradient(ellipse 140% 100% at 50% 50%, transparent 45%, rgba(10, 9, 11, 0.55) 100%),
-    radial-gradient(1100px 750px at 10% -5%, rgba(242, 165, 65, 0.26), transparent 65%),
-    radial-gradient(1000px 700px at 100% 105%, rgba(92, 200, 200, 0.2), transparent 65%),
-    radial-gradient(rgba(255, 240, 220, 0.05) 1px, transparent 1px);
-  background-size:
-    auto,
-    auto,
-    auto,
-    24px 24px;
-  background-attachment: fixed;
+  background: var(--color-bg);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -76,7 +70,8 @@ h1,
 h2,
 h3 {
   margin: 0 0 0.5em;
-  font-weight: 700;
+  color: var(--color-heading);
+  font-weight: 600;
   line-height: 1.25;
 }
 
@@ -91,79 +86,56 @@ a:not([class]):hover {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
-  color: var(--color-text);
+  background: rgba(88, 101, 242, 0.45);
 }
 
-/* The retro stripe along the top of every page. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 10;
-  height: 4px;
-  background: var(--stripe);
-  pointer-events: none;
-}
-
-/* Keyboard focus: always visible, never on mouse clicks. */
+/* Keyboard focus only (Discord's focus ring colour). */
 :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-/* ---- Buttons ----
- * Every button is a quiet "secondary" button by default; a form's submit button is the
- * blurple primary. A page can still give a button its own class (that wins over these). */
+/* ---- Buttons (Discord's small button: 32px, 3px corners, 14px/500) ----
+ * Default: grey "secondary". Form submit and `.primary`: brand blurple. `.danger`: red. */
 button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.4em;
-  min-height: 34px;
-  padding: 6px 14px;
-  border: 1px solid var(--color-border-strong);
+  min-width: 60px;
+  min-height: 32px;
+  padding: 2px 16px;
+  border: none;
   border-radius: var(--radius-small);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
+  background: var(--color-button-secondary);
+  color: #ffffff;
   font-family: inherit;
-  font-size: 0.875rem;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 16px;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.2s ease,
-    color 0.15s ease;
+    background-color 0.17s ease,
+    color 0.17s ease;
 }
 
 button:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-  border-color: var(--color-text-muted);
+  background: var(--color-button-secondary-hover);
 }
 
 button:active:not(:disabled) {
-  background: var(--color-border);
+  background: var(--color-button-secondary-active);
 }
 
 button[type="submit"],
 button.primary {
-  border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-accent-contrast);
 }
 
-button[type="submit"]:not(:disabled),
-button.primary:not(:disabled) {
-  box-shadow: 0 4px 14px rgba(242, 165, 65, 0.25);
-}
-
 button[type="submit"]:hover:not(:disabled),
 button.primary:hover:not(:disabled) {
-  border-color: var(--color-accent-hover);
   background: var(--color-accent-hover);
-  box-shadow: var(--glow-accent);
 }
 
 button[type="submit"]:active:not(:disabled),
@@ -172,15 +144,12 @@ button.primary:active:not(:disabled) {
 }
 
 button.danger {
-  border-color: var(--color-danger);
-  background: transparent;
-  color: var(--color-danger-text);
+  background: var(--color-danger);
+  color: #ffffff;
 }
 
 button.danger:hover:not(:disabled) {
-  border-color: var(--color-danger);
-  background: var(--color-danger);
-  color: #ffffff;
+  background: var(--color-danger-hover);
 }
 
 button:disabled {
@@ -188,64 +157,54 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* ---- Form fields ---- */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
-    [type="color"]
-  ),
+/* ---- Form fields (Discord's inputs: dark fill, no border, 3px corners, 40px) ---- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]),
 select,
 textarea {
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 1px solid var(--color-border);
+  min-height: 40px;
+  padding: 10px;
+  border: none;
   border-radius: var(--radius-small);
   background: var(--color-input);
   color: var(--color-text);
   font-family: inherit;
-  font-size: inherit;
-  transition: border-color 0.15s ease;
+  font-size: 16px;
 }
 
 textarea {
-  line-height: 1.5;
+  line-height: 1.375;
   resize: vertical;
-}
-
-input:hover:not(:disabled),
-select:hover:not(:disabled),
-textarea:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
 }
 
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: var(--color-accent);
   outline: none;
 }
 
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 0;
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: color-mix(in srgb, var(--color-text-muted) 70%, transparent);
+  color: #87898c;
 }
 
 input:disabled,
 select:disabled,
 textarea:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
 input[type="checkbox"],
 input[type="radio"] {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   accent-color: var(--color-accent);
 }
 
@@ -256,13 +215,26 @@ input[type="file"] {
 
 input[type="file"]::file-selector-button {
   margin-inline-end: 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--color-border-strong);
+  min-height: 32px;
+  padding: 2px 16px;
+  border: none;
   border-radius: var(--radius-small);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
+  background: var(--color-button-secondary);
+  color: #ffffff;
   font-family: inherit;
+  font-weight: 500;
   cursor: pointer;
+}
+
+/* Field labels like Discord's: small, bold, uppercase, grey. (Checkbox labels stay as text.) */
+label:has(> input:not([type="checkbox"]):not([type="radio"])),
+label:has(> select),
+label:has(> textarea) {
+  color: var(--color-interactive);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 /* ---- Tables ---- */
@@ -271,28 +243,27 @@ table {
 }
 
 th {
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
+  color: var(--color-interactive);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 
-/* ---- Scrollbars (Chromium, Firefox) ---- */
+/* ---- Scrollbars (Discord's thin dark thumb) ---- */
 * {
-  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-color: #1a1b1e transparent;
   scrollbar-width: thin;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 8px;
-  background: var(--color-border-strong) padding-box;
+  border-radius: 4px;
+  background: #1a1b1e;
 }
 
 @media (prefers-reduced-motion: reduce) {

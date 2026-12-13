@@ -7,11 +7,6 @@
 
 .createForm input,
 .createForm select {
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 
 .createForm input {
@@ -20,11 +15,6 @@
 }
 
 .createForm button {
-  padding: 8px 14px;
-  border: none;
-  border-radius: 6px;
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
   cursor: pointer;
 }
 
@@ -47,13 +37,7 @@
 }
 
 .table button {
-  padding: 4px 10px;
-  border: 1px solid var(--color-danger);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-danger);
   cursor: pointer;
-  font-size: 13px;
 }
 
 .table button:disabled {
