@@ -233,3 +233,43 @@ async def test_attachments_are_served_only_to_the_owning_organization_and_never_
         assert malformed.status_code == 404
     finally:
         await grants.cleanup()
+
+
+async def test_the_bot_reports_discord_names_and_the_site_reads_them_per_organization(http_env) -> None:
+    tenant, guild, _ = await _linked_ticket(http_env, "names")
+    other, other_guild, _ = await _linked_ticket(http_env, "names2")
+    from tests.api_sweep.test_endpoint_sweep_http import _seed_and_owner
+
+    await _seed_and_owner(http_env, tenant)  # give the owners their roles (ticket:read)
+    await _seed_and_owner(http_env, other)
+    put = http_env.client.put
+
+    stored = await put(f"{API}/discord/guilds/{guild}/member-names", headers=_bot(), json={"names": {
+        "900000000000000001": "  Mo\u0000 Mate ", "900000000000000002": "Olivia", "not-an-id": "x", "900000000000000003": "​"}})
+    assert stored.status_code == 200, stored.text
+    await put(f"{API}/discord/guilds/{other_guild}/member-names", headers=_bot(),
+              json={"names": {"900000000000000002": "Someone else"}})
+    # A later sighting refreshes the name.
+    await put(f"{API}/discord/guilds/{guild}/member-names", headers=_bot(), json={"names": {"900000000000000002": "Liv"}})
+
+    owner = http_env.bearer(await http_env.login_ok(tenant))
+    got = await http_env.client.get(
+        f"{API}/organizations/{tenant.org_id}/discord-member-names",
+        params={"ids": "900000000000000001,900000000000000002,900000000000000009"}, headers=owner)
+    assert got.status_code == 200, got.text
+    assert got.json()["data"] == {"900000000000000001": "Mo Mate", "900000000000000002": "Liv"}
+
+    other_h = http_env.bearer(await http_env.login_ok(other))
+    cross = await http_env.client.get(f"{API}/organizations/{tenant.org_id}/discord-member-names",
+                                      params={"ids": "900000000000000001"}, headers=other_h)
+    assert cross.status_code == 403
+    own = await http_env.client.get(f"{API}/organizations/{other.org_id}/discord-member-names",
+                                    params={"ids": "900000000000000001,900000000000000002"}, headers=other_h)
+    assert own.json()["data"] == {"900000000000000002": "Someone else"}
+
+    assert (await put(f"{API}/discord/guilds/{guild}/member-names", json={"names": {}})).status_code == 401
+    assert (await put(f"{API}/discord/guilds/1/member-names", headers=_bot(),
+                      json={"names": {"900000000000000001": "x"}})).status_code == 422
+    too_many = {str(900000000000000000 + i): "n" for i in range(101)}
+    assert (await put(f"{API}/discord/guilds/{guild}/member-names", headers=_bot(),
+                      json={"names": too_many})).status_code == 422

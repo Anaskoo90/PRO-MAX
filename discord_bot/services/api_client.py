@@ -511,6 +511,17 @@ class ApiClient:
             ok=True, message_ids=frozenset(data["message_ids"]), attachment_ids=frozenset(data["attachment_ids"])
         )
 
+    async def remember_member_names(self, *, discord_guild_id: str, names: dict[str, str]) -> bool:
+        """PUT /api/v1/discord/guilds/{id}/member-names — display names seen in this server."""
+        try:
+            response = await self._http.put(
+                f"/api/v1/discord/guilds/{discord_guild_id}/member-names",
+                json={"names": names}, headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return False
+        return response.status_code < 400
+
     async def staff_on_now(self, *, discord_guild_id: str, tz: str = "UTC") -> OnNowResult:
         """GET /api/v1/discord/staff/on-now — who is on shift now (names and shift times only)."""
         try:

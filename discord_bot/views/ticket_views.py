@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
+from discord_bot.services.name_reporter import report_names
 from discord_bot.services.api_client import TicketCategoryData
 from discord_bot.utils.embeds import build_error_embed, build_status_embed
 from discord_bot.utils.permissions import has_staff_role_permission
@@ -121,6 +122,7 @@ class TicketFormModal(discord.ui.Modal):
             _logger.warning("ticket_channel_creation_failed", exc_info=True)
             return
 
+        await report_names(getattr(self._bot, "name_reporter", None), interaction.guild, interaction.user)
         result = await self._bot.api_client.create_ticket(
             discord_guild_id=str(guild.id), discord_channel_id=str(channel.id),
             category_id=self._category.id,
@@ -249,6 +251,7 @@ class TicketTransferSelectView(discord.ui.View):
     @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Select the new claimant")
     async def select_user(self, interaction: discord.Interaction, select: discord.ui.UserSelect) -> None:
         new_claimant = select.values[0]
+        await report_names(getattr(self._bot, "name_reporter", None), interaction.guild, interaction.user, new_claimant)
         result = await self._bot.api_client.transfer_ticket(
             ticket_id=self._ticket_id, new_claimant_discord_user_id=str(new_claimant.id),
         )
@@ -307,6 +310,7 @@ class TicketControlView(discord.ui.View):
             return
         if not await self._assert_staff(interaction, category_id=ticket.category_id):
             return
+        await report_names(getattr(self._bot, "name_reporter", None), interaction.guild, interaction.user)
         result = await self._bot.api_client.claim_ticket(
             ticket_id=ticket.id, claimant_discord_user_id=str(interaction.user.id)
         )
@@ -353,6 +357,7 @@ class TicketControlView(discord.ui.View):
             return
         if not await self._assert_staff(interaction, category_id=ticket.category_id):
             return
+        await report_names(getattr(self._bot, "name_reporter", None), interaction.guild, interaction.user)
         result = await self._bot.api_client.close_ticket(
             ticket_id=ticket.id, closed_by_discord_user_id=str(interaction.user.id)
         )

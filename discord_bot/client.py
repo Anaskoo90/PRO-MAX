@@ -16,6 +16,7 @@ from discord.ext import commands
 
 from discord_bot.config import DiscordBotSettings
 from discord_bot.services.api_client import ApiClient
+from discord_bot.services.name_reporter import NameReporter
 from discord_bot.services.ticket_sync import TicketMessageSync
 from discord_bot.views.ticket_views import TicketControlView
 
@@ -52,7 +53,8 @@ class GuildDeskBot(commands.Bot):
         # Guilds whose command set is already synced in this process. Guarded
         # by a lock so on_ready (which Discord may fire again on every
         # reconnect) and on_guild_join can never sync the same guild twice.
-        self.ticket_sync = TicketMessageSync(self.api_client)
+        self.name_reporter = NameReporter(self.api_client)
+        self.ticket_sync = TicketMessageSync(self.api_client, name_reporter=self.name_reporter)
         self._backfill_task: asyncio.Task | None = None
         # asyncio keeps only weak references to tasks: hold one-off passes until they finish.
         self._one_off_tasks: set[asyncio.Task] = set()

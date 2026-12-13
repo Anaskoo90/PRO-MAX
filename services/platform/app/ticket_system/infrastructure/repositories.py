@@ -21,6 +21,7 @@ from app.ticket_system.domain.commissions import CommissionKind, CommissionRule
 from app.ticket_system.domain.staffing import LeaveRequest, LeaveStatus, Shift
 from app.ticket_system.domain.orders import FulfillmentStatus, Order, PaymentStatus
 from app.ticket_system.infrastructure.orm_models import (
+    DiscordMemberNameOrmModel,
     LeaveRequestOrmModel,
     ShiftOrmModel,
     CommissionApprovalOrmModel,
@@ -582,3 +583,27 @@ class SqlAlchemyStaffingRepository:
         r = await self._session.get(LeaveRequestOrmModel, l.id)
         if r is not None:
             r.status, r.decided_by_user_id, r.decided_at = l.status.value, l.decided_by_user_id, l.decided_at
+
+
+class SqlAlchemyDiscordNameRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def upsert(self, org_id, names: dict[str, str], now) -> None:
+        from sqlalchemy.dialects.postgresql import insert
+
+        rows = [dict(org_id=org_id, discord_user_id=uid, display_name=name, updated_at=now)
+                for uid, name in sorted(names.items())]
+        stmt = insert(DiscordMemberNameOrmModel).values(rows)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[DiscordMemberNameOrmModel.org_id, DiscordMemberNameOrmModel.discord_user_id],
+            set_={"display_name": stmt.excluded.display_name, "updated_at": stmt.excluded.updated_at},
+        )
+        await self._session.execute(stmt)
+
+    async def get_many(self, org_id, discord_user_ids: list[str]) -> dict[str, str]:
+        stmt = select(DiscordMemberNameOrmModel).where(
+            DiscordMemberNameOrmModel.org_id == org_id,
+            DiscordMemberNameOrmModel.discord_user_id.in_(discord_user_ids),
+        )
+        return {r.discord_user_id: r.display_name for r in (await self._session.execute(stmt)).scalars().all()}

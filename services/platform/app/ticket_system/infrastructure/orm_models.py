@@ -347,3 +347,15 @@ class LeaveRequestOrmModel(TicketSystemBase):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DiscordMemberNameOrmModel(TicketSystemBase):
+    """The display name the bot last saw for a Discord user, per organization."""
+
+    __tablename__ = "discord_member_names"
+    __table_args__ = ({"schema": "ticket_system"},)
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    discord_user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

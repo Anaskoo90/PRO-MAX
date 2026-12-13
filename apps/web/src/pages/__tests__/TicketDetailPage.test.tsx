@@ -13,7 +13,13 @@ vi.mock("../../auth/AuthContext", () => ({
 
 vi.mock("../../api/apiClient", () => ({
   api: {
-    ticketDetail: { get: vi.fn(), listAllMessages: vi.fn(), listAttachments: vi.fn(), downloadAttachment: vi.fn() },
+    ticketDetail: {
+      get: vi.fn(),
+      listAllMessages: vi.fn(),
+      listAttachments: vi.fn(),
+      downloadAttachment: vi.fn(),
+      discordNames: vi.fn(),
+    },
     // The ticket's Orders section (orders/TicketOrders.tsx).
     organizations: { searchMembers: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 100, total_pages: 1 }) },
     work: {
@@ -46,6 +52,7 @@ const PNG = { id: "a1", ticket_id: "t1", filename: "shot.png", content_type: "im
 const SVG = { ...PNG, id: "a2", filename: "logo.svg", content_type: "image/svg+xml" };
 
 beforeEach(() => {
+  vi.mocked(api.ticketDetail.discordNames).mockReset().mockResolvedValue({});
   vi.mocked(api.ticketDetail.get).mockReset().mockResolvedValue(TICKET);
   vi.mocked(api.ticketDetail.listAllMessages).mockReset().mockResolvedValue(MESSAGES);
   vi.mocked(api.ticketDetail.listAttachments).mockReset().mockResolvedValue([PNG, SVG]);
@@ -65,6 +72,20 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("shows Discord names the bot reported instead of raw IDs", async () => {
+    vi.mocked(api.ticketDetail.discordNames).mockResolvedValue({ "222": "Mo Mate" });
+    renderPage();
+    expect(await screen.findByText("Mo Mate", { selector: "dd" })).toBeInTheDocument();
+    expect(screen.queryByText("Discord user 222", { selector: "dd" })).toBeNull();
+    expect(api.ticketDetail.discordNames).toHaveBeenCalledWith("org-1", expect.arrayContaining(["222"]));
+  });
+
+  it("still shows the IDs when the names can't be loaded", async () => {
+    vi.mocked(api.ticketDetail.discordNames).mockRejectedValue(new Error("down"));
+    renderPage();
+    expect(await screen.findByText("Discord user 222", { selector: "dd" })).toBeInTheDocument();
+  });
+
   it("shows the ticket, the whole conversation in order, and its attachments", async () => {
     renderPage();
 
