@@ -49,8 +49,13 @@ from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 _SETUP_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _SETUP_CODE_LENGTH = 8
 
-# VIEW_CHANNEL | SEND_MESSAGES | EMBED_LINKS | READ_MESSAGE_HISTORY | USE_APPLICATION_COMMANDS
-_BOT_INVITE_PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 14) | (1 << 16) | (1 << 31)
+# MANAGE_CHANNELS (open and remove ticket channels) | VIEW_CHANNEL | SEND_MESSAGES |
+# EMBED_LINKS | ATTACH_FILES | READ_MESSAGE_HISTORY | USE_APPLICATION_COMMANDS.
+# A ticket channel's overwrites can only grant what the bot itself holds, so ATTACH_FILES is
+# here for the opener and staff to share screenshots. No Administrator, no Manage Roles.
+_BOT_INVITE_PERMISSIONS = (
+    (1 << 4) | (1 << 10) | (1 << 11) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 31)
+)
 
 
 def _generate_setup_code() -> str:

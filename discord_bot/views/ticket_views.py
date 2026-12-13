@@ -72,11 +72,22 @@ class TicketFormModal(discord.ui.Modal):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
 
+        # Private to the opener, the category's staff roles and the bot.
+        participant = discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True, attach_files=True,
+        )
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True),
-            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True),
+            interaction.user: participant,
+            guild.me: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True, embed_links=True,
+                attach_files=True, manage_channels=True,
+            ),
         }
+        for role_id in self._category.staff_discord_role_ids:
+            role = guild.get_role(int(role_id))
+            if role is not None:  # a role deleted in Discord since the category was set up
+                overwrites[role] = participant
         category_channel = guild.get_channel(int(self._category.discord_category_channel_id))
         try:
             channel = await guild.create_text_channel(

@@ -174,6 +174,32 @@ async def test_form_modal_creates_a_channel_and_ticket_on_submit() -> None:
     interaction.followup.send.assert_awaited()
 
 
+async def test_the_ticket_channel_is_private_to_the_opener_staff_roles_and_the_bot() -> None:
+    bot = _bot()
+    bot.api_client.create_ticket.return_value = TicketResult(ok=True, ticket=_ticket())
+    category = TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10",
+                                  staff_discord_role_ids=["700", "701"])
+    modal = TicketFormModal(bot=bot, category=category)
+    modal.description._value = "Help"
+    interaction = _interaction()
+    interaction.guild.get_channel.return_value = None
+    staff = MagicMock(name="staff-role")
+    interaction.guild.get_role = MagicMock(side_effect=lambda rid: staff if rid == 700 else None)  # 701 was deleted
+    created = MagicMock(mention="#billing-user")
+    created.id = 222
+    created.send = AsyncMock()
+    interaction.guild.create_text_channel = AsyncMock(return_value=created)
+
+    await modal.on_submit(interaction)
+
+    overwrites = interaction.guild.create_text_channel.call_args.kwargs["overwrites"]
+    assert overwrites[interaction.guild.default_role].view_channel is False
+    for who in (interaction.user, staff, interaction.guild.me):
+        assert overwrites[who].view_channel is True and overwrites[who].send_messages is True
+        assert overwrites[who].read_message_history is True and overwrites[who].attach_files is True
+    assert len(overwrites) == 4  # everyone, opener, the one existing staff role, the bot
+
+
 async def test_form_modal_shows_a_friendly_error_when_channel_creation_fails() -> None:
     """Regression test: a Discord-side failure creating the ticket channel
     used to propagate uncaught, surfacing Discord's generic "This
