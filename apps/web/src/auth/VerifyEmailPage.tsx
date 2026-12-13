@@ -98,7 +98,7 @@ export function VerifyEmailPage() {
                 way. Check your inbox.
               </p>
             )}
-            <button type="submit" disabled={isBusy}>
+            <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy}>
               {isBusy ? tr("Sending…") : tr("Send verification link")}
             </button>
           </form>

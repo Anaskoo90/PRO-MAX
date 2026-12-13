@@ -162,7 +162,7 @@ export function TaskPage() {
                   onChange={(e) => setEditing({ ...editing, description: e.target.value })}
                 />
               </label>
-              <button type="submit" disabled={busy || !editing.title.trim()}>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy || !editing.title.trim()}>
                 <T>Save</T>
               </button>
               <button type="button" className={styles.secondary} onClick={() => setEditing(null)}>
@@ -277,7 +277,7 @@ export function TaskPage() {
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={busy || !assigneeId}>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy || !assigneeId}>
                 <T>Assign</T>
               </button>
             </form>

@@ -1,49 +1,148 @@
 /*
- * GuildDesk theme: deep violet and gloss black, with gold and red accents and off-white text.
- * Colours sampled from the owner's two reference photos (a violet knit shirt with a black
- * badge; a white, navy, red and gold football kit):
- *   violet #340c6d / #25084c, black #262626, off-white #e3e2e2, gold #988162, red #882d32.
- * Every page styles itself with these variables; change a colour here and it changes everywhere.
+ * GuildDesk theme: Dark Premium SaaS with Electric Blue (the approved visual identity).
+ * Semantic design tokens with a Dark and a Light value each; components use the token names,
+ * never raw colours. Dark is the base; Light applies with data-theme="light", or with no
+ * data-theme when the device prefers light (the default is to follow the device).
+ *
+ * Values are the spec's, except where the spec failed WCAG 2.2 AA and the owner approved the
+ * fix (2026-12-13 audit): control borders (border-strong), muted text, danger button, the
+ * light theme's status text colours, and dark Ticket Closed.
  */
-:root {
-  --color-bg: #1a0538;
-  --color-surface: rgba(16, 14, 20, 0.84);
-  --color-surface-raised: #262626;
-  --color-surface-hover: #2e2a36;
-  --color-surface-selected: #340c6d;
-  --color-border: #34303c;
-  --color-border-strong: #4a4454;
-  --color-text: #e3e2e2;
-  --color-heading: #ffffff;
-  --color-text-muted: #b3abc2;
-  --color-interactive: #c9c2d6;
-  --color-accent: #988162;
-  --color-accent-hover: #ab9474;
-  --color-accent-active: #85704f;
-  --color-accent-contrast: #121212;
-  --color-gold: #988162;
-  --color-link: #c7b2f5;
-  --color-input: #121212;
-  --color-button-secondary: #262626;
-  --color-button-secondary-hover: #34303c;
-  --color-button-secondary-active: #423c4c;
-  --color-danger: #882d32;
-  --color-danger-hover: #a23a40;
-  --color-danger-text: #e07a80;
-  --color-danger-surface: #3a1a22;
-  --color-success: #3fa66b;
-  --color-warning: #d9b45a;
-  --color-focus: #988162;
+:root,
+[data-theme="dark"] {
+  --color-bg-app: #0b0f14;
+  --color-bg-sidebar: #0f1722;
+  --color-bg-surface: #151e2b;
+  --color-bg-elevated: #1b2736;
+  --color-bg-input: #0f1722;
+  --color-bg-hover: #1f2d3f;
 
-  --radius: 8px;
-  --radius-small: 3px;
-  /* Discord's "elevation-low": a hairline, not a glow. */
-  --shadow: 0 1px 0 rgba(4, 4, 5, 0.2), 0 1.5px 0 rgba(6, 6, 7, 0.05), 0 2px 0 rgba(4, 4, 5, 0.05);
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #a7b4c5;
+  --color-text-muted: #8494a8;
+  --color-text-on-primary: #ffffff;
 
-  --font-sans: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, "Segoe UI", Tahoma, sans-serif;
-  --font-mono: Consolas, "Andale Mono WT", "Andale Mono", "Lucida Console", monospace;
+  --color-border-default: #29384a;
+  --color-border-strong: #4a5b70;
 
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-active: #1e40af;
+  --color-primary-soft: rgba(59, 130, 246, 0.16);
+  --color-link: #60a5fa;
+  --color-focus-ring: #60a5fa;
+
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-text: #f87171;
+  --color-danger-soft: rgba(239, 68, 68, 0.14);
+  --color-info: #38bdf8;
+  --color-neutral: #94a3b8;
+  --color-ai: #a78bfa;
+
+  --color-ticket-open: #3b82f6;
+  --color-ticket-progress: #f59e0b;
+  --color-ticket-resolved: #22c55e;
+  --color-ticket-closed: #94a3b8;
+  --color-priority-critical: #ef4444;
+  --color-priority-high: #f97316;
+  --color-priority-medium: #eab308;
+  --color-priority-low: #38bdf8;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.25);
   color-scheme: dark;
+}
+
+/* Light values, shared by the explicit choice and by "follow the device". */
+[data-theme="light"] {
+  --color-bg-app: #f5f7fa;
+  --color-bg-sidebar: #ffffff;
+  --color-bg-surface: #ffffff;
+  --color-bg-elevated: #f0f4f8;
+  --color-bg-input: #ffffff;
+  --color-bg-hover: #e8eef5;
+
+  --color-text-primary: #172033;
+  --color-text-secondary: #526176;
+  --color-text-muted: #5b6b80;
+  --color-text-on-primary: #ffffff;
+
+  --color-border-default: #dce3ec;
+  --color-border-strong: #8a98ab;
+
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-active: #1e40af;
+  --color-primary-soft: #dbeafe;
+  --color-link: #1d4ed8;
+  --color-focus-ring: #2563eb;
+
+  --color-success: #15803d;
+  --color-warning: #b45309;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-text: #b91c1c;
+  --color-danger-soft: #fee2e2;
+  --color-info: #0369a1;
+  --color-neutral: #475569;
+  --color-ai: #7c3aed;
+
+  --color-ticket-open: #1d4ed8;
+  --color-ticket-progress: #b45309;
+  --color-ticket-resolved: #15803d;
+  --color-ticket-closed: #475569;
+  --color-priority-critical: #b91c1c;
+  --color-priority-high: #c2410c;
+  --color-priority-medium: #a16207;
+  --color-priority-low: #0369a1;
+
+  --shadow: 0 1px 2px rgba(23, 32, 51, 0.06), 0 4px 12px rgba(23, 32, 51, 0.06);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --color-bg-app: #f5f7fa;
+    --color-bg-sidebar: #ffffff;
+    --color-bg-surface: #ffffff;
+    --color-bg-elevated: #f0f4f8;
+    --color-bg-input: #ffffff;
+    --color-bg-hover: #e8eef5;
+    --color-text-primary: #172033;
+    --color-text-secondary: #526176;
+    --color-text-muted: #5b6b80;
+    --color-border-default: #dce3ec;
+    --color-border-strong: #8a98ab;
+    --color-primary-soft: #dbeafe;
+    --color-link: #1d4ed8;
+    --color-focus-ring: #2563eb;
+    --color-success: #15803d;
+    --color-warning: #b45309;
+    --color-danger-text: #b91c1c;
+    --color-danger-soft: #fee2e2;
+    --color-info: #0369a1;
+    --color-neutral: #475569;
+    --color-ai: #7c3aed;
+    --color-ticket-open: #1d4ed8;
+    --color-ticket-progress: #b45309;
+    --color-ticket-resolved: #15803d;
+    --color-ticket-closed: #475569;
+    --color-priority-critical: #b91c1c;
+    --color-priority-high: #c2410c;
+    --color-priority-medium: #a16207;
+    --color-priority-low: #0369a1;
+    --shadow: 0 1px 2px rgba(23, 32, 51, 0.06), 0 4px 12px rgba(23, 32, 51, 0.06);
+    color-scheme: light;
+  }
+}
+
+:root {
+  --radius: 8px;
+  --radius-small: 6px;
+  --font-sans: Inter, "Segoe UI", "Noto Sans", "Noto Sans Arabic", system-ui, -apple-system, Roboto, Tahoma, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
 }
 
 * {
@@ -59,19 +158,10 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 1.375;
-  color: var(--color-text);
-  background-color: var(--color-bg);
-  /* Violet knit fabric, like the reference shirt: a soft light fold, a small woven
-   * diamond pattern, and fine fibre grain (generated, no image files). */
-  background-image:
-    radial-gradient(ellipse 110% 80% at 30% 20%, rgba(70, 25, 140, 0.4) 0%, transparent 65%),
-    radial-gradient(ellipse 100% 80% at 85% 95%, rgba(6, 1, 16, 0.75) 0%, transparent 70%),
-    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.085) 0 1.5px, transparent 1.5px 6px),
-    repeating-linear-gradient(-60deg, rgba(0, 0, 0, 0.32) 0 1.5px, transparent 1.5px 6px),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.6 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-attachment: fixed;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+  background: var(--color-bg-app);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -80,8 +170,8 @@ h1,
 h2,
 h3 {
   margin: 0 0 0.5em;
-  color: var(--color-heading);
-  font-weight: 600;
+  color: var(--color-text-primary);
+  font-weight: 650;
   line-height: 1.25;
 }
 
@@ -96,70 +186,89 @@ a:not([class]):hover {
 }
 
 ::selection {
-  background: rgba(152, 129, 98, 0.45);
+  background: var(--color-primary-soft);
 }
 
-/* Keyboard focus only (Discord's focus ring colour). */
+/* Keyboard focus: a clear blue ring, never hidden. */
 :focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
-/* ---- Buttons (Discord's small button: 32px, 3px corners, 14px/500) ----
- * Default: grey "secondary". Form submit and `.primary`: brand blurple. `.danger`: red. */
+/* ---- Buttons ----
+ * Secondary by default. Primary: a form's submit, or `.primary` (one main action per area).
+ * `.danger`: delete and other actions that can't be undone. `.ghost`: icons and minor commands.
+ * States: hover, active, focus (ring above), disabled, and loading (aria-busy="true"). */
 button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.4em;
-  min-width: 60px;
-  min-height: 32px;
-  padding: 2px 16px;
-  border: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
-  background: var(--color-button-secondary);
-  color: #ffffff;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
   font-family: inherit;
   font-size: 14px;
-  font-weight: 500;
-  line-height: 16px;
+  font-weight: 550;
+  line-height: 1.2;
   cursor: pointer;
   transition:
-    background-color 0.17s ease,
-    color 0.17s ease;
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 button:hover:not(:disabled) {
-  background: var(--color-button-secondary-hover);
+  background: var(--color-bg-hover);
 }
 
 button:active:not(:disabled) {
-  background: var(--color-button-secondary-active);
+  background: var(--color-border-default);
 }
 
 button[type="submit"],
 button.primary {
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
 }
 
 button[type="submit"]:hover:not(:disabled),
 button.primary:hover:not(:disabled) {
-  background: var(--color-accent-hover);
+  border-color: var(--color-primary-hover);
+  background: var(--color-primary-hover);
 }
 
 button[type="submit"]:active:not(:disabled),
 button.primary:active:not(:disabled) {
-  background: var(--color-accent-active);
+  border-color: var(--color-primary-active);
+  background: var(--color-primary-active);
 }
 
 button.danger {
+  border-color: var(--color-danger);
   background: var(--color-danger);
   color: #ffffff;
 }
 
 button.danger:hover:not(:disabled) {
+  border-color: var(--color-danger-hover);
   background: var(--color-danger-hover);
+}
+
+button.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
 }
 
 button:disabled {
@@ -167,84 +276,123 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* ---- Form fields (Discord's inputs: dark fill, no border, 3px corners, 40px) ---- */
+/* Loading: the label stays for screen readers, a spinner shows in its place. */
+button[aria-busy="true"] {
+  color: transparent !important;
+  pointer-events: none;
+}
+
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-color: var(--color-text-secondary) transparent var(--color-text-secondary) transparent;
+  border-radius: 50%;
+  animation: gd-spin 0.8s linear infinite;
+}
+
+button[type="submit"][aria-busy="true"]::after,
+button.primary[aria-busy="true"]::after,
+button.danger[aria-busy="true"]::after {
+  border-color: #ffffff transparent #ffffff transparent;
+}
+
+@keyframes gd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- Form fields: a visible edge (3:1 against the surface) ---- */
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]),
 select,
 textarea {
-  min-height: 40px;
-  padding: 10px;
-  border: none;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
-  background: var(--color-input);
-  color: var(--color-text);
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
   font-family: inherit;
-  font-size: 16px;
+  font-size: 14px;
+  transition: border-color 0.15s ease;
 }
 
 textarea {
-  line-height: 1.375;
+  line-height: 1.5;
   resize: vertical;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--color-text-muted);
 }
 
 input:focus,
 select:focus,
 textarea:focus {
-  outline: none;
+  border-color: var(--color-primary);
 }
 
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 0;
+}
+
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: #87898c;
+  color: var(--color-text-muted);
 }
 
 input:disabled,
 select:disabled,
 textarea:disabled {
-  opacity: 0.5;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 input[type="checkbox"],
 input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-accent);
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-primary);
 }
 
 input[type="file"] {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-family: inherit;
 }
 
 input[type="file"]::file-selector-button {
   margin-inline-end: 10px;
-  min-height: 32px;
-  padding: 2px 16px;
-  border: none;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
-  background: var(--color-button-secondary);
-  color: #ffffff;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
   font-family: inherit;
-  font-weight: 500;
   cursor: pointer;
 }
 
-/* Field labels like Discord's: small, bold, uppercase, grey. (Checkbox labels stay as text.) */
+/* Field labels: small, semibold, secondary text. (Checkbox labels stay as plain text.) */
 label:has(> input:not([type="checkbox"]):not([type="radio"])),
 label:has(> select),
 label:has(> textarea) {
-  color: var(--color-interactive);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 /* ---- Tables ---- */
@@ -253,37 +401,22 @@ table {
 }
 
 th {
-  color: var(--color-interactive);
+  color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
-/* ---- Scrollbars (Discord's thin dark thumb) ---- */
+/* ---- Scrollbars ---- */
 * {
-  scrollbar-color: #1a1b1e transparent;
+  scrollbar-color: var(--color-border-strong) transparent;
   scrollbar-width: thin;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: #1a1b1e;
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation-duration: 0.01ms !important;
   }
-}
-
-/* Page titles in gold, like the lettering on the kit. */
-h1 {
-  color: var(--color-gold);
-  letter-spacing: 0.02em;
 }

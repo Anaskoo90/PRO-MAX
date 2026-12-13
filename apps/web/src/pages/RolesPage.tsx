@@ -284,7 +284,7 @@ export function RolesPage() {
             placeholder={tr("Description (optional)")}
             aria-label="New role description"
           />
-          <button type="submit" disabled={isCreatingRole || !newRoleName.trim()}>
+          <button type="submit" aria-busy={isCreatingRole || undefined} disabled={isCreatingRole || !newRoleName.trim()}>
             {isCreatingRole ? tr("Creating…") : tr("Create role")}
           </button>
         </form>

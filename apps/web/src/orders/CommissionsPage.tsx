@@ -166,7 +166,7 @@ export function CommissionsPage() {
                 </select>
               </label>
             )}
-            <button type="submit" disabled={busy || !ruleFor || !validValue}>
+            <button type="submit" aria-busy={busy || undefined} disabled={busy || !ruleFor || !validValue}>
               <T>Save rule</T>
             </button>
           </form>

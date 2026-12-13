@@ -9,8 +9,8 @@
 
 .matrixScroll {
   overflow-x: auto;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
   box-shadow: var(--shadow);
 }
@@ -25,18 +25,18 @@
 .matrix td {
   text-align: start;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border-default);
   white-space: nowrap;
 }
 
 .matrix thead th {
   color: var(--color-text-muted);
   font-weight: 600;
-  background: var(--color-bg);
+  background: var(--color-bg-app);
 }
 
 .groupRow th {
-  background: var(--color-bg);
+  background: var(--color-bg-app);
   color: var(--color-text-muted);
   font-size: 11px;
   text-transform: uppercase;
@@ -67,10 +67,10 @@
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow);
 }
 
 .memberResults button {
@@ -80,20 +80,20 @@
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-text);
+  color: var(--color-text-primary);
   cursor: pointer;
   font-size: 14px;
 }
 
 .memberResults button:hover {
-  background: var(--color-bg);
+  background: var(--color-bg-app);
 }
 
 .memberRoles {
   margin-top: 20px;
   padding: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
   max-width: 480px;
   box-shadow: var(--shadow);
@@ -144,10 +144,10 @@
 }
 
 .roleAdminItem {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-default);
   border-radius: 8px;
   padding: 10px 14px;
-  background: var(--color-surface);
+  background: var(--color-bg-surface);
   box-shadow: var(--shadow);
 }
 
@@ -172,7 +172,7 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--color-text-muted);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-default);
   border-radius: 999px;
   padding: 2px 8px;
 }
@@ -196,7 +196,7 @@
   list-style: none;
   margin: 10px 0 0;
   padding: 10px 0 0;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border-default);
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 6px 16px;

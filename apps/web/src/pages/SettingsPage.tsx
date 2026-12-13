@@ -256,7 +256,7 @@ export function SettingsPage() {
                   </p>
                   {saveError && <ErrorState message={saveError} />}
                   {saveSuccess && <p className={styles.success}><T>Saved.</T></p>}
-                  <button type="submit" disabled={isSaving}>
+                  <button type="submit" aria-busy={isSaving || undefined} disabled={isSaving}>
                     {isSaving ? tr("Saving…") : tr("Save changes")}
                   </button>
                 </form>
@@ -302,7 +302,7 @@ export function SettingsPage() {
                     </label>
                     {mfaActionError && <ErrorState message={mfaActionError} />}
                     <div className={styles.inlineActions}>
-                      <button type="submit" disabled={isMfaActionPending || !enrollmentCode.trim()}>
+                      <button type="submit" aria-busy={isMfaActionPending || undefined} disabled={isMfaActionPending || !enrollmentCode.trim()}>
                         {isMfaActionPending ? tr("Confirming…") : tr("Confirm")}
                       </button>
                       <button type="button" onClick={() => setEnrollment(null)} disabled={isMfaActionPending}>
@@ -328,7 +328,7 @@ export function SettingsPage() {
                           />
                         </label>
                         <div className={styles.inlineActions}>
-                          <button type="submit" disabled={isMfaActionPending || !disableMfaCode.trim()}>
+                          <button type="submit" aria-busy={isMfaActionPending || undefined} disabled={isMfaActionPending || !disableMfaCode.trim()}>
                             {isMfaActionPending ? tr("Disabling…") : tr("Confirm disable")}
                           </button>
                           <button

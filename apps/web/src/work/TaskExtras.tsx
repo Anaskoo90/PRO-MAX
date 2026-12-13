@@ -135,7 +135,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={busy || !attachId}>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy || !attachId}>
                 <T>Add label</T>
               </button>
             </form>
@@ -156,7 +156,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={busy || !newLabel.trim()}>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy || !newLabel.trim()}>
                 <T>Create label</T>
               </button>
             </form>
@@ -213,7 +213,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={busy || !blockerId}>
+              <button type="submit" aria-busy={busy || undefined} disabled={busy || !blockerId}>
                 <T>Add</T>
               </button>
             </form>
@@ -245,7 +245,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
               <T>New subtask</T>
               <input aria-label="New subtask" value={subtaskTitle} onChange={(e) => setSubtaskTitle(e.target.value)} maxLength={300} />
             </label>
-            <button type="submit" disabled={busy || !subtaskTitle.trim()}>
+            <button type="submit" aria-busy={busy || undefined} disabled={busy || !subtaskTitle.trim()}>
               <T>Add subtask</T>
             </button>
           </form>

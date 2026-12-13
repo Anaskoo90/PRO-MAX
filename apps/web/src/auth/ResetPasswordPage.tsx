@@ -83,7 +83,7 @@ export function ResetPasswordPage() {
                 <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required />
               </label>
               {error && <p className={styles.error}>{error}</p>}
-              <button type="submit" disabled={isBusy}>
+              <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy}>
                 {isBusy ? tr("Saving…") : tr("Set new password")}
               </button>
               <p className={styles.hint}>
@@ -114,7 +114,7 @@ export function ResetPasswordPage() {
             <T>If an account with that email exists in that organization, a reset link is on its way. Check your inbox.</T>
           </p>
         )}
-        <button type="submit" disabled={isBusy}>
+        <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy}>
           {isBusy ? tr("Sending…") : tr("Send reset link")}
         </button>
         <p className={styles.hint}>

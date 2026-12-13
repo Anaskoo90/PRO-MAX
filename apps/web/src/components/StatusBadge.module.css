@@ -1,40 +1,40 @@
+/* Status pills: a soft fill and text from the same colour family, always with a word (never
+ * colour alone). Ticket colours follow the spec: Open blue, In progress amber, Resolved green,
+ * Closed slate. */
 .badge {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  background: var(--color-border);
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-neutral) 16%, transparent);
+  color: var(--color-text-secondary);
 }
 
-.open {
-  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
-  color: var(--color-accent);
+.open,
+.pending_verification {
+  background: color-mix(in srgb, var(--color-ticket-open) 16%, transparent);
+  color: var(--color-ticket-open);
 }
 
 .claimed {
-  background: color-mix(in srgb, var(--color-success) 15%, transparent);
-  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-ticket-progress) 16%, transparent);
+  color: var(--color-ticket-progress);
+}
+
+.resolved,
+.active {
+  background: color-mix(in srgb, var(--color-ticket-resolved) 16%, transparent);
+  color: var(--color-ticket-resolved);
 }
 
 .closed,
 .deactivated {
-  background: color-mix(in srgb, var(--color-text-muted) 20%, transparent);
-  color: var(--color-text-muted);
-}
-
-.active {
-  background: color-mix(in srgb, var(--color-success) 15%, transparent);
-  color: var(--color-success);
-}
-
-.pending_verification {
-  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
-  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-ticket-closed) 16%, transparent);
+  color: var(--color-ticket-closed);
 }
 
 .suspended {
-  background: color-mix(in srgb, var(--color-danger) 15%, transparent);
-  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
 }

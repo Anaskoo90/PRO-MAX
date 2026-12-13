@@ -105,7 +105,7 @@ export function TaskLinks({ taskId, orgId, canManage }: { taskId: string; orgId:
               ))}
             </select>
           </label>
-          <button type="submit" disabled={busy || !targetId}>
+          <button type="submit" aria-busy={busy || undefined} disabled={busy || !targetId}>
             <T>Add link</T>
           </button>
         </form>

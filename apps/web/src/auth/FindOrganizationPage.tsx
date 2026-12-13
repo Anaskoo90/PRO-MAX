@@ -49,7 +49,7 @@ export function FindOrganizationPage() {
             <T>If this address has a GuildDesk account, we've sent it the list of its organizations. Check your inbox.</T>
           </p>
         )}
-        <button type="submit" disabled={isBusy}>
+        <button type="submit" aria-busy={isBusy || undefined} disabled={isBusy}>
           {isBusy ? tr("Sending…") : tr("Email me my organizations")}
         </button>
         <p className={styles.hint}>
