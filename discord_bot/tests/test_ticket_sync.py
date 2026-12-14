@@ -356,3 +356,37 @@ async def test_a_failed_page_check_replays_nothing_and_leaves_the_page_to_the_ne
     assert await _sync(api).backfill_guild(guild) == 0
     attachment.read.assert_not_awaited()
     api.add_ticket_message_by_channel.assert_not_awaited()
+
+
+async def test_writing_in_a_closed_ticket_gets_one_notice_instead_of_silence() -> None:
+    api = MagicMock()
+    api.add_ticket_message_by_channel = AsyncMock(return_value=CLOSED)
+    sync = TicketMessageSync(api, retry_delays=(), sleep=AsyncMock())
+    first, second = _message(1, "still there?"), _message(2, "hello?")
+    for m in (first, second):
+        m.channel.name = "closed-support-mo"
+        m.channel.send = AsyncMock()
+    second.channel = first.channel
+
+    await sync.sync_message(first)
+    await sync.sync_message(second)
+
+    first.channel.send.assert_awaited_once()
+    assert "This ticket is closed" in first.channel.send.call_args.args[0]
+
+
+async def test_open_ticket_refusals_and_replays_send_no_notice() -> None:
+    api = MagicMock()
+    api.add_ticket_message_by_channel = AsyncMock(return_value=CLOSED)
+    sync = TicketMessageSync(api, retry_delays=(), sleep=AsyncMock())
+    open_channel, replayed = _message(1), _message(2)
+    open_channel.channel.name = "support-mo"
+    replayed.channel.name = "closed-support-mo"
+    for m in (open_channel, replayed):
+        m.channel.send = AsyncMock()
+
+    await sync.sync_message(open_channel)
+    await sync.sync_message(replayed, replay=True)
+
+    open_channel.channel.send.assert_not_awaited()
+    replayed.channel.send.assert_not_awaited()

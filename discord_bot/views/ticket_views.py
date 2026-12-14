@@ -337,25 +337,37 @@ class TicketTransferSelectView(discord.ui.View):
         )
 
 
-async def _lock_closed_channel(interaction: discord.Interaction) -> bool:
-    """After a close: the channel stays (staff keep the history) but members can no longer post
-    in it, since a closed ticket no longer accepts messages, and it is renamed closed-<name> so
-    it stands out. Staff roles keep their access. Returns False if Discord refused."""
+CLOSED_PREFIX = "closed-"
+
+
+async def _mark_closed_channel(interaction: discord.Interaction) -> tuple[bool, bool]:
+    """After a close the channel stays (staff keep the history). It is renamed closed-<name>,
+    which needs only Manage Channels. If the server also gave the bot Manage Roles, members are
+    made read-only too; the invite deliberately doesn't ask for it, so otherwise the bot answers
+    anyone who writes in a closed ticket (see TicketSyncService). Returns (renamed, locked)."""
     channel = interaction.channel
     if not isinstance(channel, discord.TextChannel):
-        return False
+        return False, False
+    renamed = channel.name.startswith(CLOSED_PREFIX)
+    if not renamed:
+        try:
+            await channel.edit(name=f"{CLOSED_PREFIX}{channel.name}"[:100], reason="GuildDesk ticket closed")
+            renamed = True
+        except discord.HTTPException:
+            _logger.warning("ticket_channel_rename_failed", exc_info=True)
     me = channel.guild.me
+    if not channel.permissions_for(me).manage_roles:
+        return renamed, False
     overwrites = dict(channel.overwrites)
     for target, overwrite in overwrites.items():
         if isinstance(target, discord.Member) and target != me:
             overwrite.update(send_messages=False, attach_files=False, add_reactions=False)
-    name = channel.name if channel.name.startswith("closed-") else f"closed-{channel.name}"[:100]
     try:
-        await channel.edit(name=name, overwrites=overwrites, reason="GuildDesk ticket closed")
+        await channel.edit(overwrites=overwrites, reason="GuildDesk ticket closed")
     except discord.HTTPException:
         _logger.warning("ticket_channel_lock_failed", exc_info=True)
-        return False
-    return True
+        return renamed, False
+    return renamed, True
 
 
 class TicketControlView(discord.ui.View):
@@ -500,11 +512,18 @@ class TicketControlView(discord.ui.View):
         await interaction.response.send_message(
             embed=build_status_embed(
                 title="Ticket closed", healthy=True,
-                description="This ticket has been closed. The channel is now read-only for the member who opened it.",
+                description="This ticket has been closed. To get more help, open a new ticket.",
             )
         )
-        if not await _lock_closed_channel(interaction):
+        renamed, locked = await _mark_closed_channel(interaction)
+        if not renamed:
             await interaction.followup.send(
-                "I couldn't make this channel read-only (missing Manage Channels?). The ticket is closed anyway.",
+                "I couldn't rename this channel (missing Manage Channels?). The ticket is closed anyway.",
+                ephemeral=True,
+            )
+        elif not locked:
+            await interaction.followup.send(
+                "Closed. Members can still type here; I'll tell them the ticket is closed. To make closed "
+                "tickets read-only, give the bot the Manage Roles permission (optional).",
                 ephemeral=True,
             )

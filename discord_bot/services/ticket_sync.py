@@ -91,8 +91,28 @@ class TicketMessageSync:
         self._delays = tuple(retry_delays)
         self._sleep = sleep
         self._backfill_lock = asyncio.Lock()
+        self._closed_notified: set[int] = set()
         # Attachments the API refused for good (type or size): backfill does not download them again.
         self._refused_attachment_ids: set[str] = set()
+
+    async def _tell_ticket_is_closed(self, message: discord.Message) -> None:
+        """Someone wrote in a ticket channel that was closed (renamed closed-...): the message is
+        not archived, so say so once per channel instead of dropping it silently."""
+        name = getattr(message.channel, "name", "")
+        if not isinstance(name, str):
+            return
+        channel_id = message.channel.id
+        if not name.startswith("closed-") or channel_id in self._closed_notified:
+            return
+        self._closed_notified.add(channel_id)
+        try:
+            await message.channel.send(
+                "This ticket is closed, so new messages here aren't saved. "
+                "Please open a new ticket from the support panel.",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException:
+            _logger.warning("closed_ticket_notice_failed", exc_info=True)
 
     async def sync_message(
         self,
@@ -124,6 +144,8 @@ class TicketMessageSync:
                 sleep=self._sleep,
             )
             if result.not_a_ticket_channel:
+                if not replay:
+                    await self._tell_ticket_is_closed(message)
                 return SyncOutcome(is_ticket_channel=False, complete=True)
             if not result.ok:
                 complete = complete and not _is_transient(result)
@@ -136,6 +158,8 @@ class TicketMessageSync:
                     },
                 )
                 if not _is_transient(result):
+                    if not replay:  # e.g. the API refuses messages for a closed ticket
+                        await self._tell_ticket_is_closed(message)
                     return SyncOutcome(is_ticket_channel=True, complete=True)
             is_ticket_channel = True
 
