@@ -289,7 +289,7 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     on_now = bot.get(f"/api/v1/discord/staff/on-now?discord_guild_id={work_guild}&tz=UTC")
     assert on_now.status_code == 200, on_now.text
     assert [e["display_name"] for e in on_now.json()["data"]] == ["Mo Mate"]
-    assert set(on_now.json()["data"][0]) == {"display_name", "start_time", "end_time"}  # no emails or ids
+    assert set(on_now.json()["data"][0]) == {"display_name", "start_time", "end_time", "timezone"}  # no emails or ids
     assert bot.get("/api/v1/discord/staff/on-now?discord_guild_id=1&tz=UTC").status_code == 422  # unknown server
     owner.get_by_role("link", name="Schedule", exact=True).click()
     mate.get_by_role("link", name="Schedule", exact=True).click()

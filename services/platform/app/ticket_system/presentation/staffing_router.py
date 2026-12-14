@@ -26,6 +26,8 @@ class ShiftRequest(BaseModel):
     weekday: int = Field(ge=0, le=6)
     start_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     end_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # The time zone the times are written in; the web app sends the browser's. Default UTC.
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
 
 
 class ShiftResponse(BaseModel):
@@ -34,6 +36,7 @@ class ShiftResponse(BaseModel):
     weekday: int
     start_time: str
     end_time: str
+    timezone: str = "UTC"
 
 
 class LeaveCreateRequest(BaseModel):
@@ -66,7 +69,8 @@ def _org(org_id: str, claims: TokenClaims) -> UUID:
 
 
 def _shift(s: Shift) -> ShiftResponse:
-    return ShiftResponse(id=s.id, user_id=s.user_id, weekday=s.weekday, start_time=s.start_time, end_time=s.end_time)
+    return ShiftResponse(id=s.id, user_id=s.user_id, weekday=s.weekday, start_time=s.start_time, end_time=s.end_time,
+                         timezone=s.timezone)
 
 
 def _leave(l: LeaveRequest) -> LeaveResponse:
@@ -88,7 +92,7 @@ async def list_shifts(org_id: str, claims: TokenClaims = Claims, service: Staffi
 async def add_shift(org_id: str, request: ShiftRequest, claims: TokenClaims = Claims, service: StaffingService = Service):
     shift = await service.add_shift(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id,
                                     user_id=request.user_id, weekday=request.weekday, start_time=request.start_time,
-                                    end_time=request.end_time)
+                                    end_time=request.end_time, timezone=request.timezone)
     return DataResponse(data=_shift(shift))
 
 
@@ -138,6 +142,7 @@ class OnNowEntryResponse(BaseModel):
     display_name: str
     start_time: str
     end_time: str
+    timezone: str = "UTC"
 
 
 @router.get(
@@ -151,4 +156,4 @@ async def on_now_for_bot(discord_guild_id: str = Query(min_length=1, max_length=
     """Bot-facing: who is on shift now in the organization linked to this Discord server."""
     entries = await service.on_now_for_guild(discord_guild_id=discord_guild_id, tz=tz)
     return DataResponse(data=[OnNowEntryResponse(display_name=e.display_name, start_time=e.start_time,
-                                                 end_time=e.end_time) for e in entries])
+                                                 end_time=e.end_time, timezone=e.timezone) for e in entries])

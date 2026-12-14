@@ -9,6 +9,11 @@ import { errorMessage, memberName, useLoad, useOrgMembers } from "./workUtils";
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+/** " (Europe/London)" when a shift was set on another clock than this browser's; else "". */
+function zoneNote(timezone: string | undefined): string {
+  return timezone && timezone !== TZ ? ` (${timezone})` : "";
+}
+
 /** The team's weekly shifts, who is on now, and leave requests. */
 export function SchedulePage() {
   const { user } = useAuth();
@@ -60,7 +65,7 @@ export function SchedulePage() {
   function addShift(event: FormEvent) {
     event.preventDefault();
     if (!shiftUser) return;
-    void run(() => api.work.addShift(orgId, { user_id: shiftUser, weekday, start_time: start, end_time: end }), "Could not add the shift.");
+    void run(() => api.work.addShift(orgId, { user_id: shiftUser, weekday, start_time: start, end_time: end, timezone: TZ }), "Could not add the shift.");
   }
 
   function requestLeave(event: FormEvent) {
@@ -99,6 +104,7 @@ export function SchedulePage() {
                 <span>{name(s.user_id)}</span>
                 <span className={styles.muted}>
                   {s.start_time}–{s.end_time}
+                  {zoneNote(s.timezone)}
                 </span>
               </li>
             ))}
@@ -137,6 +143,7 @@ export function SchedulePage() {
                         .map((s) => (
                           <div key={s.id}>
                             {s.start_time}–{s.end_time}
+                            {zoneNote(s.timezone)}
                             {isManager && (
                               <button
                                 type="button"

@@ -43,6 +43,7 @@ class OnNowEntry:
     display_name: str
     start_time: str
     end_time: str
+    timezone: str = "UTC"
 
 
 class StaffingService:
@@ -73,12 +74,12 @@ class StaffingService:
             return await uow.staffing.list_shifts(org_id)
 
     async def add_shift(self, *, org_id: OrgId, actor_user_id: UserId, user_id: UUID, weekday: int,
-                        start_time: str, end_time: str) -> Shift:
+                        start_time: str, end_time: str, timezone: str = "UTC") -> Shift:
         await self._assert_manager(org_id, actor_user_id)
         if not await self._checker.has_permission(user_id=user_id, org_id=org_id, resource="ticket", action="read"):
             raise InvalidStaffingError("Shifts can only be given to active members of this organization")
         shift = Shift.create(org_id=org_id, user_id=user_id, weekday=weekday, start_time=start_time,
-                             end_time=end_time, created_by_user_id=actor_user_id)
+                             end_time=end_time, created_by_user_id=actor_user_id, timezone=timezone)
         async with self._uow_factory() as uow:
             for other in await uow.staffing.list_shifts(org_id):
                 if other.user_id == user_id and other.weekday == weekday and not (
@@ -104,11 +105,9 @@ class StaffingService:
     async def on_now(self, *, org_id: OrgId, actor_user_id: UserId, tz: str | None, now: datetime | None = None) -> list[Shift]:
         """Shifts running now in time zone `tz`, without people on approved leave today."""
         await self._tickets.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")
-        local = (now or utcnow()).astimezone(zone(tz))
+        zone(tz)  # still validated: callers pass the viewer's zone
         async with self._uow_factory() as uow:
-            shifts = [s for s in await uow.staffing.list_shifts(org_id) if s.covers(local)]
-            away = {l.user_id for l in await uow.staffing.list_leave(org_id) if l.covers(local.date())}
-        return [s for s in shifts if s.user_id not in away]
+            return await self._running(uow, org_id, now or utcnow())
 
     async def on_now_for_guild(self, *, discord_guild_id: str, tz: str | None,
                                now: datetime | None = None) -> list[OnNowEntry]:
@@ -119,17 +118,27 @@ class StaffingService:
         org_id = await self._guild_resolver.resolve_org_id(discord_guild_id=discord_guild_id)
         if org_id is None:
             raise GuildNotLinkedForTicketsError(discord_guild_id)
-        local = (now or utcnow()).astimezone(zone(tz))
+        zone(tz)
         async with self._uow_factory() as uow:
-            shifts = [s for s in await uow.staffing.list_shifts(org_id) if s.covers(local)]
-            away = {l.user_id for l in await uow.staffing.list_leave(org_id) if l.covers(local.date())}
+            running = await self._running(uow, org_id, now or utcnow())
         entries = []
-        for shift in sorted((s for s in shifts if s.user_id not in away), key=lambda s: s.end_time):
+        for shift in sorted(running, key=lambda s: s.end_time):
             name = await self._member_names.display_name(org_id=org_id, user_id=shift.user_id) if self._member_names else None
             if name is None:
                 continue  # removed or from another organization
-            entries.append(OnNowEntry(display_name=name, start_time=shift.start_time, end_time=shift.end_time))
+            entries.append(OnNowEntry(display_name=name, start_time=shift.start_time, end_time=shift.end_time,
+                                      timezone=shift.timezone))
         return entries
+
+    @staticmethod
+    async def _running(uow, org_id: OrgId, now: datetime) -> list[Shift]:
+        """Shifts running at `now`, each judged on its own clock, minus people on approved leave
+        that day (also on the shift's clock)."""
+        leave = await uow.staffing.list_leave(org_id)
+        return [
+            s for s in await uow.staffing.list_shifts(org_id)
+            if s.covers(now) and not any(l.user_id == s.user_id and l.covers(s.local(now).date()) for l in leave)
+        ]
 
     async def list_leave(self, *, org_id: OrgId, actor_user_id: UserId) -> list[LeaveRequest]:
         await self._tickets.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")

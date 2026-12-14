@@ -329,6 +329,7 @@ class ShiftOrmModel(TicketSystemBase):
     end_time: Mapped[str] = mapped_column(String(5), nullable=False)
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="UTC")
 
 
 class LeaveRequestOrmModel(TicketSystemBase):
