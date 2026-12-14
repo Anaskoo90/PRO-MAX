@@ -16,6 +16,8 @@ vi.mock("../../api/apiClient", () => ({
   api: {
     tickets: { search: vi.fn() },
     organizations: { searchMembers: vi.fn() },
+    // A plain member: no setup list (it's covered in onboarding/__tests__).
+    roles: { listForMember: vi.fn().mockResolvedValue([{ name: "member" }]) },
   },
 }));
 

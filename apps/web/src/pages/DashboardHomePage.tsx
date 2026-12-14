@@ -6,7 +6,8 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./DashboardHomePage.module.css";
-import { T } from "../i18n/I18n";
+import { T, tr } from "../i18n/I18n";
+import { GettingStarted } from "../onboarding/GettingStarted";
 
 interface Summary {
   openTicketCount: number;
@@ -21,6 +22,22 @@ export function DashboardHomePage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isManager, setIsManager] = useState(false);
+
+  // The setup list is for whoever can do the setup: owners and admins.
+  useEffect(() => {
+    if (!orgId || !user?.id) return;
+    let cancelled = false;
+    api.roles
+      .listForMember(orgId, user.id)
+      .then((roles) => {
+        if (!cancelled) setIsManager(roles.some((r) => r.name === "org_owner" || r.name === "org_admin"));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, user?.id]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -60,7 +77,11 @@ export function DashboardHomePage() {
 
   return (
     <div>
-      <h1>Welcome{user ? `, ${user.display_name}` : ""}</h1>
+      <h1>
+        {tr("Welcome")}
+        {user ? `, ${user.display_name}` : ""}
+      </h1>
+      {orgId && isManager && <GettingStarted orgId={orgId} />}
 
       {error && <ErrorState message={error} />}
 

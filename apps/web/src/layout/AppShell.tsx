@@ -6,20 +6,37 @@ import { useAuth } from "../auth/AuthContext";
 import styles from "./AppShell.module.css";
 import { ThemeSelect } from "../theme/ThemeSelect";
 
-const NAV_ITEMS: { to: string; label: string; end?: boolean }[] = [
-  { to: "/", label: "Dashboard", end: true },
-  { to: "/work", label: "Work" },
-  { to: "/tickets", label: "Tickets" },
-  { to: "/orders", label: "Orders" },
-  { to: "/commissions", label: "Commissions" },
-  { to: "/schedule", label: "Schedule" },
-  { to: "/members", label: "Members" },
-  { to: "/roles", label: "Roles" },
-  { to: "/invitations", label: "Invitations" },
-  { to: "/discord", label: "Discord" },
-  { to: "/notifications", label: "Notifications" },
-  { to: "/audit-log", label: "Audit log" },
-  { to: "/settings", label: "Settings" },
+type NavItem = { to: string; label: string; end?: boolean };
+
+/** The sidebar, grouped by what a store does: answer customers, run the team, plan work, set up. */
+const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
+  { label: null, items: [{ to: "/", label: "Dashboard", end: true }] },
+  { label: "Customers", items: [{ to: "/tickets", label: "Tickets" }, { to: "/orders", label: "Orders" }] },
+  {
+    label: "Team",
+    items: [
+      { to: "/members", label: "Members" },
+      { to: "/schedule", label: "Schedule" },
+      { to: "/commissions", label: "Commissions" },
+      { to: "/invitations", label: "Invitations" },
+    ],
+  },
+  { label: "Projects", items: [{ to: "/work", label: "Work" }] },
+  {
+    label: "Setup",
+    items: [
+      { to: "/discord", label: "Discord" },
+      { to: "/roles", label: "Roles" },
+      { to: "/settings", label: "Settings" },
+    ],
+  },
+  {
+    label: "Activity",
+    items: [
+      { to: "/notifications", label: "Notifications" },
+      { to: "/audit-log", label: "Audit log" },
+    ],
+  },
 ];
 
 export function AppShell() {
@@ -54,7 +71,10 @@ export function AppShell() {
       <aside className={styles.sidebar}>
         <div className={styles.brand}>GuildDesk</div>
         <nav className={styles.nav}>
-          {NAV_ITEMS.map((item) => (
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label ?? "home"} className={styles.navGroup} role="group" aria-label={group.label ? tr(group.label) : undefined}>
+              {group.label && <div className={styles.navGroupLabel} aria-hidden="true">{tr(group.label)}</div>}
+              {group.items.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -70,6 +90,8 @@ export function AppShell() {
                 <span aria-label={`${unread} unread`}> ({unread})</span>
               )}
             </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
