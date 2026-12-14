@@ -337,6 +337,27 @@ class TicketTransferSelectView(discord.ui.View):
         )
 
 
+async def _lock_closed_channel(interaction: discord.Interaction) -> bool:
+    """After a close: the channel stays (staff keep the history) but members can no longer post
+    in it, since a closed ticket no longer accepts messages, and it is renamed closed-<name> so
+    it stands out. Staff roles keep their access. Returns False if Discord refused."""
+    channel = interaction.channel
+    if not isinstance(channel, discord.TextChannel):
+        return False
+    me = channel.guild.me
+    overwrites = dict(channel.overwrites)
+    for target, overwrite in overwrites.items():
+        if isinstance(target, discord.Member) and target != me:
+            overwrite.update(send_messages=False, attach_files=False, add_reactions=False)
+    name = channel.name if channel.name.startswith("closed-") else f"closed-{channel.name}"[:100]
+    try:
+        await channel.edit(name=name, overwrites=overwrites, reason="GuildDesk ticket closed")
+    except discord.HTTPException:
+        _logger.warning("ticket_channel_lock_failed", exc_info=True)
+        return False
+    return True
+
+
 class TicketControlView(discord.ui.View):
     """Persistent — registered once at bot startup (client.py's
     setup_hook calls bot.add_view(TicketControlView(bot))) and sent fresh
@@ -475,6 +496,15 @@ class TicketControlView(discord.ui.View):
                 ephemeral=True,
             )
             return
+        # Answer first: renaming a channel can wait on Discord's rate limit.
         await interaction.response.send_message(
-            embed=build_status_embed(title="Ticket closed", healthy=True, description="This ticket has been closed.")
+            embed=build_status_embed(
+                title="Ticket closed", healthy=True,
+                description="This ticket has been closed. The channel is now read-only for the member who opened it.",
+            )
         )
+        if not await _lock_closed_channel(interaction):
+            await interaction.followup.send(
+                "I couldn't make this channel read-only (missing Manage Channels?). The ticket is closed anyway.",
+                ephemeral=True,
+            )
