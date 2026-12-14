@@ -16,10 +16,11 @@ vi.mock("../../api/apiClient", () => ({
   api: {
     tickets: { search: vi.fn() },
     organizations: { searchMembers: vi.fn() },
-    // A plain member: no setup list (it's covered in onboarding/__tests__).
-    roles: { listForMember: vi.fn().mockResolvedValue([{ name: "member" }]) },
   },
 }));
+
+// The setup list has its own tests (onboarding/__tests__).
+vi.mock("../../onboarding/GettingStarted", () => ({ GettingStarted: () => null }));
 
 import { api } from "../../api/apiClient";
 import { DashboardHomePage } from "../DashboardHomePage";

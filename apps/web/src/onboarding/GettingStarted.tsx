@@ -1,20 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api/apiClient";
+import type { UserProfile } from "@guilddesk/api-client";
 import { T, tr } from "../i18n/I18n";
 import styles from "./GettingStarted.module.css";
+import { loadMyPermissions, loadSetupFacts } from "./loadSetup";
+import { canSetUp, computeSteps, isSetupComplete, type StepKey, type StepStatus } from "./setupSteps";
 
-/** What a new store has set up so far; each flag is read from the real data, never stored. */
-export interface SetupProgress {
-  discordLinked: boolean;
-  categoryCreated: boolean;
-  firstTicket: boolean;
-  teamInvited: boolean;
-  shiftsAdded: boolean;
-}
-
-interface Step {
-  key: keyof SetupProgress;
+interface StepText {
   title: string;
   hint: string;
   command?: string;
@@ -22,98 +14,104 @@ interface Step {
   action: string;
 }
 
-const STEPS: Step[] = [
-  {
-    key: "discordLinked", title: "Link your Discord server", to: "/discord", action: "Open Discord setup",
+const TEXT: Record<StepKey, StepText> = {
+  activated: {
+    title: "Activate your account and organization",
+    hint: "Your email is verified and your organization is active.",
+    to: "/settings", action: "Open settings",
+  },
+  discord: {
+    title: "Connect your Discord server",
     hint: "Add the GuildDesk bot to your server, then enter the setup code there with",
     command: "/guilddesk-setup",
+    to: "/discord", action: "Open Discord setup",
   },
-  {
-    key: "categoryCreated", title: "Create a ticket category", to: "/discord", action: "Add a category",
-    hint: "For example \"Support\" or \"Orders\": choose the Discord category for ticket channels and the staff role.",
+  category: {
+    title: "Create a ticket category with a staff role",
+    hint: "Choose the Discord category for ticket channels and the role that answers them.",
+    to: "/discord", action: "Set up categories",
   },
-  {
-    key: "firstTicket", title: "Post the ticket panel and open a test ticket", to: "/tickets", action: "See tickets",
-    hint: "In the channel where customers should ask for help, type",
+  panel: {
+    title: "Publish the ticket panel",
+    hint: "In the channel where customers ask for help, type the command below. This step is confirmed when the first ticket arrives through it.",
     command: "/ticket-panel-post",
+    to: "/tickets", action: "See tickets",
   },
-  {
-    key: "teamInvited", title: "Invite your team", to: "/invitations", action: "Invite people",
+  team: {
+    title: "Invite your team",
     hint: "Staff get their own sign-in and see the tickets, orders and tasks they work on.",
+    to: "/invitations", action: "Invite people",
   },
-  {
-    key: "shiftsAdded", title: "Set who works when", to: "/schedule", action: "Add shifts",
-    hint: "Then anyone on your team can see who is on shift with",
-    command: "/on-now",
-  },
-];
+};
 
-const dismissedKey = (orgId: string) => `guilddesk.gettingStarted.hidden.${orgId}`;
+const STATE_LABEL: Record<StepStatus["state"], string> = {
+  done: "Done",
+  todo: "To do",
+  locked: "Locked",
+  unknown: "Not confirmed",
+};
 
-function readHidden(orgId: string): boolean {
-  try {
-    return window.localStorage.getItem(dismissedKey(orgId)) === "1";
-  } catch {
-    return false;
-  }
+function Mark({ step, index }: { step: StepStatus; index: number }) {
+  const content = step.state === "done" ? "✓" : step.state === "locked" ? "–" : String(index + 1);
+  return <span className={styles.mark} aria-hidden="true">{content}</span>;
 }
 
-/** Reads each step's state from the existing APIs. A step whose data can't be read counts as not done. */
-export async function loadSetupProgress(orgId: string): Promise<SetupProgress> {
-  const ok = <T,>(promise: Promise<T>) => promise.catch(() => null);
-  const [links, tickets, members, invitations, shifts] = await Promise.all([
-    ok(api.discord.listGuildLinks(orgId)),
-    ok(api.tickets.search(orgId, { page_size: 1 })),
-    ok(api.organizations.searchMembers(orgId, { page_size: 1 })),
-    ok(api.invitations.listPending(orgId)),
-    ok(api.work.listShifts(orgId)),
-  ]);
-  const active = (links ?? []).filter((link) => link.status === "active" && !link.revoked_at);
-  const categoryLists = await Promise.all(
-    active.map((link) => ok(api.ticketCategories.listForGuild(orgId, link.discord_guild_id, false))),
+function StepAction({ step }: { step: StepStatus }) {
+  const text = TEXT[step.key];
+  if (step.state === "done") return null;
+  if (step.state === "locked") {
+    return (
+      <span className={styles.note}>
+        {tr("First:")} {tr(TEXT[step.waitsFor!].title)}
+      </span>
+    );
+  }
+  if (step.needsSomeoneElse) return <span className={styles.note}><T>Ask an owner or admin</T></span>;
+  if (step.state === "unknown") return <span className={styles.note}><T>Couldn't check this step</T></span>;
+  return (
+    <Link to={text.to} className={styles.action}>
+      {tr(text.action)} <span className={styles.arrow} aria-hidden="true">→</span>
+    </Link>
   );
-  return {
-    discordLinked: active.length > 0,
-    categoryCreated: categoryLists.some((list) => (list ?? []).length > 0),
-    firstTicket: (tickets?.total ?? 0) > 0,
-    teamInvited: (members?.total ?? 0) > 1 || (invitations ?? []).length > 0,
-    shiftsAdded: (shifts ?? []).length > 0,
-  };
 }
 
 /**
- * "Start here" for a new store, on the dashboard: the five things to set up, each ticked off from
- * the real data, with a link to where it's done. Shown to owners and admins until everything is
- * done or they hide it (remembered per organization in this browser).
+ * "Start here" on the dashboard: the organization's five setup steps, each read from saved data,
+ * in order (a step only counts once the ones it builds on are done). Shown to people who can do at
+ * least one setup action. When every step is done it folds into one line that can reopen it.
  */
-export function GettingStarted({ orgId }: { orgId: string }) {
-  const [progress, setProgress] = useState<SetupProgress | null>(null);
-  const [hidden, setHidden] = useState(() => readHidden(orgId));
+export function GettingStarted({ orgId, user }: { orgId: string; user: Pick<UserProfile, "id" | "status"> }) {
+  const [steps, setSteps] = useState<StepStatus[] | null>(null);
+  const [reopened, setReopened] = useState(false);
+  const { id: userId, status } = user;
 
   useEffect(() => {
-    if (hidden) return;
     let cancelled = false;
-    loadSetupProgress(orgId)
-      .then((result) => {
-        if (!cancelled) setProgress(result);
-      })
-      .catch(() => undefined);
+    (async () => {
+      const permissions = await loadMyPermissions(orgId, userId);
+      if (!canSetUp(permissions)) return;
+      const facts = await loadSetupFacts(orgId, { status });
+      if (!cancelled) setSteps(computeSteps(facts, permissions));
+    })().catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [orgId, hidden]);
+  }, [orgId, userId, status]);
 
-  if (hidden || !progress) return null;
-  const done = STEPS.filter((step) => progress[step.key]).length;
-  if (done === STEPS.length) return null;
+  if (!steps) return null;
+  const done = steps.filter((s) => s.state === "done").length;
+  const complete = isSetupComplete(steps);
 
-  function hide() {
-    try {
-      window.localStorage.setItem(dismissedKey(orgId), "1");
-    } catch {
-      // Private mode: it just comes back next time.
-    }
-    setHidden(true);
+  if (complete && !reopened) {
+    return (
+      <div className={styles.completeBar}>
+        <span className={styles.completeMark} aria-hidden="true">✓</span>
+        <span><T>Setup complete</T></span>
+        <button type="button" className="ghost" onClick={() => setReopened(true)}>
+          <T>Show setup guide</T>
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -121,45 +119,45 @@ export function GettingStarted({ orgId }: { orgId: string }) {
       <div className={styles.header}>
         <h2 id="getting-started-title"><T>Start here</T></h2>
         <span className={styles.progress}>
-          {done} / {STEPS.length} <T>done</T>
+          {done} / {steps.length} <T>done</T>
         </span>
       </div>
       <div
-        className={styles.bar} role="progressbar" aria-valuemin={0} aria-valuemax={STEPS.length} aria-valuenow={done}
+        className={styles.bar} role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}
         aria-label={tr("Setup progress")}
       >
-        <div className={styles.barFill} style={{ width: `${(done / STEPS.length) * 100}%` }} />
+        <div className={styles.barFill} style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
       <ol className={styles.steps}>
-        {STEPS.map((step, index) => {
-          const isDone = progress[step.key];
+        {steps.map((step, index) => {
+          const text = TEXT[step.key];
           return (
-            <li key={step.key} className={`${styles.step} ${isDone ? styles.done : ""}`}>
-              <span className={styles.mark} aria-hidden="true">{isDone ? "✓" : index + 1}</span>
+            <li key={step.key} className={`${styles.step} ${styles[step.state] ?? ""}`} data-state={step.state}>
+              <Mark step={step} index={index} />
               <div>
                 <div className={styles.title}>
-                  {tr(step.title)}
-                  <span className="visually-hidden">{isDone ? ` (${tr("done")})` : ""}</span>
+                  {tr(text.title)}
+                  <span className="visually-hidden"> ({tr(STATE_LABEL[step.state])})</span>
                 </div>
-                <div className={styles.hint}>
-                  {tr(step.hint)}
-                  {step.command && <> <code dir="ltr">{step.command}</code></>}
-                </div>
+                {step.state !== "done" && (
+                  <div className={styles.hint}>
+                    {tr(text.hint)}
+                    {text.command && <> <code dir="ltr">{text.command}</code></>}
+                  </div>
+                )}
               </div>
-              {!isDone && (
-                <Link to={step.to} className={styles.action}>
-                  {tr(step.action)} <span className={styles.arrow} aria-hidden="true">→</span>
-                </Link>
-              )}
+              <StepAction step={step} />
             </li>
           );
         })}
       </ol>
-      <div className={styles.footer}>
-        <button type="button" className="ghost" onClick={hide}>
-          <T>Hide this list</T>
-        </button>
-      </div>
+      {complete && (
+        <div className={styles.footer}>
+          <button type="button" className="ghost" onClick={() => setReopened(false)}>
+            <T>Hide setup guide</T>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

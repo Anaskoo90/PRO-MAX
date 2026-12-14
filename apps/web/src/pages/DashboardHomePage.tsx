@@ -22,22 +22,6 @@ export function DashboardHomePage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isManager, setIsManager] = useState(false);
-
-  // The setup list is for whoever can do the setup: owners and admins.
-  useEffect(() => {
-    if (!orgId || !user?.id) return;
-    let cancelled = false;
-    api.roles
-      .listForMember(orgId, user.id)
-      .then((roles) => {
-        if (!cancelled) setIsManager(roles.some((r) => r.name === "org_owner" || r.name === "org_admin"));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, user?.id]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -81,7 +65,7 @@ export function DashboardHomePage() {
         {tr("Welcome")}
         {user ? `, ${user.display_name}` : ""}
       </h1>
-      {orgId && isManager && <GettingStarted orgId={orgId} />}
+      {orgId && user && <GettingStarted orgId={orgId} user={user} />}
 
       {error && <ErrorState message={error} />}
 

@@ -7,6 +7,8 @@ import type { PagedResponse } from "./types";
 
 export interface TicketListItem {
   id: string;
+  /** The ticket category it was opened in (set for tickets opened from the Discord panel). */
+  category_id?: string | null;
   ticket_number: number;
   title: string;
   status: string;
