@@ -10,6 +10,7 @@ from app.ticket_system.infrastructure.outbox import SqlAlchemyOutboxWriter
 from app.ticket_system.infrastructure.repositories import (
     SqlAlchemyCommissionRepository,
     SqlAlchemyOrderRepository,
+    SqlAlchemyReportQueries,
     SqlAlchemyStaffingRepository,
     SqlAlchemyDiscordNameRepository,
     SqlAlchemyTicketAttachmentRepository,
@@ -34,6 +35,7 @@ class TicketUnitOfWork:
         self.audit_logs: SqlAlchemyTicketAuditLogRepository | None = None
         self.ticket_attachments: SqlAlchemyTicketAttachmentRepository | None = None
         self.outbox: SqlAlchemyOutboxWriter | None = None
+        self.reports: SqlAlchemyReportQueries | None = None
 
     async def __aenter__(self) -> TicketUnitOfWork:
         self.session = self._session_factory()
@@ -47,6 +49,7 @@ class TicketUnitOfWork:
         self.audit_logs = SqlAlchemyTicketAuditLogRepository(self.session)
         self.ticket_attachments = SqlAlchemyTicketAttachmentRepository(self.session)
         self.outbox = SqlAlchemyOutboxWriter(self.session, event_type="ticket_system.integration_event")
+        self.reports = SqlAlchemyReportQueries(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

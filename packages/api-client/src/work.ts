@@ -210,6 +210,22 @@ export interface CommissionStatement {
   changed_since_approval: boolean;
 }
 
+/** GET /organizations/{org}/reports/monthly (owners and admins). Amounts are decimal strings. */
+export interface MonthlyReport {
+  month: string;
+  tickets: { opened: number; closed: number; open_now: number };
+  staff: {
+    discord_user_id: string | null;
+    user_id: string | null;
+    closed: number;
+    resolved: number;
+    open_now: number;
+    avg_hours_to_close: number | null;
+  }[];
+  revenue: { currency: string; paid_orders: number; paid_total: string; refunded_orders: number; refunded_total: string }[];
+  commissions: { user_id: string; totals: Record<string, string>; approved: boolean }[];
+}
+
 export interface StaffShift {
   id: string;
   user_id: string;
@@ -544,6 +560,12 @@ export function createWorkApi(client: ApiClient) {
       data(
         client.get<DataResponse<CommissionStatement[]>>(
           `${v1}/organizations/${orgId}/commissions/statements?month=${encodeURIComponent(month)}`,
+        ),
+      ),
+    monthlyReport: (orgId: string, month: string) =>
+      data(
+        client.get<DataResponse<MonthlyReport>>(
+          `${v1}/organizations/${orgId}/reports/monthly?month=${encodeURIComponent(month)}`,
         ),
       ),
     commissionStatementsCsv: (orgId: string, month: string) =>

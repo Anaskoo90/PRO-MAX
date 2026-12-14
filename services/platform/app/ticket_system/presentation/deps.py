@@ -35,6 +35,7 @@ from app.ticket_system.application.ticket_categories import TicketCategoryServic
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.orders import OrderService
 from app.ticket_system.application.commissions import CommissionService
+from app.ticket_system.application.reports import ReportService
 from app.ticket_system.application.staffing import StaffingService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 
@@ -61,6 +62,10 @@ def get_order_service() -> OrderService:
 
 def get_commission_service() -> CommissionService:
     raise NotImplementedError("CommissionService dependency not wired")
+
+
+def get_report_service() -> ReportService:
+    raise NotImplementedError("ReportService dependency not wired")
 
 
 def get_staffing_service() -> StaffingService:
