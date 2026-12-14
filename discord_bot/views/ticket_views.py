@@ -159,58 +159,131 @@ class TicketFormModal(discord.ui.Modal):
         await interaction.followup.send(f"Your ticket has been created: {channel.mention}")
 
 
-class _CategoryButton(discord.ui.Button):
-    def __init__(self, *, bot: GuildDeskBot, category: TicketCategoryData) -> None:
-        super().__init__(label=category.name[:80], style=discord.ButtonStyle.primary)
-        self._bot = bot
-        self._category = category
+# --- The ticket panel ---------------------------------------------------------------------
+#
+# Every panel component has a fixed custom_id that carries what it needs (the category id, or
+# the page to show) and is a DynamicItem registered once at startup (client.setup_hook). So a
+# panel posted once keeps working after the bot restarts or is updated: a click is rebuilt
+# from its custom_id and the category is looked up again from the API, which also means a
+# renamed or deactivated category is never opened from a stale panel.
+
+_PANEL_PREFIX = "gd_panel"
+
+
+async def _active_categories(interaction: discord.Interaction) -> list[TicketCategoryData] | None:
+    """The guild's current ticket categories, or None (and an ephemeral error) if the API failed."""
+    result = await interaction.client.api_client.list_ticket_categories(discord_guild_id=str(interaction.guild.id))
+    if not result.ok:
+        await interaction.response.send_message(
+            embed=build_error_embed(title="Could not open ticket", description=result.error_message or "Unknown error"),
+            ephemeral=True,
+        )
+        return None
+    return result.categories
+
+
+async def _open_form(interaction: discord.Interaction, category_id: str) -> None:
+    categories = await _active_categories(interaction)
+    if categories is None:
+        return
+    category = next((c for c in categories if c.id == category_id), None)
+    if category is None:
+        await interaction.response.send_message(
+            embed=build_error_embed(
+                title="Category not available",
+                description="This ticket category was removed. Ask a server admin to post the panel again.",
+            ),
+            ephemeral=True,
+        )
+        return
+    await interaction.response.send_modal(TicketFormModal(bot=interaction.client, category=category))
+
+
+class PanelCategoryButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=_PANEL_PREFIX + r":cat:(?P<category_id>[A-Za-z0-9-]{1,64})"
+):
+    def __init__(self, category_id: str, *, label: str = "Open a ticket") -> None:
+        super().__init__(
+            discord.ui.Button(
+                label=label[:80], style=discord.ButtonStyle.primary, custom_id=f"{_PANEL_PREFIX}:cat:{category_id}",
+            )
+        )
+        self.category_id = category_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):  # noqa: ANN001, ANN206 - discord.py signature
+        return cls(match["category_id"], label=item.label or "Open a ticket")
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(TicketFormModal(bot=self._bot, category=self._category))
+        await _open_form(interaction, self.category_id)
 
 
-class _CategorySelect(discord.ui.Select):
-    def __init__(
-        self, *, bot: GuildDeskBot, categories: list[TicketCategoryData], page: int, total_pages: int,
-    ) -> None:
+class PanelCategorySelect(
+    discord.ui.DynamicItem[discord.ui.Select], template=_PANEL_PREFIX + r":pick:(?P<page>\d{1,4})"
+):
+    def __init__(self, page: int, *, categories: list[TicketCategoryData] | None = None, total_pages: int = 1) -> None:
         page_start = page * _MAX_SELECT_OPTIONS
-        page_categories = categories[page_start : page_start + _MAX_SELECT_OPTIONS]
         options = [
-            discord.SelectOption(label=category.name[:100], value=str(page_start + offset))
-            for offset, category in enumerate(page_categories)
-        ]
+            discord.SelectOption(label=category.name[:100], value=category.id)
+            for category in (categories or [])[page_start : page_start + _MAX_SELECT_OPTIONS]
+        ] or [discord.SelectOption(label="-", value="-")]
         placeholder = "Choose a ticket category"
         if total_pages > 1:
             placeholder = f"{placeholder} (page {page + 1}/{total_pages})"
-        super().__init__(placeholder=placeholder, options=options, row=0)
-        self._bot = bot
-        self._categories = categories
+        super().__init__(
+            discord.ui.Select(
+                placeholder=placeholder, options=options, row=0, custom_id=f"{_PANEL_PREFIX}:pick:{page}",
+            )
+        )
+        self.page = page
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):  # noqa: ANN001, ANN206 - discord.py signature
+        return cls(int(match["page"]))
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        category = self._categories[int(self.values[0])]
-        await interaction.response.send_modal(TicketFormModal(bot=self._bot, category=category))
+        values = (interaction.data or {}).get("values") or self.item.values
+        await _open_form(interaction, str(values[0]))
 
 
-class _CategoryPageButton(discord.ui.Button):
-    def __init__(self, *, label: str, page: int, disabled: bool) -> None:
-        super().__init__(label=label, style=discord.ButtonStyle.secondary, row=1, disabled=disabled)
-        self._page = page
+class PanelPageButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=_PANEL_PREFIX + r":page:(?P<way>prev|next):(?P<page>-?\d{1,4})"
+):
+    def __init__(self, way: str, page: int, *, disabled: bool = False) -> None:
+        super().__init__(
+            discord.ui.Button(
+                label="Previous" if way == "prev" else "Next", style=discord.ButtonStyle.secondary, row=1,
+                disabled=disabled, custom_id=f"{_PANEL_PREFIX}:page:{way}:{page}",
+            )
+        )
+        self.page = page
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):  # noqa: ANN001, ANN206 - discord.py signature
+        return cls(match["way"], int(match["page"]))
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        view = self.view
-        if not isinstance(view, TicketPanelView):
+        categories = await _active_categories(interaction)
+        if categories is None:
             return
-        view.show_page(self._page)
+        view = TicketPanelView(bot=interaction.client, categories=categories)
+        view.show_page(self.page)
         await interaction.response.edit_message(view=view)
+        keep_panel_items_registered(interaction.client)
+
+
+PANEL_DYNAMIC_ITEMS = (PanelCategoryButton, PanelCategorySelect, PanelPageButton)
+
+
+def keep_panel_items_registered(client: discord.Client) -> None:
+    """discord.py drops a view's DynamicItem patterns when that view is replaced or removed,
+    which would also stop every other panel: register them again after each panel send/edit."""
+    client.add_dynamic_items(*PANEL_DYNAMIC_ITEMS)
 
 
 class TicketPanelView(discord.ui.View):
-    """Not deeply restart-persistent by design for Phase 1B: rebuilding
-    this view exactly (one guild's current category set) requires
-    re-fetching categories, so /ticket-panel-post is meant to be re-run
-    after a restart rather than the bot re-registering every guild's
-    panel automatically — a rare admin action, unlike ticket control
-    views, which must keep working forever once posted."""
+    """The panel's components. They are DynamicItems (see above), so the panel survives bot
+    restarts: there is no need to post it again after an update."""
 
     def __init__(self, *, bot: GuildDeskBot, categories: list[TicketCategoryData]) -> None:
         super().__init__(timeout=None)
@@ -218,7 +291,7 @@ class TicketPanelView(discord.ui.View):
         self._categories = categories
         if len(categories) <= _MAX_PANEL_BUTTONS:
             for category in categories:
-                self.add_item(_CategoryButton(bot=bot, category=category))
+                self.add_item(PanelCategoryButton(category.id, label=category.name))
             return
         self.show_page(0)
 
@@ -226,16 +299,10 @@ class TicketPanelView(discord.ui.View):
         total_pages = (len(self._categories) + _MAX_SELECT_OPTIONS - 1) // _MAX_SELECT_OPTIONS
         page = min(max(page, 0), total_pages - 1)
         self.clear_items()
-        self.add_item(
-            _CategorySelect(
-                bot=self._bot, categories=self._categories, page=page, total_pages=total_pages,
-            )
-        )
+        self.add_item(PanelCategorySelect(page, categories=self._categories, total_pages=total_pages))
         if total_pages > 1:
-            self.add_item(_CategoryPageButton(label="Previous", page=page - 1, disabled=page == 0))
-            self.add_item(
-                _CategoryPageButton(label="Next", page=page + 1, disabled=page == total_pages - 1)
-            )
+            self.add_item(PanelPageButton("prev", page - 1, disabled=page == 0))
+            self.add_item(PanelPageButton("next", page + 1, disabled=page == total_pages - 1))
 
 
 class TicketTransferSelectView(discord.ui.View):

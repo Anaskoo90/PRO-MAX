@@ -18,7 +18,7 @@ from discord_bot.config import DiscordBotSettings
 from discord_bot.services.api_client import ApiClient
 from discord_bot.services.name_reporter import NameReporter
 from discord_bot.services.ticket_sync import TicketMessageSync
-from discord_bot.views.ticket_views import TicketControlView
+from discord_bot.views.ticket_views import PANEL_DYNAMIC_ITEMS, TicketControlView
 
 _logger = logging.getLogger("discord_bot.client")
 
@@ -78,6 +78,9 @@ class GuildDeskBot(commands.Bot):
         # shared instance serves every ticket channel (see
         # views/ticket_views.py's module docstring).
         self.add_view(TicketControlView(bot=self))
+        # The ticket panel's buttons and menu: rebuilt from their custom_ids, so panels posted
+        # before a restart keep working.
+        self.add_dynamic_items(*PANEL_DYNAMIC_ITEMS)
 
         # Commands are deliberately NOT synced here: the guild list is not
         # known yet in setup_hook. Per-guild sync happens in on_ready (every

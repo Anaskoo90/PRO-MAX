@@ -14,6 +14,9 @@ from discord_bot.services.api_client import (
 from discord_bot.views.ticket_views import (
     TicketControlView,
     TicketFormModal,
+    PanelCategoryButton,
+    PanelCategorySelect,
+    PanelPageButton,
     TicketPanelView,
     TicketTransferSelectView,
 )
@@ -59,90 +62,100 @@ def _interaction(*, channel_id: int = 222, guild_id: int = 111, user_id: int = 9
     return interaction
 
 
-async def test_panel_view_builds_one_button_per_category() -> None:
-    bot = _bot()
+def _categories(n: int) -> list[TicketCategoryData]:
+    return [TicketCategoryData(id=f"cat-{i}", name=f"Cat{i}", discord_category_channel_id="10") for i in range(n)]
+
+
+def _panel_interaction(bot, categories) -> discord.Interaction:
+    bot.api_client.list_ticket_categories = AsyncMock(
+        return_value=TicketCategoriesResult(ok=True, categories=categories)
+    )
+    interaction = _interaction()
+    interaction.client = bot
+    interaction.data = {}
+    return interaction
+
+
+async def test_panel_view_builds_one_button_per_category_with_fixed_ids() -> None:
     categories = [
         TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10"),
         TicketCategoryData(id="2", name="Technical", discord_category_channel_id="11"),
     ]
 
-    view = TicketPanelView(bot=bot, categories=categories)
+    view = TicketPanelView(bot=_bot(), categories=categories)
 
-    assert len(view.children) == 2
-    assert {item.label for item in view.children} == {"Billing", "Technical"}
+    assert [item.item.label for item in view.children] == ["Billing", "Technical"]
+    assert [item.custom_id for item in view.children] == ["gd_panel:cat:1", "gd_panel:cat:2"]
 
 
 async def test_panel_view_uses_a_select_for_more_than_five_categories() -> None:
-    bot = _bot()
-    categories = [TicketCategoryData(id=str(i), name=f"Cat{i}", discord_category_channel_id="10") for i in range(8)]
-
-    view = TicketPanelView(bot=bot, categories=categories)
+    view = TicketPanelView(bot=_bot(), categories=_categories(8))
 
     assert len(view.children) == 1
-    select = view.children[0]
+    select = view.children[0].item
     assert isinstance(select, discord.ui.Select)
     assert [option.label for option in select.options] == [f"Cat{i}" for i in range(8)]
+    assert [option.value for option in select.options] == [f"cat-{i}" for i in range(8)]
 
 
-async def test_panel_category_select_opens_the_selected_category_form() -> None:
+async def test_panel_select_opens_the_chosen_category_form_after_a_restart() -> None:
+    """The click is rebuilt from the custom_id alone (as after a restart) and the category is
+    looked up again from the API."""
     bot = _bot()
-    categories = [TicketCategoryData(id=str(i), name=f"Cat{i}", discord_category_channel_id="10") for i in range(8)]
-    view = TicketPanelView(bot=bot, categories=categories)
-    select = view.children[0]
-    select._values = ["7"]
-    interaction = _interaction()
+    interaction = _panel_interaction(bot, _categories(30))
+    interaction.data = {"values": ["cat-29"]}
+    select = await PanelCategorySelect.from_custom_id(interaction, MagicMock(), {"page": "1"})
 
     await select.callback(interaction)
 
     modal = interaction.response.send_modal.call_args[0][0]
     assert isinstance(modal, TicketFormModal)
-    assert modal._category.name == "Cat7"
-
-
-async def test_panel_category_select_paginates_beyond_discords_option_limit() -> None:
-    bot = _bot()
-    categories = [TicketCategoryData(id=str(i), name=f"Cat{i}", discord_category_channel_id="10") for i in range(30)]
-    view = TicketPanelView(bot=bot, categories=categories)
-
-    first_page_select = view.children[0]
-    assert len(first_page_select.options) == 25
-    assert first_page_select.options[-1].label == "Cat24"
-    next_button = next(item for item in view.children if getattr(item, "label", None) == "Next")
-    interaction = _interaction()
-
-    await next_button.callback(interaction)
-
-    second_page_select = view.children[0]
-    assert [option.label for option in second_page_select.options] == [f"Cat{i}" for i in range(25, 30)]
-    interaction.response.edit_message.assert_awaited_once_with(view=view)
-
-
-async def test_panel_category_select_opens_a_category_from_the_second_page() -> None:
-    bot = _bot()
-    categories = [TicketCategoryData(id=str(i), name=f"Cat{i}", discord_category_channel_id="10") for i in range(30)]
-    view = TicketPanelView(bot=bot, categories=categories)
-    view.show_page(1)
-    select = view.children[0]
-    select._values = ["29"]
-    interaction = _interaction()
-
-    await select.callback(interaction)
-
-    modal = interaction.response.send_modal.call_args[0][0]
     assert modal._category.name == "Cat29"
 
 
-async def test_category_button_opens_the_form_modal() -> None:
+async def test_panel_select_paginates_beyond_discords_option_limit() -> None:
     bot = _bot()
-    view = TicketPanelView(bot=bot, categories=[TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10")])
-    button = view.children[0]
-    interaction = _interaction()
+    view = TicketPanelView(bot=bot, categories=_categories(30))
+    assert len(view.children[0].item.options) == 25
+    next_button = next(item for item in view.children if getattr(item.item, "label", None) == "Next")
+    assert next_button.custom_id == "gd_panel:page:next:1"
+    interaction = _panel_interaction(bot, _categories(30))
+
+    rebuilt = await PanelPageButton.from_custom_id(interaction, MagicMock(), {"way": "next", "page": "1"})
+    await rebuilt.callback(interaction)
+
+    new_view = interaction.response.edit_message.call_args.kwargs["view"]
+    assert [o.label for o in new_view.children[0].item.options] == [f"Cat{i}" for i in range(25, 30)]
+
+
+async def test_category_button_opens_the_form_modal_after_a_restart() -> None:
+    bot = _bot()
+    interaction = _panel_interaction(bot, [TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10")])
+    item = MagicMock(label="Billing")
+    button = await PanelCategoryButton.from_custom_id(interaction, item, {"category_id": "1"})
 
     await button.callback(interaction)
 
-    interaction.response.send_modal.assert_awaited_once()
     modal = interaction.response.send_modal.call_args[0][0]
     assert isinstance(modal, TicketFormModal)
+    assert modal._category.name == "Billing"
+
+
+async def test_a_removed_category_explains_instead_of_opening_a_form() -> None:
+    bot = _bot()
+    interaction = _panel_interaction(bot, [])
+    button = await PanelCategoryButton.from_custom_id(interaction, MagicMock(label="Old"), {"category_id": "gone"})
+
+    await button.callback(interaction)
+
+    interaction.response.send_modal.assert_not_awaited()
+    assert interaction.response.send_message.call_args.kwargs["embed"].title == "Category not available"
+
+
+def test_panel_custom_ids_match_their_own_templates() -> None:
+    for item in (*TicketPanelView(bot=_bot(), categories=_categories(2)).children,
+                 *TicketPanelView(bot=_bot(), categories=_categories(30)).children):
+        assert type(item).__discord_ui_compiled_template__.fullmatch(item.custom_id), item.custom_id
 
 
 async def test_form_modal_creates_a_channel_and_ticket_on_submit() -> None:
