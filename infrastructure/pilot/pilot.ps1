@@ -1,5 +1,5 @@
 # GuildDesk local pilot for Windows (PowerShell 5.1 or 7).
-# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|logs [service]
+# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|logs [service]
 # Guide (Arabic): docs\operations\local-pilot.ar.md. Never prints a secret.
 param(
     [Parameter(Position = 0)][string]$Command = "",
@@ -84,5 +84,17 @@ switch ($Command) {
     "url" { Get-PublicUrl }
     "check" { Invoke-Compose @("exec", "-T", "api", "/bin/sh", "/pilot-bin/app-env.sh", "python", "/pilot-bin/pilot_selfcheck.py") }
     "logs" { Invoke-Compose (@("logs", "--tail", "200") + $Rest) }
-    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | logs [service]"; exit 2 }
+    "demo" {
+        # Demo companies, people and tasks through the API. The password is typed hidden and
+        # passed to the script's environment only, then removed.
+        $first = Read-Host "Password for every demo account (not shown)" -AsSecureString
+        $second = Read-Host "Type it again" -AsSecureString
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($first))
+        $check = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($second))
+        if ($plain -ne $check) { Stop-WithError "The two passwords differ." }
+        $env:DEMO_PASSWORD = $plain
+        try { Invoke-Compose @("exec", "-T", "-e", "DEMO_PASSWORD", "api", "python", "/pilot-bin/demo_seed.py") }
+        finally { Remove-Item Env:DEMO_PASSWORD -ErrorAction SilentlyContinue }
+    }
+    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | logs [service]"; exit 2 }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GuildDesk local pilot. Usage: ./pilot.sh start | stop | status | url | check | logs [service]
+# GuildDesk local pilot. Usage: ./pilot.sh start | stop | status | url | check | demo | logs [service]
 # (start [service...] starts only those services and what they need; CI uses it.)
 # Guide (Arabic): docs/operations/local-pilot.ar.md. Never prints a secret.
 set -euo pipefail
@@ -74,5 +74,13 @@ case "${1:-}" in
   url) public_url; echo ;;
   check) compose exec -T api /bin/sh /pilot-bin/app-env.sh python /pilot-bin/pilot_selfcheck.py ;;
   logs) shift; compose logs --tail 200 "$@" ;;
-  *) echo "Usage: $0 start | stop | status | url | check | logs [service]"; exit 2 ;;
+  demo)
+    # Demo companies, people and tasks through the API. The password is read without echo and
+    # passed to the script's environment only.
+    printf "Password for every demo account (not shown): "; stty -echo; read -r DEMO_PASSWORD; stty echo; echo
+    printf "Type it again: "; stty -echo; read -r again; stty echo; echo
+    [ "$DEMO_PASSWORD" = "$again" ] || { echo "ERROR: the two passwords differ."; exit 1; }
+    export DEMO_PASSWORD
+    compose exec -T -e DEMO_PASSWORD api python /pilot-bin/demo_seed.py ;;
+  *) echo "Usage: $0 start | stop | status | url | check | demo | logs [service]"; exit 2 ;;
 esac
