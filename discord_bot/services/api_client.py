@@ -142,6 +142,7 @@ class OnNowEntry:
     display_name: str
     start_time: str
     end_time: str
+    timezone: str = "UTC"  # the clock the shift's times are written in
 
 
 @dataclass(frozen=True, slots=True)
@@ -554,7 +555,8 @@ class ApiClient:
         if response.status_code >= 400:
             return OnNowResult(ok=False, error_message=self._error_message(response))
         entries = [
-            OnNowEntry(display_name=e["display_name"], start_time=e["start_time"], end_time=e["end_time"])
+            OnNowEntry(display_name=e["display_name"], start_time=e["start_time"], end_time=e["end_time"],
+                       timezone=e.get("timezone") or "UTC")
             for e in response.json()["data"]
         ]
         return OnNowResult(ok=True, entries=entries)

@@ -31,7 +31,7 @@ class StaffCog(commands.Cog):
         return sorted({role for c in result.categories for role in c.staff_discord_role_ids})
 
     @app_commands.command(name="on-now", description="Who from the team is on shift right now")
-    @app_commands.describe(timezone="Your time zone, e.g. Africa/Cairo (default UTC)")
+    @app_commands.describe(timezone="Optional. Shifts are shown in the time zone they were set in.")
     async def on_now(self, interaction: discord.Interaction, timezone: str = "UTC") -> None:
         if interaction.guild is None:
             await interaction.response.send_message("Use this command in a server.", ephemeral=True)
@@ -46,16 +46,16 @@ class StaffCog(commands.Cog):
             await interaction.response.send_message(f"Couldn't check: {result.error_message}", ephemeral=True)
             return
         if not result.entries:
-            await interaction.response.send_message(f"Nobody is on shift right now ({timezone}).", ephemeral=True)
+            await interaction.response.send_message("Nobody is on shift right now.", ephemeral=True)
             return
         lines = [
-            f"• {discord.utils.escape_markdown(e.display_name)} — {e.start_time}–{e.end_time}"
+            f"• {discord.utils.escape_markdown(e.display_name)} — {e.start_time}–{e.end_time} ({e.timezone})"
             for e in result.entries[:_MAX_LINES]
         ]
         if len(result.entries) > _MAX_LINES:
             lines.append(f"…and {len(result.entries) - _MAX_LINES} more")
         await interaction.response.send_message(
-            f"On shift now ({timezone}):\n" + "\n".join(lines),
+            "On shift now:\n" + "\n".join(lines),
             ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )

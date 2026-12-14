@@ -49,7 +49,7 @@ def _reply(interaction) -> tuple[str, dict]:
 
 
 async def test_staff_see_who_is_on_now_privately_and_without_pings() -> None:
-    bot = _bot(entries=[OnNowEntry("Mo *Mate*", "09:00", "17:00"), OnNowEntry("Olivia", "08:00", "12:00")])
+    bot = _bot(entries=[OnNowEntry("Mo *Mate*", "09:00", "17:00", "Africa/Cairo"), OnNowEntry("Olivia", "08:00", "12:00")])
     cog = StaffCog(bot)
     interaction = _interaction(role_ids=("700",))
 
@@ -57,7 +57,8 @@ async def test_staff_see_who_is_on_now_privately_and_without_pings() -> None:
 
     bot.api_client.staff_on_now.assert_awaited_once_with(discord_guild_id="111", tz="Africa/Cairo")
     text, kwargs = _reply(interaction)
-    assert "Africa/Cairo" in text and "09:00–17:00" in text and "Olivia" in text
+    # each shift is shown on its own clock
+    assert "09:00–17:00 (Africa/Cairo)" in text and "08:00–12:00 (UTC)" in text and "Olivia" in text
     assert "Mo \\*Mate\\*" in text  # markdown in names is escaped
     assert kwargs["ephemeral"] is True
     assert kwargs["allowed_mentions"].everyone is False and kwargs["allowed_mentions"].users is False

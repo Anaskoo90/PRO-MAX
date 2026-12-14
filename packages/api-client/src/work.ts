@@ -216,6 +216,8 @@ export interface StaffShift {
   weekday: number;
   start_time: string;
   end_time: string;
+  /** The time zone the times are written in (the browser's when the shift was added). */
+  timezone?: string;
 }
 
 export interface LeaveRequest {
@@ -506,7 +508,10 @@ export function createWorkApi(client: ApiClient) {
 
     // Shifts and leave
     listShifts: (orgId: string) => data(client.get<DataResponse<StaffShift[]>>(`${v1}/organizations/${orgId}/shifts`)),
-    addShift: (orgId: string, input: { user_id: string; weekday: number; start_time: string; end_time: string }) =>
+    addShift: (
+      orgId: string,
+      input: { user_id: string; weekday: number; start_time: string; end_time: string; timezone?: string },
+    ) =>
       data(client.post<DataResponse<StaffShift>>(`${v1}/organizations/${orgId}/shifts`, input)),
     deleteShift: (orgId: string, shiftId: string) => client.delete<void>(`${v1}/organizations/${orgId}/shifts/${shiftId}`),
     onNow: (orgId: string, tz: string) =>

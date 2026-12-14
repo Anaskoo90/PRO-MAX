@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from enum import StrEnum
 
 from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError, EntityNotFoundError
@@ -61,19 +62,31 @@ class Shift:
     end_time: str
     created_by_user_id: UserId
     created_at: datetime
+    # The clock the times are written in (an IANA name such as Africa/Cairo): the time zone of
+    # whoever entered the shift. Every viewer (web, bot) then agrees on when it runs.
+    timezone: str = "UTC"
 
     @classmethod
     def create(cls, *, org_id: OrgId, user_id: UserId, weekday: int, start_time: str, end_time: str,
-               created_by_user_id: UserId) -> "Shift":
+               created_by_user_id: UserId, timezone: str = "UTC") -> "Shift":
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise InvalidStaffingError("Unknown time zone") from exc
         if weekday not in range(7):
             raise InvalidStaffingError("The weekday must be 0 (Monday) to 6 (Sunday)")
         if _minutes(end_time) <= _minutes(start_time):
             raise InvalidStaffingError("A shift must end after it starts, on the same day")
         return cls(id=EntityId(new_uuid7()), org_id=org_id, user_id=user_id, weekday=weekday, start_time=start_time,
-                   end_time=end_time, created_by_user_id=created_by_user_id, created_at=utcnow())
+                   end_time=end_time, created_by_user_id=created_by_user_id, created_at=utcnow(), timezone=timezone)
+
+    def local(self, moment: datetime) -> datetime:
+        """`moment` (timezone-aware) on this shift's own clock."""
+        return moment.astimezone(ZoneInfo(self.timezone))
 
     def covers(self, moment: datetime) -> bool:
-        """True if `moment` (already in the organization's time zone) falls inside this shift."""
+        """True if `moment` (any timezone-aware instant) falls inside this shift, on its own clock."""
+        moment = self.local(moment)
         minute = moment.hour * 60 + moment.minute
         return moment.weekday() == self.weekday and _minutes(self.start_time) <= minute < _minutes(self.end_time)
 

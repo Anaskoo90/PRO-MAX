@@ -536,7 +536,8 @@ class SqlAlchemyStaffingRepository:
     @staticmethod
     def _shift(r: ShiftOrmModel) -> Shift:
         return Shift(id=r.id, org_id=r.org_id, user_id=r.user_id, weekday=r.weekday, start_time=r.start_time,
-                     end_time=r.end_time, created_by_user_id=r.created_by_user_id, created_at=r.created_at)
+                     end_time=r.end_time, created_by_user_id=r.created_by_user_id, created_at=r.created_at,
+                     timezone=r.timezone)
 
     @staticmethod
     def _leave(r: LeaveRequestOrmModel) -> LeaveRequest:
@@ -556,7 +557,8 @@ class SqlAlchemyStaffingRepository:
     async def add_shift(self, s: Shift) -> None:
         self._session.add(ShiftOrmModel(id=s.id, org_id=s.org_id, user_id=s.user_id, weekday=s.weekday,
                                         start_time=s.start_time, end_time=s.end_time,
-                                        created_by_user_id=s.created_by_user_id, created_at=s.created_at))
+                                        created_by_user_id=s.created_by_user_id, created_at=s.created_at,
+                                        timezone=s.timezone))
 
     async def delete_shift(self, shift_id) -> None:
         r = await self._session.get(ShiftOrmModel, shift_id)

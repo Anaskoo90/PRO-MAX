@@ -56,9 +56,20 @@ def test_invalid_shifts_are_refused(weekday, start, end) -> None:
 
 def test_shift_covers_its_own_weekday_and_hours_only() -> None:
     shift = _shift(0, "09:00", "17:00")  # Monday
-    assert shift.covers(datetime(2026, 12, 14, 9, 0))  # a Monday
-    assert not shift.covers(datetime(2026, 12, 14, 17, 0))  # end is exclusive
-    assert not shift.covers(datetime(2026, 12, 15, 10, 0))  # Tuesday
+    assert shift.covers(datetime(2026, 12, 14, 9, 0, tzinfo=UTC))  # a Monday
+    assert not shift.covers(datetime(2026, 12, 14, 17, 0, tzinfo=UTC))  # end is exclusive
+    assert not shift.covers(datetime(2026, 12, 15, 10, 0, tzinfo=UTC))  # Tuesday
+
+
+def test_a_shift_runs_on_its_own_clock_whatever_the_viewer() -> None:
+    cairo = Shift.create(org_id=OrgId(new_uuid7()), user_id=UserId(new_uuid7()), weekday=0, start_time="22:00",
+                         end_time="23:30", created_by_user_id=UserId(new_uuid7()), timezone="Africa/Cairo")
+    # Monday 22:30 in Cairo is Monday 20:30 UTC; 22:30 UTC is already Tuesday in Cairo.
+    assert cairo.covers(datetime(2026, 12, 14, 20, 30, tzinfo=UTC))
+    assert not cairo.covers(datetime(2026, 12, 14, 22, 30, tzinfo=UTC))
+    with pytest.raises(InvalidStaffingError):
+        Shift.create(org_id=OrgId(new_uuid7()), user_id=UserId(new_uuid7()), weekday=0, start_time="09:00",
+                     end_time="10:00", created_by_user_id=UserId(new_uuid7()), timezone="Mars/Base")
 
 
 def test_leave_rules() -> None:
@@ -90,10 +101,13 @@ def world():
 @pytest.mark.asyncio
 async def test_on_now_uses_the_time_zone_and_skips_people_on_leave(world) -> None:
     s, org, boss, mate = world["service"], world["org"], world["boss"], world["mate"]
-    await s.add_shift(org_id=org, actor_user_id=boss, user_id=mate, weekday=0, start_time="09:00", end_time="17:00")
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=mate, weekday=0, start_time="09:00", end_time="17:00",
+                      timezone="Africa/Cairo")
     monday_10_cairo = datetime(2026, 12, 14, 8, 0, tzinfo=UTC)  # 10:00 in Cairo (UTC+2)
     assert len(await s.on_now(org_id=org, actor_user_id=mate, tz="Africa/Cairo", now=monday_10_cairo)) == 1
-    assert await s.on_now(org_id=org, actor_user_id=mate, tz="UTC", now=datetime(2026, 12, 14, 7, 0, tzinfo=UTC)) == []
+    # the viewer's own zone no longer changes the answer: the shift is on Cairo's clock
+    assert len(await s.on_now(org_id=org, actor_user_id=mate, tz="UTC", now=monday_10_cairo)) == 1
+    assert await s.on_now(org_id=org, actor_user_id=mate, tz="UTC", now=datetime(2026, 12, 14, 6, 0, tzinfo=UTC)) == []
     leave = LeaveRequest.create(org_id=org, user_id=mate, start_date=date(2026, 12, 14), end_date=date(2026, 12, 14),
                                 reason="", today=date(2026, 12, 12))
     leave.decide(approved=True, actor_user_id=boss)
@@ -150,9 +164,10 @@ async def test_bot_sees_who_is_on_now_by_discord_server_with_names_only(world) -
     gone = UserId(new_uuid7())
     s = StaffingService(uow_factory=lambda: uow, permission_checker=Checker({boss}),
                         guild_resolver=Guilds({"g1": org}), member_names=Names({(org, mate): "Mo", (org, boss): "Olivia"}))
-    await s.add_shift(org_id=org, actor_user_id=boss, user_id=mate, weekday=0, start_time="09:00", end_time="17:00")
-    await s.add_shift(org_id=org, actor_user_id=boss, user_id=boss, weekday=0, start_time="08:00", end_time="12:00")
-    await s.add_shift(org_id=org, actor_user_id=boss, user_id=gone, weekday=0, start_time="08:00", end_time="18:00")
+    cairo = {"timezone": "Africa/Cairo"}
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=mate, weekday=0, start_time="09:00", end_time="17:00", **cairo)
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=boss, weekday=0, start_time="08:00", end_time="12:00", **cairo)
+    await s.add_shift(org_id=org, actor_user_id=boss, user_id=gone, weekday=0, start_time="08:00", end_time="18:00", **cairo)
     other_org = OrgId(new_uuid7())
     await uow.staffing.add_shift(Shift.create(org_id=other_org, user_id=UserId(new_uuid7()), weekday=0,
                                               start_time="00:00", end_time="23:59", created_by_user_id=boss))
@@ -160,8 +175,8 @@ async def test_bot_sees_who_is_on_now_by_discord_server_with_names_only(world) -
 
     entries = await s.on_now_for_guild(discord_guild_id="g1", tz="Africa/Cairo", now=monday_10_cairo)
     # ends soonest first; a removed member (no name) and another organization's shift are left out
-    assert [(e.display_name, e.start_time, e.end_time) for e in entries] == [("Olivia", "08:00", "12:00"),
-                                                                             ("Mo", "09:00", "17:00")]
+    assert [(e.display_name, e.start_time, e.end_time, e.timezone) for e in entries] == [
+        ("Olivia", "08:00", "12:00", "Africa/Cairo"), ("Mo", "09:00", "17:00", "Africa/Cairo")]
 
     leave = LeaveRequest.create(org_id=org, user_id=mate, start_date=date(2026, 12, 14), end_date=date(2026, 12, 14),
                                 reason="", today=date(2026, 12, 12))
