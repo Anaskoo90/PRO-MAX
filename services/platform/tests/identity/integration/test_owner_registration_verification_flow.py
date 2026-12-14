@@ -182,3 +182,43 @@ async def test_self_registration_fires_user_registered_and_creates_a_usable_veri
         "identity.user_email_verified",
         "identity.user_logged_in",
     }.issubset(event_types)
+
+
+class _RecordingNotifications:
+    def __init__(self) -> None:
+        self.sent: list = []
+
+    async def dispatch(self, request) -> None:
+        self.sent.append(request)
+
+
+async def test_already_verified_users_get_no_verification_email(uow) -> None:
+    """Seen on the live pilot: people who joined by accepting an emailed invitation (already
+    verified by that link) also received a "Verify your GuildDesk email address" email."""
+    from app.identity.domain.entities import User
+    from app.identity.domain.organization import Organization
+    from app.identity.domain.value_objects import Email
+    from app.platform_core.shared_kernel.types import UserId
+
+    await seed_identity(uow, extra_permissions=())
+    notifications = _RecordingNotifications()
+    service = EmailVerificationService(
+        uow_factory=lambda: uow, dispatcher=EventDispatcher(), notification_dispatcher=notifications,
+        token_pepper=_TOKEN_PEPPER, verification_link_base_url="https://app.test/verify",
+    )
+    org = Organization.create(name="Invite Org", slug=f"invite-{new_uuid7().hex[:12]}", owner_user_id=UserId(new_uuid7()))
+    invited = User.register(org_id=org.id, email=Email(f"in-{new_uuid7().hex[:8]}@example.com"),
+                            password_hash=PasswordHashingService().hash(_PASSWORD), display_name="Invited")
+    invited.verify_email()  # what accepting an invitation does
+    pending = User.register(org_id=org.id, email=Email(f"new-{new_uuid7().hex[:8]}@example.com"),
+                            password_hash=PasswordHashingService().hash(_PASSWORD), display_name="New")
+    async with uow:
+        await uow.organizations.add(org)
+        await uow.users.add(invited)
+        await uow.users.add(pending)
+        await uow.commit()
+
+    for user in (invited, pending):
+        await service.on_user_registered(UserRegistered(aggregate_id=user.id, org_id=org.id, email=str(user.email)))
+
+    assert [str(n.recipient) for n in notifications.sent] == [str(pending.email)]

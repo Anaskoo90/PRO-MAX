@@ -59,6 +59,13 @@ class EmailVerificationService:
         self._verification_link_base_url = verification_link_base_url
 
     async def on_user_registered(self, event: UserRegistered) -> None:
+        # Someone who joined by accepting an emailed invitation (or through a provider's verified
+        # email) is already verified when this runs: sending them a "verify your email" link too
+        # would only confuse them and leave a needless live token behind.
+        async with self._uow_factory() as uow:
+            user = await uow.users.get_by_id(EntityId(event.aggregate_id))
+        if user is None or user.status != UserStatus.PENDING_VERIFICATION:
+            return
         await self.send_verification(
             user_id=EntityId(event.aggregate_id), org_id=OrgId(event.org_id), email=event.email
         )
