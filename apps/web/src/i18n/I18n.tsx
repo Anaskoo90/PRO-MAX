@@ -9,21 +9,31 @@ import {
   type ReactNode,
 } from "react";
 import { AR } from "./ar";
+import { DE } from "./de";
 
-export type Language = "en" | "ar";
+export type Language = "en" | "ar" | "de";
+
+/** The interface languages, each named in its own language (for the language menu). */
+export const LANGUAGES: { code: Language; name: string; dir: "ltr" | "rtl" }[] = [
+  { code: "en", name: "English", dir: "ltr" },
+  { code: "ar", name: "العربية", dir: "rtl" },
+  { code: "de", name: "Deutsch", dir: "ltr" },
+];
+
+const DICTIONARIES: Partial<Record<Language, Record<string, string>>> = { ar: AR, de: DE };
 const STORAGE_KEY = "guilddesk.language";
 
 function initialLanguage(): Language {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "ar" || saved === "en") return saved;
+    if (saved === "ar" || saved === "en" || saved === "de") return saved;
   } catch {
     // Storage can be unavailable (privacy mode): fall back to the browser's language.
   }
-  return typeof navigator !== "undefined" &&
-    navigator.language?.toLowerCase().startsWith("ar")
-    ? "ar"
-    : "en";
+  const browser = typeof navigator !== "undefined" ? navigator.language?.toLowerCase() ?? "" : "";
+  if (browser.startsWith("ar")) return "ar";
+  if (browser.startsWith("de")) return "de";
+  return "en";
 }
 
 interface I18nValue {
@@ -54,13 +64,19 @@ const EN: Record<string, string> = {
   group_label: "Label",
 };
 
-export function tr(text: string): string {
-  return currentLanguage === "ar" ? (AR[text] ?? EN[text] ?? text) : (EN[text] ?? text);
+function translate(language: Language, text: string): string {
+  return DICTIONARIES[language]?.[text] ?? EN[text] ?? text;
 }
 
-/** Locale for dates and times: Arabic (Egypt) in Arabic, the browser's own otherwise. */
+export function tr(text: string): string {
+  return translate(currentLanguage, text);
+}
+
+/** Locale for dates and times: Arabic (Egypt) in Arabic, German in German, the browser's own otherwise. */
 export function dateLocale(): string | undefined {
-  return currentLanguage === "ar" ? "ar-EG" : undefined;
+  if (currentLanguage === "ar") return "ar-EG";
+  if (currentLanguage === "de") return "de-DE";
+  return undefined;
 }
 
 const I18nContext = createContext<I18nValue>({
@@ -69,7 +85,7 @@ const I18nContext = createContext<I18nValue>({
   t: (text) => text,
 });
 
-/** Interface language (English or Arabic) and direction (rtl for Arabic) for the whole app. */
+/** Interface language (English, Arabic or German) and direction (rtl for Arabic) for the whole app. */
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(initialLanguage);
 
@@ -91,7 +107,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     () => ({
       language,
       setLanguage,
-      t: (text: string) => (language === "ar" ? (AR[text] ?? EN[text] ?? text) : (EN[text] ?? text)),
+      t: (text: string) => translate(language, text),
     }),
     [language, setLanguage],
   );
