@@ -21,7 +21,7 @@ from discord.ext import commands
 
 from discord_bot.utils.embeds import build_error_embed, build_status_embed
 from discord_bot.utils.permissions import has_manage_guild_permission
-from discord_bot.views.ticket_views import TicketPanelView
+from discord_bot.views.ticket_views import TicketPanelView, keep_panel_items_registered
 
 if TYPE_CHECKING:
     from discord_bot.client import GuildDeskBot
@@ -110,6 +110,7 @@ class TicketsCog(commands.Cog):
         )
         try:
             await interaction.channel.send(embed=embed, view=TicketPanelView(bot=self.bot, categories=result.categories))
+            keep_panel_items_registered(self.bot)
         except discord.Forbidden:
             await interaction.followup.send(
                 embed=build_error_embed(
