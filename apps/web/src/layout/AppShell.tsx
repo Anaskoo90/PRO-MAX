@@ -8,32 +8,35 @@ import { ThemeSelect } from "../theme/ThemeSelect";
 
 type NavItem = { to: string; label: string; end?: boolean };
 
-/** The sidebar, grouped by what a store does: answer customers, run the team, plan work, set up. */
+/**
+ * The sidebar: home and inbox on top, then Support, Team, Work and Settings. Same routes and labels
+ * as before; every page still enforces its own permissions.
+ */
 const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
-  { label: null, items: [{ to: "/", label: "Dashboard", end: true }] },
-  { label: "Customers", items: [{ to: "/tickets", label: "Tickets" }, { to: "/orders", label: "Orders" }] },
+  {
+    label: null,
+    items: [
+      { to: "/", label: "Dashboard", end: true },
+      { to: "/notifications", label: "Notifications" },
+    ],
+  },
+  { label: "Support", items: [{ to: "/tickets", label: "Tickets" }, { to: "/orders", label: "Orders" }] },
   {
     label: "Team",
     items: [
       { to: "/members", label: "Members" },
+      { to: "/invitations", label: "Invitations" },
+      { to: "/roles", label: "Roles" },
       { to: "/schedule", label: "Schedule" },
       { to: "/commissions", label: "Commissions" },
-      { to: "/invitations", label: "Invitations" },
     ],
   },
-  { label: "Projects", items: [{ to: "/work", label: "Work" }] },
+  { label: "Work", items: [{ to: "/work", label: "Work" }] },
   {
-    label: "Setup",
+    label: "Settings",
     items: [
       { to: "/discord", label: "Discord" },
-      { to: "/roles", label: "Roles" },
       { to: "/settings", label: "Settings" },
-    ],
-  },
-  {
-    label: "Activity",
-    items: [
-      { to: "/notifications", label: "Notifications" },
       { to: "/audit-log", label: "Audit log" },
     ],
   },
