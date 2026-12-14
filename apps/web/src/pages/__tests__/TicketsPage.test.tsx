@@ -14,7 +14,7 @@ vi.mock("../../auth/AuthContext", () => ({
 }));
 
 vi.mock("../../api/apiClient", () => ({
-  api: { tickets: { search: vi.fn() } },
+  api: { tickets: { search: vi.fn() }, ticketDetail: { discordNames: vi.fn().mockResolvedValue({}) } },
 }));
 
 import { api } from "../../api/apiClient";
@@ -143,5 +143,19 @@ describe("TicketsPage", () => {
     );
 
     expect(await screen.findByRole("link", { name: SAMPLE_TICKET.title })).toHaveAttribute("href", `/tickets/${SAMPLE_TICKET.id}`);
+  });
+  it("shows who claimed a ticket by Discord name, falling back to the ID", async () => {
+    vi.mocked(api.ticketDetail.discordNames).mockResolvedValue({ "777": "Mo Mate" });
+    vi.mocked(api.tickets.search).mockResolvedValue({
+      data: [
+        { ...SAMPLE_TICKET, claimed_by_discord_user_id: "777" },
+        { ...SAMPLE_TICKET, id: "t2", ticket_number: 2, claimed_by_discord_user_id: "888" },
+      ],
+      page: 1, page_size: 20, total: 2, total_pages: 1,
+    });
+    render(<MemoryRouter><TicketsPage /></MemoryRouter>);
+    expect(await screen.findByText("Mo Mate")).toBeInTheDocument();
+    expect(screen.getByText("888")).toBeInTheDocument();
+    expect(api.ticketDetail.discordNames).toHaveBeenCalledWith("org-1", ["777", "888"]);
   });
 });

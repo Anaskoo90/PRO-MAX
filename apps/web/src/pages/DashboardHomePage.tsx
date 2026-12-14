@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { StatusBadge } from "../components/StatusBadge";
 import { Link } from "react-router-dom";
 import { ApiRequestError, type TicketListItem } from "@guilddesk/api-client";
 import { useAuth } from "../auth/AuthContext";
@@ -91,10 +92,10 @@ export function DashboardHomePage() {
                 <ul className={styles.recentList}>
                   {summary.recentTickets.map((ticket) => (
                     <li key={ticket.id} className={styles.recentItem}>
-                      <span className={styles.recentTitle}>
+                      <Link to={`/tickets/${ticket.id}`} className={styles.recentTitle}>
                         #{ticket.ticket_number} {ticket.title}
-                      </span>
-                      <span className={styles.recentStatus}>{ticket.status}</span>
+                      </Link>
+                      <StatusBadge status={ticket.status} />
                     </li>
                   ))}
                 </ul>

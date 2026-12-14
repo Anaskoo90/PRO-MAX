@@ -33,6 +33,7 @@ export function TicketsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [names, setNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!orgId) return;
@@ -52,6 +53,18 @@ export function TicketsPage() {
         setTickets(result.data);
         setTotal(result.total);
         setTotalPages(result.total_pages);
+        const ids = result.data
+          .map((t) => t.claimed_by_discord_user_id)
+          .filter((id): id is string => Boolean(id));
+        // Names are a nicety: without them the column shows the Discord IDs.
+        if (ids.length > 0) {
+          api.ticketDetail
+            .discordNames(orgId, ids)
+            .then((found) => {
+              if (!cancelled) setNames(found);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -129,7 +142,11 @@ export function TicketsPage() {
                 <td>
                   <StatusBadge status={ticket.status} />
                 </td>
-                <td>{ticket.claimed_by_discord_user_id ?? "—"}</td>
+                <td>
+                  {ticket.claimed_by_discord_user_id
+                    ? (names[ticket.claimed_by_discord_user_id] ?? ticket.claimed_by_discord_user_id)
+                    : "—"}
+                </td>
                 <td>{new Date(ticket.created_at).toLocaleString(dateLocale())}</td>
               </tr>
             ))}

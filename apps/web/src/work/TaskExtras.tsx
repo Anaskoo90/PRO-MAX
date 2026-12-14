@@ -104,7 +104,7 @@ export function TaskExtras({ task, canManage, onChanged }: { task: Task; canMana
                     <button
                       type="button"
                       aria-label={`Remove label ${l.name}`}
-                      className={`danger ${styles.linkButton}`}
+                      className={styles.linkButton}
                       disabled={busy}
                       onClick={() => void run(() => api.work.detachLabel(task.id, l.id), "Could not remove the label.")}
                     >

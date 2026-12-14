@@ -114,4 +114,13 @@ describe("DashboardHomePage", () => {
 
     expect(await screen.findByText("Failed to load dashboard data.")).toBeInTheDocument();
   });
+  it("links each recent ticket to its page", async () => {
+    vi.mocked(api.tickets.search).mockResolvedValue({ data: [SAMPLE_TICKET], page: 1, page_size: 5, total: 1, total_pages: 1 });
+    vi.mocked(api.organizations.searchMembers).mockResolvedValue({
+      data: [], page: 1, page_size: 1, total: 1, total_pages: 1,
+    });
+    renderPage();
+    const link = await screen.findByRole("link", { name: /#42 Can't log in/ });
+    expect(link).toHaveAttribute("href", "/tickets/t1");
+  });
 });
