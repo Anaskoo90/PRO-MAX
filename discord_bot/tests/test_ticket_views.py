@@ -462,3 +462,52 @@ def test_control_view_has_six_buttons_in_two_rows() -> None:
     assert labels == ["Claim", "Unclaim", "Transfer", "Resolve", "Reopen", "Close"] or sorted(labels) == sorted(
         ["Claim", "Unclaim", "Transfer", "Resolve", "Reopen", "Close"])
     assert {c.custom_id for c in view.children} >= {"ticket_control:resolve", "ticket_control:reopen"}
+
+
+async def test_close_locks_the_channel_for_members_but_not_for_staff_roles() -> None:
+    bot = _bot()
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket())
+    bot.api_client.close_ticket.return_value = TicketResult(ok=True, ticket=_ticket(status="closed"))
+    interaction = _interaction()
+    me, opener = MagicMock(spec=discord.Member), MagicMock(spec=discord.Member)
+    staff_role = MagicMock(spec=discord.Role)
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.name = "support-mo"
+    channel.guild = MagicMock(me=me)
+    member_rule = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+    staff_rule = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+    channel.overwrites = {opener: member_rule, staff_role: staff_rule, me: discord.PermissionOverwrite(send_messages=True)}
+    channel.edit = AsyncMock()
+    interaction.channel = channel
+
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await TicketControlView(bot=bot).close.callback(interaction)
+
+    kwargs = channel.edit.call_args.kwargs
+    assert kwargs["name"] == "closed-support-mo"
+    assert kwargs["overwrites"][opener].send_messages is False
+    assert kwargs["overwrites"][opener].view_channel is True
+    assert kwargs["overwrites"][staff_role].send_messages is True
+    assert kwargs["overwrites"][me].send_messages is True
+    assert "read-only" in interaction.response.send_message.call_args.kwargs["embed"].description
+    interaction.followup.send.assert_not_awaited()
+
+
+async def test_close_still_reports_success_when_discord_refuses_the_lock() -> None:
+    bot = _bot()
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket())
+    bot.api_client.close_ticket.return_value = TicketResult(ok=True, ticket=_ticket(status="closed"))
+    interaction = _interaction()
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.name = "closed-x"
+    channel.guild = MagicMock()
+    channel.overwrites = {}
+    channel.edit = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    interaction.channel = channel
+
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await TicketControlView(bot=bot).close.callback(interaction)
+
+    assert channel.edit.call_args.kwargs["name"] == "closed-x"
+    assert interaction.response.send_message.call_args.kwargs["embed"].title == "Ticket closed"
+    assert "couldn't make this channel read-only" in interaction.followup.send.call_args.args[0]
