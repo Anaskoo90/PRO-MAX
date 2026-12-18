@@ -103,6 +103,7 @@ class TicketSystemModule:
             uow_factory=uow_factory,
             permission_checker=permission_checker,
             guild_resolver=guild_resolver,
+            member_names=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
         )
         self.ticket_attachment_service = TicketAttachmentService(
             uow_factory=uow_factory,

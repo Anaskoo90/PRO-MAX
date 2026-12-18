@@ -90,6 +90,24 @@ class ActiveTicketsResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplyDelivery:
+    """A reply written on the website, to post in its ticket's channel."""
+
+    message_id: str
+    ticket_id: str
+    discord_channel_id: str
+    body: str
+    author_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyDeliveriesResult:
+    ok: bool
+    deliveries: list[ReplyDelivery] = field(default_factory=list)
+    error_message: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TicketCategoryData:
     id: str
     name: str
@@ -233,6 +251,49 @@ class ApiClient:
         if response.status_code >= 400:
             return DiscordSetupResult(ok=False, error_message=self._error_message(response))
         return DiscordSetupResult(ok=True)
+
+    async def claim_reply_deliveries(self, *, discord_guild_ids: list[str]) -> ReplyDeliveriesResult:
+        """POST /api/v1/discord/reply-deliveries/claim: website replies waiting to be posted in
+        these servers. Each is leased to this bot for a minute."""
+        try:
+            response = await self._http.post(
+                "/api/v1/discord/reply-deliveries/claim",
+                json={"discord_guild_ids": discord_guild_ids},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return ReplyDeliveriesResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return ReplyDeliveriesResult(ok=False, error_message=self._error_message(response))
+        return ReplyDeliveriesResult(ok=True, deliveries=[
+            ReplyDelivery(
+                message_id=item["message_id"], ticket_id=item["ticket_id"],
+                discord_channel_id=item["discord_channel_id"], body=item["body"], author_name=item["author_name"],
+            )
+            for item in response.json()["data"]
+        ])
+
+    async def confirm_reply_delivery(self, *, message_id: str, discord_message_id: str) -> bool:
+        """POST /api/v1/discord/reply-deliveries/{id}/sent."""
+        try:
+            response = await self._http.post(
+                f"/api/v1/discord/reply-deliveries/{message_id}/sent",
+                json={"discord_message_id": discord_message_id},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return False
+        return response.status_code < 400
+
+    async def report_reply_delivery_failure(self, *, message_id: str) -> bool:
+        """POST /api/v1/discord/reply-deliveries/{id}/failed: this reply can't be posted at all."""
+        try:
+            response = await self._http.post(
+                f"/api/v1/discord/reply-deliveries/{message_id}/failed", headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return False
+        return response.status_code < 400
 
     async def get_guild_status(self, *, discord_guild_id: str) -> GuildStatusResult:
         """GET /api/v1/discord/guilds/{id}/status."""

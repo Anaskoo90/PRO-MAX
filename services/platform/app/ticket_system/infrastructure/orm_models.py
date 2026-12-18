@@ -137,6 +137,15 @@ class TicketMessageOrmModel(TicketSystemBase):
             "ticket_id",
             "created_at",
         ),
+        CheckConstraint(
+            "delivery_status IS NULL OR delivery_status IN ('pending', 'sent', 'failed')",
+            name="ck_ticket_messages_delivery_status",
+        ),
+        Index(
+            "ix_ticket_messages_pending_delivery",
+            "created_at",
+            postgresql_where=text("delivery_status = 'pending'"),
+        ),
         {"schema": "ticket_system"},
     )
 
@@ -157,6 +166,11 @@ class TicketMessageOrmModel(TicketSystemBase):
     created_at: Mapped[datetime] = mapped_column(
         nullable=False, server_default=text("now()")
     )
+    # Website replies on their way to Discord (see TicketMessage.delivery_status).
+    delivery_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    delivery_attempts: Mapped[int] = mapped_column(nullable=False, default=0, server_default=text("0"))
+    delivery_lease_until: Mapped[datetime | None] = mapped_column(nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 class TicketAttachmentOrmModel(TicketSystemBase):

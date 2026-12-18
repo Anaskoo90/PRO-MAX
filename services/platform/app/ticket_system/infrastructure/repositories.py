@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Numeric, func, select
+from datetime import datetime, timedelta
+
+from sqlalchemy import Numeric, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -254,6 +256,82 @@ class SqlAlchemyTicketMessageRepository:
 
     async def add(self, message: TicketMessage) -> None:
         self._session.add(mappers.ticket_message_to_orm(message))
+
+    async def get_by_id(self, message_id: EntityId) -> TicketMessage | None:
+        row = await self._session.get(TicketMessageOrmModel, message_id)
+        return mappers.ticket_message_to_domain(row) if row else None
+
+    async def claim_deliveries(
+        self, *, discord_guild_ids: list[str], now: datetime, limit: int, lease_seconds: int, max_attempts: int,
+    ) -> list[tuple[TicketMessage, TicketOrmModel]]:
+        """Lease the oldest website replies waiting for the bot in these servers.
+
+        A leased reply is not handed out again until its lease runs out, so a bot that died
+        mid-send gets it back later; SKIP LOCKED keeps two bots from taking the same one. A
+        reply that ran out of attempts, or whose ticket was closed meanwhile, is marked failed.
+        """
+        message, ticket = TicketMessageOrmModel, TicketOrmModel
+        free = or_(message.delivery_lease_until.is_(None), message.delivery_lease_until < now)
+        await self._session.execute(
+            update(message)
+            .where(message.delivery_status == "pending", free, or_(
+                message.delivery_attempts >= max_attempts,
+                message.ticket_id.in_(select(ticket.id).where(ticket.status == "closed")),
+            ))
+            .values(delivery_status="failed", delivery_lease_until=None)
+        )
+        if not discord_guild_ids:
+            return []
+        candidates = (
+            select(message.id)
+            .join(ticket, ticket.id == message.ticket_id)
+            .where(message.delivery_status == "pending", free, ticket.discord_guild_id.in_(discord_guild_ids))
+            .order_by(message.created_at, message.id)
+            .limit(limit)
+            .with_for_update(of=message, skip_locked=True)
+        )
+        leased = (
+            await self._session.execute(
+                update(message)
+                .where(message.id.in_(candidates.scalar_subquery()))
+                .values(
+                    delivery_attempts=message.delivery_attempts + 1,
+                    delivery_lease_until=now + timedelta(seconds=lease_seconds),
+                )
+                .returning(message.id)
+                .execution_options(synchronize_session=False)
+            )
+        ).scalars().all()
+        if not leased:
+            return []
+        rows = (
+            await self._session.execute(
+                select(message, ticket)
+                .join(ticket, ticket.id == message.ticket_id)
+                .where(message.id.in_(leased))
+                .order_by(message.created_at, message.id)
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        return [(mappers.ticket_message_to_domain(m), t) for m, t in rows]
+
+    async def mark_delivery(
+        self, *, message_id: EntityId, status: str, now: datetime, discord_message_id: str | None = None,
+        only_from: tuple[str, ...] = ("pending",),
+    ) -> bool:
+        """Move a reply's delivery to `status` if it is currently in one of `only_from`."""
+        values: dict = {"delivery_status": status, "delivery_lease_until": None}
+        if status == "sent":
+            values.update(delivered_at=now, discord_message_id=discord_message_id)
+        if status == "pending":
+            values.update(delivery_attempts=0)
+        result = await self._session.execute(
+            update(TicketMessageOrmModel)
+            .where(TicketMessageOrmModel.id == message_id, TicketMessageOrmModel.delivery_status.in_(only_from))
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
 
     async def last_discord_message_ids(self, ticket_ids: list[EntityId]) -> dict[EntityId, str]:
         """Highest stored Discord message ID per ticket. Discord IDs are snowflakes that grow with

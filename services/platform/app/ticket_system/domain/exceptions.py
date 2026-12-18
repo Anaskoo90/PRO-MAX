@@ -87,3 +87,16 @@ class ClosedTicketAttachmentError(BusinessRuleViolationError):
             "closed_ticket_attachment",
             "Attachments cannot be added to a closed ticket",
         )
+
+
+class TicketMessageNotFoundError(EntityNotFoundError):
+    def __init__(self, message_id: object) -> None:
+        super().__init__("TicketMessage", message_id)
+
+
+class ReplyDeliveryConflictError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__(
+            "reply_delivery_conflict",
+            "This reply was already delivered as a different Discord message, or can't be retried",
+        )

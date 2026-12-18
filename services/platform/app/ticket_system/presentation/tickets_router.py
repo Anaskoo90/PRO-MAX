@@ -80,6 +80,7 @@ def _to_message_response(dto) -> TicketMessageResponse:
         discord_message_id=dto.discord_message_id,
         is_internal=dto.is_internal,
         created_at=dto.created_at,
+        delivery_status=dto.delivery_status,
     )
 
 
@@ -206,6 +207,26 @@ async def list_ticket_messages(
             page_size=result.page_size,
         )
     )
+
+
+@router.post(
+    "/organizations/{org_id}/tickets/{ticket_id}/messages/{message_id}/retry-delivery",
+    response_model=DataResponse[TicketMessageResponse],
+)
+async def retry_ticket_reply_delivery(
+    org_id: str,
+    ticket_id: str,
+    message_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketMessageService = Depends(deps.get_ticket_message_service),
+) -> DataResponse[TicketMessageResponse]:
+    """Send a website reply that didn't reach Discord again."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    message = await service.retry_delivery(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id,
+        ticket_id=path_uuid(ticket_id), message_id=path_uuid(message_id),
+    )
+    return DataResponse(data=_to_message_response(message))
 
 
 @router.post(

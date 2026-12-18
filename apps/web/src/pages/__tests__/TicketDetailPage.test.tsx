@@ -21,6 +21,8 @@ vi.mock("../../api/apiClient", () => ({
       discordNames: vi.fn(),
       resolve: vi.fn(),
       reopen: vi.fn(),
+      reply: vi.fn(),
+      retryDelivery: vi.fn(),
     },
     discord: { listMemberLinks: vi.fn().mockResolvedValue([]) },
     // The ticket's Orders section (orders/TicketOrders.tsx).
@@ -78,6 +80,41 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("replies to the customer through the bot and shows how far the reply got", async () => {
+    const reply = { id: "m9", ticket_id: "t1", body: "On its way", author_discord_user_id: null, author_user_id: "u1",
+      discord_message_id: null, is_internal: false, created_at: "2026-12-12T10:05:00Z", delivery_status: "pending" as const };
+    vi.mocked(api.ticketDetail.reply).mockResolvedValue(reply);
+    renderPage();
+    const box = await screen.findByRole("form", { name: "Reply to the customer" });
+    await userEvent.type(within(box).getByRole("textbox"), "  On its way ");
+    await userEvent.click(within(box).getByRole("button", { name: "Send reply" }));
+    expect(api.ticketDetail.reply).toHaveBeenCalledWith("org-1", "t1", "On its way");
+    const conversation = screen.getByRole("list", { name: "Conversation" });
+    expect(within(conversation).getByText("On its way")).toBeInTheDocument();
+    expect(within(conversation).getByText("Sending to Discord…")).toBeInTheDocument();
+    expect(within(box).getByRole("textbox")).toHaveValue("");
+  });
+
+  it("offers to send a reply that didn't reach Discord again", async () => {
+    const failed = { id: "m9", ticket_id: "t1", body: "Lost", author_discord_user_id: null, author_user_id: "u1",
+      discord_message_id: null, is_internal: false, created_at: "2026-12-12T10:05:00Z", delivery_status: "failed" as const };
+    vi.mocked(api.ticketDetail.listAllMessages).mockResolvedValue([...MESSAGES, failed]);
+    vi.mocked(api.ticketDetail.retryDelivery).mockResolvedValue({ ...failed, delivery_status: "sent" });
+    renderPage();
+    expect(await screen.findByText("Not delivered to Discord")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Send again" }));
+    expect(api.ticketDetail.retryDelivery).toHaveBeenCalledWith("org-1", "t1", "m9");
+    expect(await screen.findByText("Sent to Discord")).toBeInTheDocument();
+  });
+
+  it("has no reply box on a closed ticket", async () => {
+    vi.mocked(api.ticketDetail.get).mockResolvedValue({ ...TICKET, status: "closed" });
+    renderPage();
+    await screen.findByRole("list", { name: "Conversation" });
+    expect(screen.queryByRole("form", { name: "Reply to the customer" })).not.toBeInTheDocument();
+  });
+
+
   it("names a linked Discord account by its GuildDesk member and hands them the ticket's orders", async () => {
     const claimer = TICKET.claimed_by_discord_user_id ?? "555";
     vi.mocked(api.ticketDetail.get).mockResolvedValue({ ...TICKET, status: "claimed", claimed_by_discord_user_id: claimer });

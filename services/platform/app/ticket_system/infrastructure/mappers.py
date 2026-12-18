@@ -105,6 +105,8 @@ def ticket_message_to_domain(row: TicketMessageOrmModel) -> TicketMessage:
         discord_message_id=row.discord_message_id,
         is_internal=row.is_internal,
         created_at=row.created_at,
+        delivery_status=row.delivery_status,
+        delivered_at=row.delivered_at,
     )
 
 
@@ -119,6 +121,8 @@ def ticket_message_to_orm(entity: TicketMessage) -> TicketMessageOrmModel:
         discord_message_id=entity.discord_message_id,
         is_internal=entity.is_internal,
         created_at=entity.created_at,
+        delivery_status=entity.delivery_status,
+        delivered_at=entity.delivered_at,
     )
 
 
