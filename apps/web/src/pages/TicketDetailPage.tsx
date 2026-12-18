@@ -16,6 +16,10 @@ import { TicketOrders } from "../orders/TicketOrders";
 import { LinkedTasks } from "../work/TaskLinks";
 import { useOrgMembers } from "../work/workUtils";
 import { T, dateLocale } from "../i18n/I18n";
+import { DeliveryStatus, TicketReplyBox } from "./TicketReply";
+
+/** While a website reply is on its way to Discord, the conversation is refreshed this often. */
+const DELIVERY_POLL_MS = 3000;
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -141,6 +145,33 @@ export function TicketDetailPage() {
   }, [orgId]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  function putMessage(message: TicketMessage) {
+    setMessages((current) =>
+      current.some((m) => m.id === message.id)
+        ? current.map((m) => (m.id === message.id ? message : m))
+        : [...current, message],
+    );
+  }
+
+  // Replies waiting for the bot: check back until each is sent or failed.
+  const waiting = messages.some((m) => m.delivery_status === "pending");
+  useEffect(() => {
+    if (!waiting || !orgId || !ticketId) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      api.ticketDetail
+        .listAllMessages(orgId, ticketId)
+        .then((fresh) => {
+          if (!cancelled) setMessages(fresh);
+        })
+        .catch(() => undefined);
+    }, DELIVERY_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [waiting, orgId, ticketId]);
 
   async function runAction(action: "resolve" | "reopen") {
     if (!orgId || !ticketId) return;
@@ -285,11 +316,15 @@ export function TicketDetailPage() {
                       <span>{who(message.author_discord_user_id, message.author_user_id, names)}</span>
                       <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString(dateLocale())}</time>
                       {message.is_internal && <span><T>Internal note</T></span>}
+                      <DeliveryStatus orgId={orgId} message={message} onChange={putMessage} />
                     </div>
                     <p className={styles.messageBody}>{message.body}</p>
                   </li>
                 ))}
               </ol>
+            )}
+            {ticket.status !== "closed" && (
+              <TicketReplyBox orgId={orgId} ticketId={ticket.id} onSent={putMessage} />
             )}
 
             <h2><T>Attachments</T></h2>

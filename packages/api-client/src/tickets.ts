@@ -71,6 +71,8 @@ export interface TicketMessage {
   discord_message_id: string | null;
   is_internal: boolean;
   created_at: string;
+  /** A reply written on the website: "pending" until the bot posts it in Discord, then "sent", or "failed". */
+  delivery_status?: "pending" | "sent" | "failed" | null;
 }
 
 export interface TicketAttachment {
@@ -114,6 +116,23 @@ export function createTicketDetailApi(client: ApiClient) {
         all.push(...result.data);
         if (page >= result.total_pages || result.data.length === 0) return all;
       }
+    },
+
+    /** Reply to the customer: the bot posts it in the ticket's Discord channel. */
+    async reply(orgId: string, ticketId: string, body: string): Promise<TicketMessage> {
+      const response = await client.post<{ data: TicketMessage }>(`${base(orgId, ticketId)}/messages`, {
+        body,
+        is_internal: false,
+      });
+      return response.data;
+    },
+
+    /** Send a reply that didn't reach Discord again. */
+    async retryDelivery(orgId: string, ticketId: string, messageId: string): Promise<TicketMessage> {
+      const response = await client.post<{ data: TicketMessage }>(
+        `${base(orgId, ticketId)}/messages/${messageId}/retry-delivery`,
+      );
+      return response.data;
     },
 
     async listAttachments(orgId: string, ticketId: string): Promise<TicketAttachment[]> {

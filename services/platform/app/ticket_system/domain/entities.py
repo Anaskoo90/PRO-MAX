@@ -48,6 +48,11 @@ class TicketStatus(StrEnum):
     CLOSED = "closed"
 
 
+DELIVERY_PENDING = "pending"
+DELIVERY_SENT = "sent"
+DELIVERY_FAILED = "failed"
+
+
 class TicketMessage:
     """An immutable message in a ticket conversation.
 
@@ -69,6 +74,8 @@ class TicketMessage:
         discord_message_id: str | None = None,
         is_internal: bool = False,
         created_at: datetime | None = None,
+        delivery_status: str | None = None,
+        delivered_at: datetime | None = None,
     ) -> None:
         if author_discord_user_id is None and author_user_id is None:
             raise ValueError(
@@ -89,6 +96,11 @@ class TicketMessage:
         self.discord_message_id = discord_message_id
         self.is_internal = is_internal
         self.created_at = created_at or utcnow()
+        # Replies written on the website travel to the Discord channel through the bot:
+        # "pending" until it posts them, then "sent" (or "failed" after repeated attempts).
+        # None for messages that came from Discord and for internal notes.
+        self.delivery_status = delivery_status
+        self.delivered_at = delivered_at
 
     @classmethod
     def create(
@@ -101,6 +113,7 @@ class TicketMessage:
         discord_message_id: str | None = None,
         is_internal: bool = False,
         created_at: datetime | None = None,
+        deliver_to_discord: bool = False,
     ) -> TicketMessage:
         return cls(
             id=EntityId(new_uuid7()),
@@ -108,6 +121,7 @@ class TicketMessage:
             ticket_id=ticket_id,
             body=body,
             author_discord_user_id=author.discord_user_id,
+            delivery_status=DELIVERY_PENDING if deliver_to_discord and not is_internal else None,
             author_user_id=author.user_id,
             discord_message_id=discord_message_id,
             is_internal=is_internal,

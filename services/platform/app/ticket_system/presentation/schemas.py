@@ -109,6 +109,24 @@ class TicketMessageResponse(BaseModel):
     discord_message_id: str | None
     is_internal: bool
     created_at: datetime
+    # Website replies: "pending" (on its way to Discord), "sent", or "failed". None otherwise.
+    delivery_status: str | None = None
+
+
+class ClaimReplyDeliveriesRequest(BaseModel):
+    discord_guild_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+class ReplyDeliveryResponse(BaseModel):
+    message_id: UUID
+    ticket_id: UUID
+    discord_channel_id: str
+    body: str
+    author_name: str
+
+
+class ConfirmReplyDeliveryRequest(BaseModel):
+    discord_message_id: str = Field(min_length=1, max_length=64, pattern=r"^[0-9]+$")
 
 
 class TicketAttachmentResponse(BaseModel):

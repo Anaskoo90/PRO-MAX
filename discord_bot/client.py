@@ -17,6 +17,7 @@ from discord.ext import commands
 from discord_bot.config import DiscordBotSettings
 from discord_bot.services.api_client import ApiClient
 from discord_bot.services.name_reporter import NameReporter
+from discord_bot.services.reply_delivery import ReplyDeliverer
 from discord_bot.services.ticket_sync import TicketMessageSync
 from discord_bot.views.ticket_views import PANEL_DYNAMIC_ITEMS, TicketControlView
 
@@ -28,6 +29,8 @@ _logger = logging.getLogger("discord_bot.client")
 # Backfill pass interval: the longest a missed message stays out of the web transcript
 # while the bot and API are both up.
 BACKFILL_INTERVAL_SECONDS = 300
+# How often the bot asks for replies written on the website (the most a reply waits to appear).
+REPLY_DELIVERY_INTERVAL_SECONDS = 3
 
 _ENABLED_EXTENSIONS: tuple[str, ...] = (
     "discord_bot.cogs.ping",
@@ -56,6 +59,8 @@ class GuildDeskBot(commands.Bot):
         self.name_reporter = NameReporter(self.api_client)
         self.ticket_sync = TicketMessageSync(self.api_client, name_reporter=self.name_reporter)
         self._backfill_task: asyncio.Task | None = None
+        self.reply_deliverer = ReplyDeliverer(self.api_client)
+        self._reply_task: asyncio.Task | None = None
         # asyncio keeps only weak references to tasks: hold one-off passes until they finish.
         self._one_off_tasks: set[asyncio.Task] = set()
         self._synced_guild_ids: set[int] = set()
@@ -171,6 +176,8 @@ class GuildDeskBot(commands.Bot):
         if all(guild.id in self._synced_guild_ids for guild in guilds):
             await self._remove_stale_global_commands()
         self._start_backfill()
+        if self._reply_task is None or self._reply_task.done():
+            self._reply_task = asyncio.create_task(self._reply_delivery_loop())
 
     async def on_resumed(self) -> None:
         # Messages sent while the gateway was down are recovered from channel history.
@@ -196,6 +203,14 @@ class GuildDeskBot(commands.Bot):
             await self._backfill_once()
             await asyncio.sleep(BACKFILL_INTERVAL_SECONDS)
 
+    async def _reply_delivery_loop(self) -> None:
+        while not self.is_closed():
+            try:
+                await self.reply_deliverer.deliver_once(self, list(self.guilds))
+            except Exception:  # never let one pass stop replies from the website
+                _logger.exception("reply_delivery_pass_failed")
+            await asyncio.sleep(REPLY_DELIVERY_INTERVAL_SECONDS)
+
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self._sync_guild_commands(guild)
 
@@ -207,6 +222,8 @@ class GuildDeskBot(commands.Bot):
     async def close(self) -> None:
         for task in list(self._one_off_tasks):
             task.cancel()
+        if self._reply_task is not None:
+            self._reply_task.cancel()
         if self._backfill_task is not None:
             self._backfill_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

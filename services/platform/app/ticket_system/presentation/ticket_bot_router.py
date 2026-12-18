@@ -37,6 +37,9 @@ from app.ticket_system.presentation.schemas import (
     TicketMessageResponse,
     TicketResponse,
     TransferTicketViaBotRequest,
+    ClaimReplyDeliveriesRequest,
+    ConfirmReplyDeliveryRequest,
+    ReplyDeliveryResponse,
 )
 from app.platform_core.api.path_ids import path_uuid
 
@@ -76,6 +79,7 @@ def _to_message_response(dto) -> TicketMessageResponse:
         discord_message_id=dto.discord_message_id,
         is_internal=dto.is_internal,
         created_at=dto.created_at,
+        delivery_status=dto.delivery_status,
     )
 
 
@@ -378,3 +382,54 @@ async def archived_ids_via_bot(
         attachment_ids=request.attachment_ids,
     )
     return DataResponse(data=ArchivedIdsResponse(message_ids=sorted(messages), attachment_ids=sorted(attachments)))
+
+
+# Website replies on their way to Discord. The bot asks for the ones waiting in its servers,
+# posts each in its ticket channel, then confirms it (or reports it can't be posted).
+
+
+@router.post(
+    "/discord/reply-deliveries/claim",
+    response_model=DataResponse[list[ReplyDeliveryResponse]],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def claim_reply_deliveries(
+    request: ClaimReplyDeliveriesRequest,
+    service: TicketMessageService = Depends(deps.get_ticket_message_service),
+) -> DataResponse[list[ReplyDeliveryResponse]]:
+    deliveries = await service.claim_deliveries_for_bot(discord_guild_ids=request.discord_guild_ids)
+    return DataResponse(data=[
+        ReplyDeliveryResponse(
+            message_id=d.message_id, ticket_id=d.ticket_id, discord_channel_id=d.discord_channel_id,
+            body=d.body, author_name=d.author_name,
+        )
+        for d in deliveries
+    ])
+
+
+@router.post(
+    "/discord/reply-deliveries/{message_id}/sent",
+    response_model=DataResponse[TicketMessageResponse],
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def confirm_reply_delivery(
+    message_id: str,
+    request: ConfirmReplyDeliveryRequest,
+    service: TicketMessageService = Depends(deps.get_ticket_message_service),
+) -> DataResponse[TicketMessageResponse]:
+    message = await service.confirm_delivery_from_bot(
+        message_id=path_uuid(message_id), discord_message_id=request.discord_message_id,
+    )
+    return DataResponse(data=_to_message_response(message))
+
+
+@router.post(
+    "/discord/reply-deliveries/{message_id}/failed",
+    status_code=204,
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def report_reply_delivery_failure(
+    message_id: str,
+    service: TicketMessageService = Depends(deps.get_ticket_message_service),
+) -> None:
+    await service.report_delivery_failure_from_bot(message_id=path_uuid(message_id))

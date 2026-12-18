@@ -532,4 +532,13 @@ export const DE: Record<string, string> = {
   "Couldn't load your Discord link.": "Ihre Discord-Verknüpfung konnte nicht geladen werden.",
   "Couldn't create a code.": "Es konnte kein Code erstellt werden.",
   "Couldn't unlink your Discord account.": "Ihr Discord-Konto konnte nicht getrennt werden.",
+  "Reply to the customer": "Dem Kunden antworten",
+  "The bot posts this in the ticket's Discord channel, under your name.": "Der Bot postet dies unter Ihrem Namen im Discord-Kanal des Tickets.",
+  "Send reply": "Antwort senden",
+  "Couldn't send your reply.": "Ihre Antwort konnte nicht gesendet werden.",
+  "Sending to Discord…": "Wird an Discord gesendet…",
+  "Sent to Discord": "An Discord gesendet",
+  "Not delivered to Discord": "Nicht an Discord zugestellt",
+  "Send again": "Erneut senden",
+  "Couldn't send it again.": "Erneutes Senden fehlgeschlagen.",
 };

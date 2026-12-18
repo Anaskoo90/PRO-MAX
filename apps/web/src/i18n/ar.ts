@@ -533,4 +533,13 @@ export const AR: Record<string, string> = {
   "Couldn't load your Discord link.": "مقدرناش نحمّل ربط ديسكورد بتاعك.",
   "Couldn't create a code.": "مقدرناش نعمل كود.",
   "Couldn't unlink your Discord account.": "مقدرناش نفك ربط حساب ديسكورد.",
+  "Reply to the customer": "رد على العميل",
+  "The bot posts this in the ticket's Discord channel, under your name.": "البوت هينشر ده في قناة التذكرة على ديسكورد باسمك.",
+  "Send reply": "ابعت الرد",
+  "Couldn't send your reply.": "مقدرناش نبعت ردك.",
+  "Sending to Discord…": "جاري الإرسال لديسكورد…",
+  "Sent to Discord": "اتبعت لديسكورد",
+  "Not delivered to Discord": "موصلش لديسكورد",
+  "Send again": "ابعت تاني",
+  "Couldn't send it again.": "مقدرناش نبعته تاني.",
 };

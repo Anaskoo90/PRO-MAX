@@ -53,6 +53,18 @@ class TicketMessageDTO:
     discord_message_id: str | None
     is_internal: bool
     created_at: datetime
+    delivery_status: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyDeliveryDTO:
+    """A website reply the bot is to post in its ticket's Discord channel."""
+
+    message_id: UUID
+    ticket_id: UUID
+    discord_channel_id: str
+    body: str
+    author_name: str
 
 
 @dataclass(frozen=True, slots=True)
