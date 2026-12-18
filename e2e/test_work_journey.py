@@ -336,13 +336,13 @@ def test_the_work_journey(browser) -> None:  # noqa: F811 - the fixture
     owner.get_by_role("link", name="Audit log").click()
 
     # 7b. Arabic interface: right to left, translated, still signed in; then back to English.
-    owner.get_by_role("button", name="العربية").click()
+    owner.get_by_label("Language / اللغة / Sprache").select_option("ar")
     expect(owner.locator("html")).to_have_attribute("dir", "rtl")
     expect(owner.get_by_role("link", name="الطلبات")).to_be_visible()
     expect(owner.get_by_role("heading", name="سجل العمليات")).to_be_visible()
     owner.reload()
     expect(owner.get_by_role("link", name="الطلبات")).to_be_visible()  # remembered
-    owner.get_by_role("button", name="English").click()
+    owner.get_by_label("Language / اللغة / Sprache").select_option("en")
     expect(owner.locator("html")).to_have_attribute("dir", "ltr")
     expect(owner.get_by_role("link", name="Orders", exact=True)).to_be_visible()
 
