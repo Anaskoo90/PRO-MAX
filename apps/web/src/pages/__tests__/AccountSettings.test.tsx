@@ -15,6 +15,9 @@ vi.mock("../../api/apiClient", () => ({
   },
 }));
 
+// The Discord account section has its own tests (DiscordAccountSection.test.tsx).
+vi.mock("../DiscordAccountSection", () => ({ DiscordAccountSection: () => null }));
+
 import { api } from "../../api/apiClient";
 import { AccountSettings } from "../AccountSettings";
 import { takeEmailChangeTokenFromUrl } from "../accountSettingsHelpers";

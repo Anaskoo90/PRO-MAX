@@ -20,13 +20,14 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.discord_integration.application.discord_setup import DiscordSetupService
+from app.discord_integration.application.member_links import MemberLinkService
 from app.discord_integration.domain.audit import DiscordAuditEventCategory
 from app.discord_integration.infrastructure.identity_adapter import (
     IdentityOrganizationLookupAdapter,
 )
 from app.discord_integration.infrastructure.seed_data import DISCORD_PERMISSION_CATALOG
 from app.discord_integration.infrastructure.unit_of_work import DiscordIntegrationUnitOfWork
-from app.discord_integration.presentation import bot_router, deps, setup_router
+from app.discord_integration.presentation import bot_router, deps, member_links_router, setup_router
 from app.discord_integration.settings import DiscordIntegrationSettings
 from app.identity.composition import IdentityModule
 from app.platform_core.di.container import ServiceContainer
@@ -62,6 +63,10 @@ class DiscordIntegrationModule:
             organization_lookup=organization_lookup, discord_application_id=settings.discord_application_id,
             token_pepper=settings.token_hash_pepper.get_secret_value(),
         )
+        self.member_link_service = MemberLinkService(
+            uow_factory=uow_factory, permission_checker=permission_checker, organization_lookup=organization_lookup,
+            token_pepper=settings.token_hash_pepper.get_secret_value(),
+        )
 
     def register(self, container: ServiceContainer) -> None:
         container.register_instance(DiscordSetupService, self.discord_setup_service)
@@ -72,8 +77,10 @@ class DiscordIntegrationModule:
     def mount(self, app: FastAPI) -> None:
         app.include_router(setup_router.router)
         app.include_router(bot_router.router)
+        app.include_router(member_links_router.router)
 
         app.dependency_overrides[deps.get_discord_setup_service] = lambda: self.discord_setup_service
+        app.dependency_overrides[deps.get_member_link_service] = lambda: self.member_link_service
         app.dependency_overrides[deps.get_bot_service_secret] = (
             lambda: self._settings.bot_service_secret
         )

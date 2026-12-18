@@ -14,7 +14,12 @@ vi.mock("../../auth/AuthContext", () => ({
 }));
 
 vi.mock("../../api/apiClient", () => ({
-  api: { tickets: { search: vi.fn() }, ticketDetail: { discordNames: vi.fn().mockResolvedValue({}) } },
+  api: {
+    tickets: { search: vi.fn() },
+    ticketDetail: { discordNames: vi.fn().mockResolvedValue({}) },
+    discord: { listMemberLinks: vi.fn().mockResolvedValue([]) },
+    organizations: { searchMembers: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 100, total_pages: 1 }) },
+  },
 }));
 
 import { api } from "../../api/apiClient";

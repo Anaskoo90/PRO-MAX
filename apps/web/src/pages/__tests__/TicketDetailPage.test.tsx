@@ -22,6 +22,7 @@ vi.mock("../../api/apiClient", () => ({
       resolve: vi.fn(),
       reopen: vi.fn(),
     },
+    discord: { listMemberLinks: vi.fn().mockResolvedValue([]) },
     // The ticket's Orders section (orders/TicketOrders.tsx).
     organizations: { searchMembers: vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, page_size: 100, total_pages: 1 }) },
     work: {
@@ -55,6 +56,9 @@ const SVG = { ...PNG, id: "a2", filename: "logo.svg", content_type: "image/svg+x
 
 beforeEach(() => {
   vi.mocked(api.ticketDetail.discordNames).mockReset().mockResolvedValue({});
+  vi.mocked(api.discord.listMemberLinks).mockReset().mockResolvedValue([]);
+  vi.mocked(api.organizations.searchMembers).mockReset().mockResolvedValue(
+    { data: [], total: 0, page: 1, page_size: 100, total_pages: 1 } as never);
   vi.mocked(api.ticketDetail.get).mockReset().mockResolvedValue(TICKET);
   vi.mocked(api.ticketDetail.listAllMessages).mockReset().mockResolvedValue(MESSAGES);
   vi.mocked(api.ticketDetail.listAttachments).mockReset().mockResolvedValue([PNG, SVG]);
@@ -74,6 +78,25 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("names a linked Discord account by its GuildDesk member and hands them the ticket's orders", async () => {
+    const claimer = TICKET.claimed_by_discord_user_id ?? "555";
+    vi.mocked(api.ticketDetail.get).mockResolvedValue({ ...TICKET, status: "claimed", claimed_by_discord_user_id: claimer });
+    vi.mocked(api.discord.listMemberLinks).mockResolvedValue([
+      { user_id: "m-sara", discord_user_id: claimer, linked_at: "2026-12-18T10:00:00Z" },
+    ]);
+    vi.mocked(api.organizations.searchMembers).mockResolvedValue({
+      data: [{ id: "m-sara", display_name: "Sara (staff)", email: "sara@example.com" }],
+      total: 1, page: 1, page_size: 100, total_pages: 1,
+    } as never);
+    renderPage();
+    expect((await screen.findAllByText("Sara (staff)")).length).toBeGreaterThan(0);
+    const form = await screen.findByRole("form", { name: "Create order for this ticket" });
+    const selects = [...form.querySelectorAll("select")];
+    const handledBy = selects[selects.length - 1];
+    await vi.waitFor(() => expect(handledBy.value).toBe("m-sara"));
+  });
+
+
   it("lets staff mark a ticket resolved and reopen it", async () => {
     const resolvedAt = "2026-12-13T09:00:00Z";
     vi.mocked(api.ticketDetail.resolve).mockReset().mockResolvedValue({

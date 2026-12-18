@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { OrderInput, UserProfile } from "@guilddesk/api-client";
 import styles from "../pages/Work.module.css";
 import { T, tr } from "../i18n/I18n";
@@ -11,11 +11,17 @@ export function OrderForm(props: {
   busy: boolean;
   onSubmit: (input: OrderInput) => Promise<boolean>;
   label?: string;
+  /** Pre-selects "Handled by" (e.g. whoever holds the ticket) until the person picks someone. */
+  defaultAssigneeUserId?: string | null;
 }) {
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
-  const [assignee, setAssignee] = useState("");
+  const [assignee, setAssignee] = useState(props.defaultAssigneeUserId ?? "");
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    if (!touched && props.defaultAssigneeUserId) setAssignee(props.defaultAssigneeUserId);
+  }, [props.defaultAssigneeUserId, touched]);
   const [notes, setNotes] = useState("");
   const validAmount = /^\d{1,8}(\.\d{1,2})?$/.test(amount.trim());
 
@@ -59,7 +65,13 @@ export function OrderForm(props: {
       </label>
       <label>
         <T>Handled by</T>
-        <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+        <select
+          value={assignee}
+          onChange={(e) => {
+            setTouched(true);
+            setAssignee(e.target.value);
+          }}
+        >
           <option value="">{tr("Nobody yet")}</option>
           {props.members.map((m) => (
             <option key={m.id} value={m.id}>

@@ -219,6 +219,21 @@ class ApiClient:
             return DiscordSetupResult(ok=False, error_message=self._error_message(response))
         return DiscordSetupResult(ok=True)
 
+    async def link_member_account(self, *, code: str, discord_guild_id: str, discord_user_id: str) -> DiscordSetupResult:
+        """POST /api/v1/discord/member-links: links the member who typed /link-account to their
+        GuildDesk account with the one-time code from the website."""
+        try:
+            response = await self._http.post(
+                "/api/v1/discord/member-links",
+                json={"code": code, "discord_guild_id": discord_guild_id, "discord_user_id": discord_user_id},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return DiscordSetupResult(ok=False, error_message="Could not reach the GuildDesk API")
+        if response.status_code >= 400:
+            return DiscordSetupResult(ok=False, error_message=self._error_message(response))
+        return DiscordSetupResult(ok=True)
+
     async def get_guild_status(self, *, discord_guild_id: str) -> GuildStatusResult:
         """GET /api/v1/discord/guilds/{id}/status."""
         try:

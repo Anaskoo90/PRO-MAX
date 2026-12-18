@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from app.identity.presentation.deps import get_current_user_claims  # noqa: F401  (re-exported for routers)
 from app.discord_integration.application.discord_setup import DiscordSetupService
+from app.discord_integration.application.member_links import MemberLinkService
 
 
 def get_discord_setup_service() -> DiscordSetupService:
@@ -24,3 +25,7 @@ def get_discord_setup_service() -> DiscordSetupService:
 
 def get_bot_service_secret() -> str:
     raise NotImplementedError("bot service secret dependency not wired")
+
+
+def get_member_link_service() -> MemberLinkService:
+    raise NotImplementedError("MemberLinkService dependency not wired")

@@ -117,3 +117,71 @@ class SqlAlchemyDiscordAuditLogRepository:
         stmt = stmt.order_by(DiscordAuditLogOrmModel.occurred_at.desc()).limit(limit)
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.audit_log_to_domain(r) for r in rows]
+
+
+class SqlAlchemyMemberLinkRepository:
+    """Discord account <-> GuildDesk member links, and the one-time codes that make them."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add_code(self, *, org_id, user_id, code_hash: str, expires_at: datetime) -> None:
+        from app.discord_integration.infrastructure.orm_models import MemberLinkCodeOrmModel as Code
+        from app.platform_core.shared_kernel.utils import new_uuid7
+
+        # A new code supersedes the member's outstanding ones.
+        await self._session.execute(
+            update(Code).where(Code.org_id == org_id, Code.user_id == user_id, Code.consumed_at.is_(None))
+            .values(consumed_at=utcnow()))
+        self._session.add(Code(id=new_uuid7(), org_id=org_id, user_id=user_id, code_hash=code_hash,
+                               created_at=utcnow(), expires_at=expires_at))
+        await self._session.flush()
+
+    async def consume_code(self, code_hash: str) -> tuple | None:
+        """Atomically uses a live code: (org_id, user_id), or None if unknown, used or expired."""
+        from app.discord_integration.infrastructure.orm_models import MemberLinkCodeOrmModel as Code
+
+        now = utcnow()
+        row = (await self._session.execute(
+            update(Code).where(Code.code_hash == code_hash, Code.consumed_at.is_(None), Code.expires_at > now)
+            .values(consumed_at=now).returning(Code.org_id, Code.user_id))).first()
+        return (row[0], row[1]) if row else None
+
+    async def get_by_discord_user(self, *, org_id, discord_user_id: str):
+        from app.discord_integration.infrastructure.orm_models import MemberLinkOrmModel as Link
+
+        return await self._session.scalar(
+            select(Link).where(Link.org_id == org_id, Link.discord_user_id == discord_user_id))
+
+    async def get_by_user(self, *, org_id, user_id):
+        from app.discord_integration.infrastructure.orm_models import MemberLinkOrmModel as Link
+
+        return await self._session.get(Link, (org_id, user_id))
+
+    async def save(self, *, org_id, user_id, discord_user_id: str, discord_guild_id: str):
+        from app.discord_integration.infrastructure.orm_models import MemberLinkOrmModel as Link
+
+        link = await self._session.get(Link, (org_id, user_id))
+        if link is None:
+            link = Link(org_id=org_id, user_id=user_id)
+            self._session.add(link)
+        link.discord_user_id = discord_user_id
+        link.linked_in_discord_guild_id = discord_guild_id
+        link.linked_at = utcnow()
+        await self._session.flush()
+        return link
+
+    async def delete(self, *, org_id, user_id) -> bool:
+        from app.discord_integration.infrastructure.orm_models import MemberLinkOrmModel as Link
+
+        link = await self._session.get(Link, (org_id, user_id))
+        if link is None:
+            return False
+        await self._session.delete(link)
+        await self._session.flush()
+        return True
+
+    async def list_for_org(self, org_id) -> list:
+        from app.discord_integration.infrastructure.orm_models import MemberLinkOrmModel as Link
+
+        return list(await self._session.scalars(select(Link).where(Link.org_id == org_id).order_by(Link.linked_at)))

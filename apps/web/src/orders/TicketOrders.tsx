@@ -9,7 +9,16 @@ import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
 import { T, tr } from "../i18n/I18n";
 
 /** The orders a ticket produced, and a form to add one for this ticket's customer. */
-export function TicketOrders({ orgId, ticketId }: { orgId: string; ticketId: string }) {
+export function TicketOrders({
+  orgId,
+  ticketId,
+  defaultAssigneeUserId,
+}: {
+  orgId: string;
+  ticketId: string;
+  /** The GuildDesk member who holds the ticket (via their linked Discord account), if any. */
+  defaultAssigneeUserId?: string | null;
+}) {
   const members = useOrgMembers(orgId);
   const { value, error, reload } = useLoad(
     () => api.work.listOrders(orgId, { ticket_id: ticketId }),
@@ -43,6 +52,7 @@ export function TicketOrders({ orgId, ticketId }: { orgId: string; ticketId: str
         label="Create order for this ticket"
         members={members}
         busy={busy}
+        defaultAssigneeUserId={defaultAssigneeUserId}
         onSubmit={async (input) => {
           setBusy(true);
           setActionError(null);

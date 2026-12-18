@@ -5,6 +5,7 @@ import {
   type TicketAttachment,
   type TicketDetail,
   type TicketMessage,
+  type UserProfile,
 } from "@guilddesk/api-client";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/apiClient";
@@ -13,6 +14,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import styles from "./TicketDetailPage.module.css";
 import { TicketOrders } from "../orders/TicketOrders";
 import { LinkedTasks } from "../work/TaskLinks";
+import { useOrgMembers } from "../work/workUtils";
 import { T, dateLocale } from "../i18n/I18n";
 
 /** Image types previewed inline. SVG is excluded: it can carry script. */
@@ -21,8 +23,22 @@ const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 type Names = Record<string, string>;
 
 /** A person's label: their Discord name when the bot has reported it, else their Discord ID. */
-function who(discordUserId: string | null, userId: string | null, names: Names = {}): string {
-  if (discordUserId) return names[discordUserId] ?? `Discord user ${discordUserId}`;
+/** Who did something: the GuildDesk member when known (directly, or through a linked Discord
+ * account), else the Discord name the bot reported, else the ID. */
+interface People {
+  names: Names;
+  /** Discord user ID -> GuildDesk user ID, for members who linked their Discord account. */
+  linked: Names;
+  members: UserProfile[];
+}
+
+const NOBODY: People = { names: {}, linked: {}, members: [] };
+
+function who(discordUserId: string | null, userId: string | null, people: People = NOBODY): string {
+  const member = (id: string | null | undefined) => (id ? people.members.find((m) => m.id === id) : undefined);
+  const known = member(userId) ?? member(discordUserId ? people.linked[discordUserId] : null);
+  if (known) return known.display_name || known.email;
+  if (discordUserId) return people.names[discordUserId] ?? `Discord user ${discordUserId}`;
   if (userId) return "GuildDesk staff";
   return "Unknown";
 }
@@ -33,7 +49,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function AttachmentRow({ orgId, attachment, names }: { orgId: string; attachment: TicketAttachment; names: Names }) {
+function AttachmentRow({ orgId, attachment, names }: { orgId: string; attachment: TicketAttachment; names: People }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,7 +120,25 @@ export function TicketDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [reloadToken, setReloadToken] = useState(0);
-  const [names, setNames] = useState<Names>({});
+  const [discordNames, setNames] = useState<Names>({});
+  const [linked, setLinked] = useState<Names>({});
+  const members = useOrgMembers(orgId);
+  const names: People = { names: discordNames, linked, members };
+
+  // Members who linked their Discord account: their tickets show their GuildDesk name.
+  useEffect(() => {
+    if (!orgId) return;
+    let cancelled = false;
+    api.discord
+      .listMemberLinks(orgId)
+      .then((links) => {
+        if (!cancelled) setLinked(Object.fromEntries(links.map((l) => [l.discord_user_id, l.user_id])));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -269,7 +303,17 @@ export function TicketDetailPage() {
               </ul>
             )}
 
-            {orgId && <TicketOrders orgId={orgId} ticketId={ticket.id} />}
+            {orgId && (
+              <TicketOrders
+                orgId={orgId}
+                ticketId={ticket.id}
+                defaultAssigneeUserId={
+                  ticket.claimed_by_user_id ??
+                  (ticket.claimed_by_discord_user_id ? linked[ticket.claimed_by_discord_user_id] : null) ??
+                  null
+                }
+              />
+            )}
             <LinkedTasks kind="ticket" targetId={ticket.id} />
           </>
         )

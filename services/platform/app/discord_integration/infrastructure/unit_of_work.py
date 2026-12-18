@@ -11,6 +11,7 @@ from app.discord_integration.infrastructure.repositories import (
     SqlAlchemyDiscordAuditLogRepository,
     SqlAlchemyGuildLinkRepository,
     SqlAlchemyGuildSetupTokenRepository,
+    SqlAlchemyMemberLinkRepository,
 )
 
 
@@ -21,6 +22,7 @@ class DiscordIntegrationUnitOfWork:
         self.guild_setup_tokens: SqlAlchemyGuildSetupTokenRepository | None = None
         self.guild_links: SqlAlchemyGuildLinkRepository | None = None
         self.audit_logs: SqlAlchemyDiscordAuditLogRepository | None = None
+        self.member_links: SqlAlchemyMemberLinkRepository | None = None
         self.outbox: SqlAlchemyOutboxWriter | None = None
 
     async def __aenter__(self) -> "DiscordIntegrationUnitOfWork":
@@ -28,6 +30,7 @@ class DiscordIntegrationUnitOfWork:
         self.guild_setup_tokens = SqlAlchemyGuildSetupTokenRepository(self.session)
         self.guild_links = SqlAlchemyGuildLinkRepository(self.session)
         self.audit_logs = SqlAlchemyDiscordAuditLogRepository(self.session)
+        self.member_links = SqlAlchemyMemberLinkRepository(self.session)
         self.outbox = SqlAlchemyOutboxWriter(self.session, event_type="discord_integration.integration_event")
         return self
 
