@@ -321,10 +321,13 @@ def test_the_mvp_journey(browser, tmp_path) -> None:
     page.goto(f"{WEB}/tickets")
     expect(page.get_by_role("heading", name="Sign in to GuildDesk")).to_be_visible()
 
-    # 9. The signed-out pages switch to Arabic too (right to left), and back.
-    page.get_by_role("button", name="العربية").click()
+    # 9. The signed-out pages switch to Arabic (right to left), German, and back to English.
+    page.get_by_label("Language / اللغة / Sprache").select_option("ar")
     expect(page.locator("html")).to_have_attribute("dir", "rtl")
     expect(page.get_by_role("heading", name="تسجيل الدخول إلى GuildDesk")).to_be_visible()
     expect(page.get_by_role("button", name="تسجيل الدخول")).to_be_visible()
-    page.get_by_role("button", name="English").click()
+    page.get_by_label("Language / اللغة / Sprache").select_option("de")
+    expect(page.locator("html")).to_have_attribute("dir", "ltr")
+    expect(page.locator("html")).to_have_attribute("lang", "de")
+    page.get_by_label("Language / اللغة / Sprache").select_option("en")
     expect(page.get_by_role("heading", name="Sign in to GuildDesk")).to_be_visible()

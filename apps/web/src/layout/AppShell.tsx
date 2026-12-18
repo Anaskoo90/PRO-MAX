@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api/apiClient";
-import { T, tr, useI18n } from "../i18n/I18n";
+import { T, tr } from "../i18n/I18n";
+import { LanguageSelect } from "../i18n/LanguageSelect";
 import { useAuth } from "../auth/AuthContext";
 import styles from "./AppShell.module.css";
 import { ThemeSelect } from "../theme/ThemeSelect";
@@ -44,7 +45,6 @@ const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
 
 export function AppShell() {
   const { user, logout } = useAuth();
-  const { language, setLanguage } = useI18n();
   const location = useLocation();
   const [unread, setUnread] = useState(0);
 
@@ -102,14 +102,7 @@ export function AppShell() {
         <header className={styles.topbar}>
           <span className={styles.userEmail}>{user?.email}</span>
           <ThemeSelect className={styles.themeSelect} />
-          <button
-            type="button"
-            className={styles.logoutButton}
-            lang={language === "ar" ? "en" : "ar"}
-            onClick={() => setLanguage(language === "ar" ? "en" : "ar")}
-          >
-            {language === "ar" ? "English" : "العربية"}
-          </button>
+          <LanguageSelect className={styles.themeSelect} />
           <button className={styles.logoutButton} onClick={() => void logout()}>
             <T>Sign out</T>
           </button>

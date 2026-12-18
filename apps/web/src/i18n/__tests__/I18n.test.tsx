@@ -51,6 +51,20 @@ describe("I18n", () => {
     expect(window.localStorage.getItem("guilddesk.language")).toBe("ar");
   });
 
+  it("shows German left to right, and falls back to English for anything untranslated", () => {
+    window.localStorage.setItem("guilddesk.language", "de");
+    renderApp();
+    expect(screen.getByText("Bestellungen / Zahlung ausstehend / Not in the dictionary")).toBeInTheDocument();
+    expect(document.documentElement.dir).toBe("ltr");
+    expect(document.documentElement.lang).toBe("de");
+  });
+
+  it("has a German translation for every Arabic one", async () => {
+    const { AR } = await import("../ar");
+    const { DE } = await import("../de");
+    expect(Object.keys(AR).filter((key) => !(key in DE))).toEqual([]);
+  });
+
   it("starts in the saved language", () => {
     window.localStorage.setItem("guilddesk.language", "ar");
     renderApp();
