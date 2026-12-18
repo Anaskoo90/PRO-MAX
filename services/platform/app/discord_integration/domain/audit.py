@@ -14,6 +14,7 @@ from app.platform_core.shared_kernel.utils import new_uuid7, utcnow
 
 class DiscordAuditEventCategory(StrEnum):
     GUILD_LINK_CHANGE = "guild_link_change"
+    MEMBER_LINK_CHANGE = "member_link_change"
 
 
 class DiscordAuditLogRecord:

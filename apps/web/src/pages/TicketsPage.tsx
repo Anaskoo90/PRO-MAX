@@ -58,12 +58,21 @@ export function TicketsPage() {
           .filter((id): id is string => Boolean(id));
         // Names are a nicety: without them the column shows the Discord IDs.
         if (ids.length > 0) {
-          api.ticketDetail
-            .discordNames(orgId, ids)
-            .then((found) => {
-              if (!cancelled) setNames(found);
-            })
-            .catch(() => undefined);
+          // A linked Discord account shows its GuildDesk member's name; otherwise the Discord name.
+          Promise.all([
+            api.ticketDetail.discordNames(orgId, ids).catch(() => ({}) as Record<string, string>),
+            api.discord.listMemberLinks(orgId).catch(() => []),
+            api.organizations.searchMembers(orgId, { page_size: 100, status: "active" }).catch(() => null),
+          ]).then(([found, links, members]) => {
+            if (cancelled) return;
+            const byId = new Map((members?.data ?? []).map((m) => [m.id, m.display_name || m.email]));
+            const merged: Record<string, string> = { ...found };
+            for (const link of links) {
+              const name = byId.get(link.user_id);
+              if (name) merged[link.discord_user_id] = name;
+            }
+            setNames(merged);
+          });
         }
       })
       .catch((err: unknown) => {

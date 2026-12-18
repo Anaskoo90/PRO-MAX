@@ -62,6 +62,33 @@ class SetupCog(commands.Cog):
             )
         )
 
+    @app_commands.command(name="link-account", description="Link your Discord account to your GuildDesk account")
+    @app_commands.describe(code="The code from GuildDesk: Settings, Discord account")
+    async def link_account(self, interaction: discord.Interaction, code: str) -> None:
+        """Any member, for themselves; the reply is only visible to them (the code stays private)."""
+        if interaction.guild is None:
+            await interaction.response.send_message("Use this command in your organization's server.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        result = await self.bot.api_client.link_member_account(
+            code=code, discord_guild_id=str(interaction.guild.id), discord_user_id=str(interaction.user.id),
+        )
+        if not result.ok:
+            await interaction.followup.send(
+                embed=build_error_embed(title="Couldn't link your account",
+                                        description=result.error_message or "Unknown error"),
+                ephemeral=True,
+            )
+            return
+        await interaction.followup.send(
+            embed=build_status_embed(
+                title="Account linked", healthy=True,
+                description="Your Discord account is now linked to your GuildDesk account. Tickets you handle "
+                            "here count for you on the website.",
+            ),
+            ephemeral=True,
+        )
+
     @app_commands.command(
         name="guilddesk-status", description="Show whether this server is linked to a GuildDesk organization"
     )

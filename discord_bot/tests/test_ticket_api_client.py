@@ -319,3 +319,14 @@ async def test_resolve_and_reopen_call_the_bot_endpoints() -> None:
     assert (await client.reopen_ticket(ticket_id="t1")).ok
     assert seen[0][0] == "/api/v1/discord/tickets/t1/resolve" and b'"resolved_by_discord_user_id"' in seen[0][1]
     assert seen[1][0] == "/api/v1/discord/tickets/t1/reopen"
+
+
+async def test_link_member_account_posts_the_code() -> None:
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.content))
+        return httpx.Response(200, json={"data": {"user_id": "u", "discord_user_id": "9", "linked_at": "x"}})
+
+    assert (await _client(handler).link_member_account(code="C0DE", discord_guild_id="1", discord_user_id="9")).ok
+    assert seen[0][0] == "/api/v1/discord/member-links" and b'"code":"C0DE"' in seen[0][1].replace(b" ", b"")

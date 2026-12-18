@@ -153,3 +153,43 @@ async def test_guilddesk_unlink_shows_a_confirmation_view_when_permitted() -> No
     args, kwargs = interaction.response.send_message.call_args
     assert isinstance(kwargs["view"], UnlinkConfirmView)
     assert kwargs["ephemeral"] is True
+
+
+async def test_link_account_links_the_member_privately() -> None:
+    bot = _bot()
+    bot.api_client.link_member_account = AsyncMock(return_value=DiscordSetupResult(ok=True))
+    interaction = _interaction()
+    cog = SetupCog(bot)
+
+    await cog.link_account.callback(cog, interaction, "abcd2345")
+
+    bot.api_client.link_member_account.assert_awaited_once_with(
+        code="abcd2345", discord_guild_id="111", discord_user_id="999")
+    interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+    kwargs = interaction.followup.send.call_args.kwargs
+    assert kwargs["ephemeral"] is True and kwargs["embed"].title == "Account linked"
+
+
+async def test_link_account_explains_a_refused_code_privately() -> None:
+    bot = _bot()
+    bot.api_client.link_member_account = AsyncMock(
+        return_value=DiscordSetupResult(ok=False, error_message="This code is invalid or has expired."))
+    interaction = _interaction()
+    cog = SetupCog(bot)
+
+    await cog.link_account.callback(cog, interaction, "nope")
+
+    kwargs = interaction.followup.send.call_args.kwargs
+    assert kwargs["ephemeral"] is True and "invalid" in kwargs["embed"].description
+
+
+async def test_link_account_needs_a_server() -> None:
+    bot = _bot()
+    bot.api_client.link_member_account = AsyncMock()
+    interaction = _interaction()
+    interaction.guild = None
+    cog = SetupCog(bot)
+
+    await cog.link_account.callback(cog, interaction, "abcd2345")
+
+    bot.api_client.link_member_account.assert_not_awaited()

@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 _GUILD_LINK_STATUS_CHECK = "status IN ('active','revoked')"
-_AUDIT_CATEGORY_CHECK = "category IN ('guild_link_change')"
+_AUDIT_CATEGORY_CHECK = "category IN ('guild_link_change','member_link_change')"
 
 
 class DiscordIntegrationBase(DeclarativeBase):
@@ -95,3 +95,38 @@ class DiscordAuditLogOrmModel(DiscordIntegrationBase):
     resource_id: Mapped[str] = mapped_column(String, nullable=False)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
     occurred_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
+
+
+class MemberLinkCodeOrmModel(DiscordIntegrationBase):
+    """A one-time code a member takes from the website to /link-account in Discord."""
+
+    __tablename__ = "member_link_codes"
+    __table_args__ = (
+        UniqueConstraint("code_hash", name="uq_member_link_codes_code_hash"),
+        Index("ix_member_link_codes_org_user", "org_id", "user_id"),
+        {"schema": "discord_integration"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
+    expires_at: Mapped[datetime] = mapped_column(nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+class MemberLinkOrmModel(DiscordIntegrationBase):
+    """Which Discord account is which GuildDesk member, per organization: one each way."""
+
+    __tablename__ = "member_links"
+    __table_args__ = (
+        UniqueConstraint("org_id", "discord_user_id", name="uq_member_links_org_discord_user"),
+        {"schema": "discord_integration"},
+    )
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    discord_user_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    linked_in_discord_guild_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    linked_at: Mapped[datetime] = mapped_column(nullable=False)

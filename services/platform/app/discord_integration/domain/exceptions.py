@@ -64,3 +64,24 @@ class InsufficientDiscordPermissionError(BusinessRuleViolationError):
         super().__init__(
             "insufficient_discord_permission", "This action requires the 'discord:manage_integration' permission"
         )
+
+
+class InvalidMemberLinkCodeError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__("invalid_member_link_code", "This code is invalid or has expired. Get a new one on the website.")
+
+
+class MemberLinkWrongServerError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__(
+            "member_link_wrong_server",
+            "This Discord server isn't linked to the organization this code belongs to.",
+        )
+
+
+class DiscordAccountAlreadyLinkedError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__(
+            "discord_account_already_linked",
+            "This Discord account is already linked to another member of this organization.",
+        )

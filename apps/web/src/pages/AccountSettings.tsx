@@ -4,6 +4,7 @@ import { api } from "../api/apiClient";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { describeError } from "./accountSettingsHelpers";
 import styles from "./SettingsPage.module.css";
+import { DiscordAccountSection } from "./DiscordAccountSection";
 import { T, tr } from "../i18n/I18n";
 
 export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmailChangeToken?: string }) {
@@ -198,6 +199,8 @@ export function AccountSettings({ initialEmailChangeToken = "" }: { initialEmail
         {emailError && <ErrorState message={emailError} />}
         {emailSuccess && <p className={styles.success}>{emailSuccess}</p>}
       </section>
+
+      <DiscordAccountSection />
 
       <section className={styles.securitySection} aria-labelledby="account-password">
         <h2 id="account-password"><T>Password</T></h2>
