@@ -4,6 +4,8 @@ the internal DTO shape."""
 
 from __future__ import annotations
 
+from typing import Literal
+
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -97,6 +99,20 @@ class TicketResponse(BaseModel):
     resolved_at: datetime | None = None
     resolved_by_discord_user_id: str | None = None
     resolved_by_user_id: UUID | None = None
+    priority: str = "normal"
+    escalated_at: datetime | None = None
+    escalated_by_user_id: UUID | None = None
+    escalated_to_user_id: UUID | None = None
+    escalation_reason: str | None = None
+
+
+class SetTicketPriorityRequest(BaseModel):
+    priority: Literal["low", "normal", "high", "urgent"]
+
+
+class EscalateTicketRequest(BaseModel):
+    to_user_id: UUID
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class TicketMessageResponse(BaseModel):
@@ -164,6 +180,8 @@ class TicketListItemResponse(BaseModel):
     claimed_by_discord_user_id: str | None
     created_at: datetime
     closed_at: datetime | None
+    priority: str = "normal"
+    escalated_to_user_id: UUID | None = None
 
 
 # --- Bot-facing -----------------------------------------------------------

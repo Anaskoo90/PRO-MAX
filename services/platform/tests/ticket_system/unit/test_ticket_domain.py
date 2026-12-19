@@ -222,3 +222,34 @@ def test_closed_and_open_tickets_cannot_be_reopened_and_closed_cannot_be_resolve
         ticket.resolve(actor=TicketActor(discord_user_id="777"))
     with pytest.raises(InvalidTicketTransitionError):
         ticket.reopen()
+
+
+def test_priority_and_escalation_rules() -> None:
+    import pytest as _pytest
+    from uuid import uuid4
+
+    from app.ticket_system.domain.entities import TicketPriority
+    from app.ticket_system.domain.exceptions import ClosedTicketChangeError, InvalidEscalationError
+
+    ticket = _ticket()
+    assert ticket.priority == TicketPriority.NORMAL
+    assert ticket.set_priority(TicketPriority.URGENT) is True
+    assert ticket.set_priority(TicketPriority.URGENT) is False
+    me, lead = uuid4(), uuid4()
+    with _pytest.raises(InvalidEscalationError):
+        ticket.escalate(by_user_id=me, to_user_id=me, reason="help")
+    with _pytest.raises(InvalidEscalationError):
+        ticket.escalate(by_user_id=me, to_user_id=lead, reason="   ")
+    with _pytest.raises(InvalidEscalationError):
+        ticket.escalate(by_user_id=me, to_user_id=lead, reason="x" * 501)
+    ticket.escalate(by_user_id=me, to_user_id=lead, reason=" Refund ")
+    assert (ticket.escalated_to_user_id, ticket.escalation_reason) == (lead, "Refund")
+    ticket.clear_escalation()
+    assert ticket.escalated_at is None and ticket.escalated_to_user_id is None
+    with _pytest.raises(InvalidEscalationError):
+        ticket.clear_escalation()
+    ticket.close(actor=TicketActor(discord_user_id="999"))
+    with _pytest.raises(ClosedTicketChangeError):
+        ticket.set_priority(TicketPriority.LOW)
+    with _pytest.raises(ClosedTicketChangeError):
+        ticket.escalate(by_user_id=me, to_user_id=lead, reason="late")

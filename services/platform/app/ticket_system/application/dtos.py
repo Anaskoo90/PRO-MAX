@@ -28,6 +28,11 @@ class TicketDTO:
     resolved_at: datetime | None = None
     resolved_by_discord_user_id: str | None = None
     resolved_by_user_id: UUID | None = None
+    priority: str = "normal"
+    escalated_at: datetime | None = None
+    escalated_by_user_id: UUID | None = None
+    escalated_to_user_id: UUID | None = None
+    escalation_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
