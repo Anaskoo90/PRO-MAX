@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.workflow_engine.domain.entities import ActionType, ConditionOperator, ConditionType, RuleType
+
 
 class CreateWorkflowRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -92,8 +94,10 @@ class WorkflowTransitionResponse(BaseModel):
     is_automatic: bool
 
 
+# The type fields use the domain's own enums, so an unknown value is a 422 from validation
+# instead of an error inside the service.
 class AddRuleRequest(BaseModel):
-    rule_type: str
+    rule_type: RuleType
     config: dict[str, Any] = {}
 
 
@@ -105,7 +109,7 @@ class TransitionRuleResponse(BaseModel):
 
 
 class AddActionRequest(BaseModel):
-    action_type: str
+    action_type: ActionType
     config: dict[str, Any] = {}
     trigger_mode: str = "immediate"
     delay_seconds: float | None = None
@@ -124,8 +128,8 @@ class WorkflowActionResponse(BaseModel):
 
 
 class AddConditionRequest(BaseModel):
-    condition_type: str
-    operator: str
+    condition_type: ConditionType
+    operator: ConditionOperator
     value: Any = None
 
 

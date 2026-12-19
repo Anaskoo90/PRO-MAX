@@ -1,7 +1,8 @@
 """Orders service: create, search, read and update a store's orders.
 
 Permissions reuse the ticket permissions every member has: ticket:read to see orders,
-ticket:update to create or change them. The assignee must be someone who can read tickets
+ticket:update to create or change them and record payments and refunds. Voiding a recorded
+payment or refund (also by setting a paid order back to "pending") needs organization:update. The assignee must be someone who can read tickets
 in the same organization. An order or ticket of another organization is "not found".
 """
 
@@ -16,7 +17,7 @@ from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
 from app.ticket_system.application.ports import OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
-from app.ticket_system.domain.exceptions import TicketNotFoundError
+from app.ticket_system.domain.exceptions import InsufficientTicketPermissionError, TicketNotFoundError
 from app.platform_core.shared_kernel.utils import utcnow
 from app.ticket_system.domain.orders import (
     InvalidOrderError,
@@ -248,8 +249,9 @@ class OrderService:
     async def void_payment(
         self, *, org_id: OrgId, actor_user_id: UserId, order_id: UUID, payment_id: UUID,
     ) -> tuple[OrderDTO, OrderPaymentDTO]:
-        """Cancel a payment or refund recorded by mistake (it stays on record, marked void)."""
-        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="update")
+        """Cancel a payment or refund recorded by mistake (it stays on record, marked void).
+        Managers only (organization:update): it changes money and commission already recorded."""
+        await self._assert_manager(org_id, actor_user_id)
         async with self._uow_factory() as uow:
             order = await self._get(uow, org_id=org_id, order_id=order_id)
             order.changes.clear()
@@ -263,6 +265,11 @@ class OrderService:
             await self._save(uow, order, actor_user_id)
             await uow.commit()
             return _to_dto(order), _payment_dto(entry)
+
+    async def _assert_manager(self, org_id: OrgId, user_id: UserId) -> None:
+        if not await self._permission_checker.has_permission(user_id=user_id, org_id=org_id, resource="organization",
+                                                  action="update"):
+            raise InsufficientTicketPermissionError("organization:update")
 
     async def _get(self, uow, *, org_id: OrgId, order_id: UUID) -> Order:
         order = await uow.orders.get_by_id(order_id)
@@ -347,6 +354,8 @@ class OrderService:
             await self._record(uow, order, entries, kind="refund", amount=order.amount_paid, method="other",
                                reference=None, actor_user_id=actor_user_id)
         elif status == PaymentStatus.PENDING.value:
+            if any(e.voided_at is None for e in entries):
+                await self._assert_manager(order.org_id, actor_user_id)  # voids recorded payments
             for entry in [e for e in entries if e.voided_at is None and e.kind == PaymentKind.REFUND] + [
                 e for e in entries if e.voided_at is None and e.kind == PaymentKind.PAYMENT
             ]:

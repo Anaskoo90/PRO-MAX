@@ -27,8 +27,8 @@ class FakeCommissionRepository:
     async def save_rule(self, rule) -> None:
         self.rules[(rule.org_id, rule.user_id)] = rule
 
-    async def delete_rule(self, org_id, user_id) -> None:
-        self.rules.pop((org_id, user_id), None)
+    async def delete_rule(self, org_id, user_id) -> bool:
+        return self.rules.pop((org_id, user_id), None) is not None
 
     async def list_approvals(self, org_id, month):
         class Row:

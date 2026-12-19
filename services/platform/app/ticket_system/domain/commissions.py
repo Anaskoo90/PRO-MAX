@@ -18,7 +18,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 
-from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError
+from app.platform_core.errors.domain_exceptions import BusinessRuleViolationError, EntityNotFoundError
 from app.platform_core.shared_kernel.types import OrgId, UserId
 from app.platform_core.shared_kernel.utils import utcnow
 
@@ -98,3 +98,15 @@ class CommissionRule:
             value = (amount * self.value / Decimal(100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             return value, currency
         return self.value, self.currency or currency
+
+
+class CommissionRuleNotFoundError(EntityNotFoundError):
+    def __init__(self, user_id: object) -> None:
+        super().__init__("CommissionRule", user_id)
+
+
+class CommissionMemberNotFoundError(EntityNotFoundError):
+    """Commissions are only set for active members of the organization."""
+
+    def __init__(self, user_id: object) -> None:
+        super().__init__("Member", user_id)

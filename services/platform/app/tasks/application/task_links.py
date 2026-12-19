@@ -81,6 +81,10 @@ class TaskLinkService:
                        target_id: UUID) -> TaskLinkDTO:
         link = TaskLink.create(task_id=task_id, org_id=org_id, kind=kind, target_id=target_id,
                                created_by_user_id=actor_user_id)
+        # The task and the right to change it first, so someone outside learns nothing else.
+        async with self._uow_factory() as uow:
+            task = await self._task(uow, task_id, org_id)
+            await self._authorization.assert_can_manage(project_id=task.project_id, org_id=org_id, user_id=actor_user_id)
         title = await self._describe(org_id, actor_user_id, link.kind.value, target_id)
         if title is None:
             raise InvalidTaskLinkError(f"No {link.kind.value} with that id in this organization")
