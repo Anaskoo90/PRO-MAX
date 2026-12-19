@@ -47,6 +47,10 @@ export function SystemStatus({ orgId }: { orgId: string }) {
         <li>
           <T>Replies that failed (last 24 hours)</T>: {status.replies_failed_last_day}
         </li>
+        <li>
+          <T>Server errors (last 24 hours)</T>: {status.server_errors_last_day ?? 0}
+          {status.open_alerts.server_errors && <> · <strong><T>happening now</T></strong></>}
+        </li>
       </ul>
       {problem && <p><T>Owners and admins are told by email and in Notifications when this happens, and when it clears.</T></p>}
     </section>

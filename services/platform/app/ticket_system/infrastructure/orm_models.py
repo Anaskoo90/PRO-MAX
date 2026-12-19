@@ -398,12 +398,31 @@ class BotHeartbeatOrmModel(TicketSystemBase):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ServerErrorOrmModel(TicketSystemBase):
+    """An unexpected 500: its type and route only, never the message or the request."""
+
+    __tablename__ = "server_errors"
+    __table_args__ = (
+        Index("ix_server_errors_org_time", "org_id", "occurred_at"),
+        Index("ix_server_errors_time", "occurred_at"),
+        {"schema": "ticket_system"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    org_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    method: Mapped[str] = mapped_column(String(10), nullable=False)
+    route: Mapped[str] = mapped_column(String(300), nullable=False)
+    error_type: Mapped[str] = mapped_column(String(200), nullable=False)
+    correlation_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
 class OpsAlertOrmModel(TicketSystemBase):
     """A problem the owners were told about (bot down, replies stuck), open until it clears."""
 
     __tablename__ = "ops_alerts"
     __table_args__ = (
-        CheckConstraint("kind IN ('bot_down','replies_stuck')", name="ck_ops_alerts_kind"),
+        CheckConstraint("kind IN ('bot_down','replies_stuck','server_errors')", name="ck_ops_alerts_kind"),
         Index("uq_ops_alerts_open", "org_id", "kind", unique=True, postgresql_where=text("closed_at IS NULL")),
         {"schema": "ticket_system"},
     )

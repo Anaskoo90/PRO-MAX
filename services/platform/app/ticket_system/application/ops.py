@@ -5,7 +5,9 @@ asked for are recorded as seen (at most every 30 seconds per server). From that 
 queue:
 
 - bot_down: the bot hasn't been seen for 5 minutes (it was seen before);
-- replies_stuck: a website reply has waited more than 5 minutes to reach Discord.
+- replies_stuck: a website reply has waited more than 5 minutes to reach Discord;
+- server_errors: 5 or more unexpected server errors (500s) in this organization's requests in
+  the last 15 minutes; it clears after 15 minutes without one. Errors are kept 30 days.
 
 Every minute each organization with a bot is checked. When a problem starts, the owner and
 admins (organization:update) get an in-app notification and an email, once; when it clears,
@@ -27,6 +29,9 @@ from app.ticket_system.domain.exceptions import InsufficientTicketPermissionErro
 _logger = get_logger("ticket_system.ops")
 
 QUIET_LIMIT = timedelta(minutes=5)
+ERROR_WINDOW = timedelta(minutes=15)
+ERROR_THRESHOLD = 5
+ERROR_RETENTION = timedelta(days=30)
 
 _MESSAGES = {
     "bot_down": (
@@ -42,6 +47,14 @@ _MESSAGES = {
         "GuildDesk: replies are reaching Discord again",
         "No reply is waiting more than 5 minutes any more.",
     ),
+    "server_errors": (
+        "GuildDesk: the server is failing requests",
+        "GuildDesk answered several requests from your organization with an unexpected error in the "
+        "last 15 minutes. Check the API logs (pilot logs) for unhandled_exception; each error carries "
+        "a correlation id.",
+        "GuildDesk: server errors have stopped",
+        "No unexpected server error for 15 minutes.",
+    ),
 }
 
 
@@ -53,6 +66,8 @@ class OpsStatus:
     oldest_waiting_since: datetime | None
     replies_failed_last_day: int
     open_alerts: dict[str, datetime] = field(default_factory=dict)
+    server_errors_last_day: int = 0
+    server_errors_recent: int = 0  # in the last ERROR_WINDOW
 
 
 class OpsMonitorService:
@@ -76,17 +91,31 @@ class OpsMonitorService:
             seen = await uow.ops.bot_last_seen(org_id)
             waiting, oldest, failed = await uow.ops.delivery_backlog(org_id, since=now - timedelta(days=1))
             alerts = await uow.ops.open_alerts(org_id)
+            errors_day = await uow.ops.server_errors_since(org_id, now - timedelta(days=1))
+            errors_recent = await uow.ops.server_errors_since(org_id, now - ERROR_WINDOW)
         return OpsStatus(
             bot_last_seen_at=seen, bot_ok=None if seen is None else now - seen <= QUIET_LIMIT,
             replies_waiting=waiting, oldest_waiting_since=oldest, replies_failed_last_day=failed,
-            open_alerts=alerts,
+            open_alerts=alerts, server_errors_last_day=errors_day, server_errors_recent=errors_recent,
         )
+
+    async def record_server_error(self, *, org_id: OrgId | None, method: str, route: str, error_type: str,
+                                  correlation_id: str | None, now: datetime | None = None) -> None:
+        """Called by the global error handler for every unexpected 500 (best effort)."""
+        async with self._uow_factory() as uow:
+            await uow.ops.record_server_error(org_id=org_id, at=now or utcnow(), method=method, route=route,
+                                              error_type=error_type, correlation_id=correlation_id)
+            await uow.commit()
 
     async def check_all(self, now: datetime | None = None) -> int:
         """The scheduled check. Returns how many notices were sent out (problems and recoveries)."""
         now = now or utcnow()
         async with self._uow_factory() as uow:
-            orgs = await uow.ops.orgs_with_a_bot()
+            await uow.ops.prune_server_errors(now - ERROR_RETENTION)
+            orgs = set(await uow.ops.orgs_with_a_bot())
+            orgs |= set(await uow.ops.orgs_with_server_errors(now - ERROR_WINDOW))
+            orgs |= set(await uow.ops.orgs_with_open_alerts())
+            await uow.commit()
         sent = 0
         for org_id in orgs:
             try:
@@ -101,6 +130,9 @@ class OpsMonitorService:
             "bot_down": status.bot_ok is False,
             "replies_stuck": status.oldest_waiting_since is not None
             and now - status.oldest_waiting_since > QUIET_LIMIT,
+            # Opens at the threshold; stays open until a whole window passes without an error.
+            "server_errors": status.server_errors_recent >= ERROR_THRESHOLD
+            or ("server_errors" in status.open_alerts and status.server_errors_recent > 0),
         }
         changes = []
         async with self._uow_factory() as uow:

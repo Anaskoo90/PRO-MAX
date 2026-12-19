@@ -32,6 +32,7 @@ from app.ticket_system.application.ticket_attachments import TicketAttachmentSer
 from app.ticket_system.application.ticket_categories import TicketCategoryService
 from app.platform_core.jobs.scheduler import JobDefinition, JobScheduler
 from app.ticket_system.application.distribution import DistributionService
+from app.platform_core.errors.handlers import set_server_error_recorder
 from app.ticket_system.application.ops import OpsMonitorService
 from app.ticket_system.infrastructure.member_links_adapter import DiscordMemberLinksAdapter
 from app.ticket_system.application.triage import TicketTriageService
@@ -51,6 +52,7 @@ from app.ticket_system.infrastructure.discord_integration_adapter import (
 )
 from app.ticket_system.infrastructure.seed_data import TICKET_PERMISSION_CATALOG
 from app.ticket_system.infrastructure.unit_of_work import TicketUnitOfWork
+from app.ticket_system.presentation.server_errors import server_error_recorder
 from app.ticket_system.presentation import (
     deps,
     ticket_bot_router,
@@ -198,6 +200,7 @@ class TicketSystemModule:
         app.dependency_overrides[deps.get_staffing_service] = lambda: self.staffing_service
         app.dependency_overrides[deps.get_distribution_service] = lambda: self.distribution_service
         app.dependency_overrides[deps.get_ops_monitor_service] = lambda: self.ops_monitor_service
+        set_server_error_recorder(server_error_recorder(self.ops_monitor_service))
         app.dependency_overrides[deps.get_discord_name_service] = lambda: self.discord_name_service
         app.dependency_overrides[deps.get_ticket_category_service] = lambda: self.ticket_category_service
         app.dependency_overrides[deps.get_ticket_message_service] = lambda: self.ticket_message_service

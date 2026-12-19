@@ -24,6 +24,7 @@ class OpsStatusResponse(BaseModel):
     oldest_waiting_since: datetime | None
     replies_failed_last_day: int
     open_alerts: dict[str, datetime]
+    server_errors_last_day: int  # unexpected 500s in this organization's requests
 
 
 @router.get("/organizations/{org_id}/ops/status", response_model=DataResponse[OpsStatusResponse])
@@ -40,5 +41,5 @@ async def ops_status(
     return DataResponse(data=OpsStatusResponse(
         bot_last_seen_at=s.bot_last_seen_at, bot_ok=s.bot_ok, replies_waiting=s.replies_waiting,
         oldest_waiting_since=s.oldest_waiting_since, replies_failed_last_day=s.replies_failed_last_day,
-        open_alerts=s.open_alerts,
+        open_alerts=s.open_alerts, server_errors_last_day=s.server_errors_last_day,
     ))

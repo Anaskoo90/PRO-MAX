@@ -46,6 +46,7 @@ from app.ticket_system.infrastructure.orm_models import (
     OrderOrmModel,
     OrderPaymentOrmModel,
     TicketAttachmentOrmModel,
+    ServerErrorOrmModel,
     TicketAuditLogOrmModel,
     TicketCategoryOrmModel,
     TicketMessageOrmModel,
@@ -896,6 +897,35 @@ class SqlAlchemyOpsRepository:
         ).on_conflict_do_nothing(index_elements=[OpsAlertOrmModel.org_id, OpsAlertOrmModel.kind],
                                  index_where=OpsAlertOrmModel.closed_at.is_(None))
         return (await self._session.execute(stmt)).rowcount == 1
+
+    async def record_server_error(self, *, org_id, at: datetime, method: str, route: str, error_type: str,
+                                  correlation_id: str | None) -> None:
+        self._session.add(ServerErrorOrmModel(
+            id=uuid.uuid4(), org_id=org_id, occurred_at=at, method=method[:10], route=route[:300],
+            error_type=error_type[:200], correlation_id=(correlation_id or None) and correlation_id[:100],
+        ))
+
+    async def server_errors_since(self, org_id, since: datetime) -> int:
+        return int((await self._session.execute(
+            select(func.count()).where(ServerErrorOrmModel.org_id == org_id, ServerErrorOrmModel.occurred_at >= since)
+        )).scalar_one())
+
+    async def orgs_with_server_errors(self, since: datetime) -> list:
+        return list((await self._session.execute(
+            select(ServerErrorOrmModel.org_id).distinct()
+            .where(ServerErrorOrmModel.org_id.is_not(None), ServerErrorOrmModel.occurred_at >= since)
+        )).scalars().all())
+
+    async def orgs_with_open_alerts(self) -> list:
+        return list((await self._session.execute(
+            select(OpsAlertOrmModel.org_id).distinct().where(OpsAlertOrmModel.closed_at.is_(None))
+        )).scalars().all())
+
+    async def prune_server_errors(self, before: datetime) -> int:
+        from sqlalchemy import delete
+
+        result = await self._session.execute(delete(ServerErrorOrmModel).where(ServerErrorOrmModel.occurred_at < before))
+        return result.rowcount or 0
 
     async def close_alert(self, *, org_id, kind: str, at: datetime) -> bool:
         result = await self._session.execute(

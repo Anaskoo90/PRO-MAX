@@ -674,4 +674,6 @@ export const AR: Record<string, string> = {
   "Failed to load orders.": "ماقدرناش نحمّل الطلبات.",
   "No orders from this customer.": "مفيش طلبات من العميل ده.",
   "Customer orders": "طلبات العميل",
+  "Server errors (last 24 hours)": "أخطاء السيرفر (آخر 24 ساعة)",
+  "happening now": "بتحصل دلوقتي",
 };
