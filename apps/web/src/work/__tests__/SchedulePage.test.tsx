@@ -23,6 +23,9 @@ vi.mock("../../api/apiClient", () => ({
       listLeave: vi.fn().mockResolvedValue([]),
       addShift: vi.fn().mockResolvedValue({}),
       deleteShift: vi.fn(),
+      getAutoAssign: vi.fn().mockResolvedValue({ enabled: false }),
+      setAutoAssign: vi.fn().mockResolvedValue({ enabled: true }),
+      runAutoAssign: vi.fn().mockResolvedValue([]),
     },
   },
 }));
@@ -54,5 +57,20 @@ describe("SchedulePage", () => {
     render(<SchedulePage />);
     expect(await screen.findByText(/10:00–12:00 \(Pacific\/Auckland\)/)).toBeInTheDocument();
     expect(screen.getByText("09:00–17:00")).toBeInTheDocument();
+  });
+
+  it("lets a manager turn on handing over and sharing out, and run it now", async () => {
+    render(<SchedulePage />);
+    const toggle = await screen.findByLabelText("Hand over and share out tickets by shift");
+    expect(toggle).not.toBeChecked();
+    vi.mocked(api.work.getAutoAssign).mockResolvedValue({ enabled: true });
+    vi.mocked(api.work.runAutoAssign).mockResolvedValue([
+      { ticket_id: "t1", ticket_number: 7, kind: "handed_over", from_user_id: "m2", to_user_id: "m1" },
+    ]);
+    await userEvent.click(toggle);
+    expect(api.work.setAutoAssign).toHaveBeenCalledWith("org-1", true);
+    await userEvent.click(await screen.findByRole("button", { name: "Do it now" }));
+    expect(api.work.runAutoAssign).toHaveBeenCalledWith("org-1");
+    expect(await screen.findByRole("status")).toHaveTextContent(/#7 →/);
   });
 });

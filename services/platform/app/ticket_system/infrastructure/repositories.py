@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import Numeric, String, case, func, or_, select, update
+from sqlalchemy import Numeric, String, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +33,7 @@ from app.ticket_system.infrastructure.orm_models import (
     DiscordMemberNameOrmModel,
     LeaveRequestOrmModel,
     ShiftOrmModel,
+    StaffingSettingsOrmModel,
     CommissionApprovalOrmModel,
     CommissionRuleOrmModel,
     OrderNumberSequenceOrmModel,
@@ -149,6 +150,16 @@ class SqlAlchemyTicketRepository:
 
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.ticket_to_domain(r) for r in rows], total
+
+    async def list_open_or_claimed(self, org_id: OrgId) -> list[Ticket]:
+        """The tickets automatic sharing out looks at: waiting for someone, or being handled."""
+        stmt = (
+            select(TicketOrmModel)
+            .where(TicketOrmModel.org_id == org_id, TicketOrmModel.status.in_(("open", "claimed")))
+            .order_by(TicketOrmModel.created_at.asc(), TicketOrmModel.id.asc())
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [mappers.ticket_to_domain(r) for r in rows]
 
     async def list_active_for_guild(
         self, org_id: OrgId, discord_guild_id: str, *, after_id: EntityId | None = None, limit: int = 200
@@ -713,6 +724,30 @@ class SqlAlchemyStaffingRepository:
         return LeaveRequest(id=r.id, org_id=r.org_id, user_id=r.user_id, start_date=r.start_date, end_date=r.end_date,
                             reason=r.reason, status=LeaveStatus(r.status), created_at=r.created_at,
                             decided_by_user_id=r.decided_by_user_id, decided_at=r.decided_at)
+
+    async def auto_assign_enabled(self, org_id) -> bool:
+        row = await self._session.get(StaffingSettingsOrmModel, org_id)
+        return bool(row and row.auto_assign)
+
+    async def set_auto_assign(self, *, org_id, enabled: bool, by_user_id, at) -> None:
+        stmt = pg_insert(StaffingSettingsOrmModel).values(
+            org_id=org_id, auto_assign=enabled, updated_by_user_id=by_user_id, updated_at=at,
+        ).on_conflict_do_update(
+            index_elements=[StaffingSettingsOrmModel.org_id],
+            set_={"auto_assign": enabled, "updated_by_user_id": by_user_id, "updated_at": at},
+        )
+        await self._session.execute(stmt)
+
+    async def orgs_with_auto_assign(self) -> list:
+        stmt = select(StaffingSettingsOrmModel.org_id).where(StaffingSettingsOrmModel.auto_assign.is_(True))
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def try_lock(self, key: str) -> bool:
+        """A transaction-scoped advisory lock, so two API replicas never share out the same tickets."""
+        result = await self._session.execute(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        )
+        return bool(result.scalar_one())
 
     async def list_shifts(self, org_id) -> list[Shift]:
         stmt = select(ShiftOrmModel).where(ShiftOrmModel.org_id == org_id).order_by(

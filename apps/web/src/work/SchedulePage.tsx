@@ -23,12 +23,13 @@ export function SchedulePage() {
   const isManager = !!myRoles?.some((r) => r.name === "org_owner" || r.name === "org_admin");
   const { value, error, reload } = useLoad(
     async () => {
-      const [shifts, onNow, leave] = await Promise.all([
+      const [shifts, onNow, leave, autoAssign] = await Promise.all([
         api.work.listShifts(orgId),
         api.work.onNow(orgId, TZ),
         api.work.listLeave(orgId),
+        api.work.getAutoAssign(orgId).catch(() => ({ enabled: false })),
       ]);
-      return { shifts, onNow, leave };
+      return { shifts, onNow, leave, autoAssign: autoAssign.enabled };
     },
     [orgId],
     "Failed to load the schedule.",
@@ -42,6 +43,7 @@ export function SchedulePage() {
   const [leaveFrom, setLeaveFrom] = useState("");
   const [leaveTo, setLeaveTo] = useState("");
   const [reason, setReason] = useState("");
+  const [lastRun, setLastRun] = useState<string | null>(null);
 
   async function run(action: () => Promise<unknown>, fallback: string) {
     setBusy(true);
@@ -88,6 +90,35 @@ export function SchedulePage() {
         </span>
       </div>
       {actionError && <ErrorState message={actionError} />}
+
+      <section className={styles.section} aria-label={tr("Hand over and share out tickets")}>
+        <h2><T>Hand over and share out tickets</T></h2>
+        <p className={styles.muted}>
+          <T>When it's on, every minute: tickets held by someone whose shift has ended go to someone on shift, and tickets nobody has claimed are shared out. Each goes to whoever on shift holds the fewest. Only members who linked their Discord account receive tickets; people with no shifts in the schedule keep theirs.</T>
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={value?.autoAssign ?? false}
+            disabled={!isManager || busy}
+            onChange={(e) => void run(() => api.work.setAutoAssign(orgId, e.target.checked), "Could not change this setting.")}
+          />{" "}
+          <T>Hand over and share out tickets by shift</T>
+        </label>
+        {isManager && value?.autoAssign && (
+          <p>
+            <button type="button" className={styles.secondary} disabled={busy}
+              onClick={() => void run(async () => {
+                const moves = await api.work.runAutoAssign(orgId);
+                setLastRun(moves.length === 0 ? tr("Nothing to move right now.")
+                  : moves.map((m) => `#${m.ticket_number} → ${name(m.to_user_id)}`).join(", "));
+              }, "Could not share out tickets.")}>
+              <T>Do it now</T>
+            </button>{" "}
+            {lastRun && <span role="status">{lastRun}</span>}
+          </p>
+        )}
+      </section>
 
       <section className={styles.section} aria-label="On now">
         <h2>

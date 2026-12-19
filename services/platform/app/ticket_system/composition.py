@@ -30,6 +30,9 @@ from app.platform_core.di.container import ServiceContainer
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.ticket_system.application.ticket_attachments import TicketAttachmentService
 from app.ticket_system.application.ticket_categories import TicketCategoryService
+from app.platform_core.jobs.scheduler import JobDefinition, JobScheduler
+from app.ticket_system.application.distribution import DistributionService
+from app.ticket_system.infrastructure.member_links_adapter import DiscordMemberLinksAdapter
 from app.ticket_system.application.triage import TicketTriageService
 from app.ticket_system.application.timeline import TicketTimelineService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
@@ -55,6 +58,9 @@ from app.ticket_system.presentation import (
     discord_names_router,
     tickets_router,
 )
+
+
+_AUTO_ASSIGN_INTERVAL_SECONDS = 60
 
 
 class TicketSystemModule:
@@ -102,6 +108,17 @@ class TicketSystemModule:
             members=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
             notification_dispatcher=identity_module.notification_dispatcher,
         )
+        self.distribution_service = DistributionService(
+            uow_factory=uow_factory, permission_checker=permission_checker,
+            member_links=DiscordMemberLinksAdapter(discord_integration_module.member_link_service),
+            members=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
+            notification_dispatcher=identity_module.notification_dispatcher,
+        )
+        # Handing over and sharing out tickets by shift, for organizations that turned it on.
+        self.job_scheduler = JobScheduler()
+        self.job_scheduler.register(JobDefinition(
+            name="ticket_auto_assign", func=self._auto_assign, interval_seconds=_AUTO_ASSIGN_INTERVAL_SECONDS,
+        ))
         self.ticket_timeline_service = TicketTimelineService(
             uow_factory=uow_factory, permission_checker=permission_checker,
         )
@@ -121,6 +138,9 @@ class TicketSystemModule:
             guild_resolver=guild_resolver,
             file_storage=identity_module.file_storage,
         )
+
+    async def _auto_assign(self) -> None:
+        await self.distribution_service.run_all()
 
     def register(self, container: ServiceContainer) -> None:
         container.register_instance(TicketLifecycleService, self.ticket_lifecycle_service)
@@ -149,6 +169,7 @@ class TicketSystemModule:
         app.dependency_overrides[deps.get_order_service] = lambda: self.order_service
         app.dependency_overrides[deps.get_commission_service] = lambda: self.commission_service
         app.dependency_overrides[deps.get_staffing_service] = lambda: self.staffing_service
+        app.dependency_overrides[deps.get_distribution_service] = lambda: self.distribution_service
         app.dependency_overrides[deps.get_discord_name_service] = lambda: self.discord_name_service
         app.dependency_overrides[deps.get_ticket_category_service] = lambda: self.ticket_category_service
         app.dependency_overrides[deps.get_ticket_message_service] = lambda: self.ticket_message_service

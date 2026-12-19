@@ -157,3 +157,44 @@ async def on_now_for_bot(discord_guild_id: str = Query(min_length=1, max_length=
     entries = await service.on_now_for_guild(discord_guild_id=discord_guild_id, tz=tz)
     return DataResponse(data=[OnNowEntryResponse(display_name=e.display_name, start_time=e.start_time,
                                                  end_time=e.end_time, timezone=e.timezone) for e in entries])
+
+
+# --- Handing over and sharing out tickets by shift -----------------------------------
+
+
+class AutoAssignSettings(BaseModel):
+    enabled: bool
+
+
+class MoveResponse(BaseModel):
+    ticket_id: UUID
+    ticket_number: int
+    kind: str  # "handed_over" (a shift ended) or "assigned" (an unclaimed ticket)
+    from_user_id: UUID | None
+    to_user_id: UUID
+
+
+@router.get("/organizations/{org_id}/staff/auto-assign", response_model=DataResponse[AutoAssignSettings])
+async def get_auto_assign(org_id: str, claims: TokenClaims = Claims,
+                          service=Depends(deps.get_distribution_service)) -> DataResponse[AutoAssignSettings]:
+    enabled = await service.is_enabled(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id)
+    return DataResponse(data=AutoAssignSettings(enabled=enabled))
+
+
+@router.put("/organizations/{org_id}/staff/auto-assign", response_model=DataResponse[AutoAssignSettings])
+async def set_auto_assign(org_id: str, request: AutoAssignSettings, claims: TokenClaims = Claims,
+                          service=Depends(deps.get_distribution_service)) -> DataResponse[AutoAssignSettings]:
+    """Managers: hand tickets over at shift end and share unclaimed ones out (every minute)."""
+    enabled = await service.set_enabled(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id,
+                                        enabled=request.enabled)
+    return DataResponse(data=AutoAssignSettings(enabled=enabled))
+
+
+@router.post("/organizations/{org_id}/staff/auto-assign/run", response_model=DataResponse[list[MoveResponse]])
+async def run_auto_assign(org_id: str, claims: TokenClaims = Claims,
+                          service=Depends(deps.get_distribution_service)) -> DataResponse[list[MoveResponse]]:
+    """Managers: do a pass now instead of waiting for the next minute."""
+    moves = await service.run_now(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id)
+    return DataResponse(data=[MoveResponse(ticket_id=m.ticket_id, ticket_number=m.ticket_number, kind=m.kind,
+                                           from_user_id=m.from_user_id, to_user_id=m.to_user_id) for m in moves])
+
