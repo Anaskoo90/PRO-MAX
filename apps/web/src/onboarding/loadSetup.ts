@@ -69,12 +69,17 @@ export async function loadSetupFacts(orgId: string, user: Pick<UserProfile, "sta
     category = withStaff ? true : read.length === lists.length ? false : null;
   }
 
-  // No record is kept when /ticket-panel-post runs; the evidence that the panel is published is a
-  // ticket opened through one of these categories (the panel is how Discord members open them).
+  // The bot records each panel it posts (/ticket-panel-post). Panels posted before it did are
+  // still recognised by a ticket opened through one of these categories (the panel is how
+  // Discord members open them).
   let panel: boolean | null = category === null ? null : false;
-  if (categoryIds.size > 0) {
+  const panels = await attempt(api.ticketCategories.listPanels(orgId));
+  if (panels !== null && panels.length > 0) {
+    panel = true;
+  } else if (categoryIds.size > 0) {
     const recent = await attempt(api.tickets.search(orgId, { sort: "-created_at", page_size: 100 }));
-    panel = recent === null ? null : recent.data.some((t) => t.category_id != null && categoryIds.has(t.category_id));
+    const viaPanel = recent?.data.some((t) => t.category_id != null && categoryIds.has(t.category_id));
+    panel = viaPanel ? true : panels === null || recent === null ? null : false;
   }
 
   let team: boolean | null = null;

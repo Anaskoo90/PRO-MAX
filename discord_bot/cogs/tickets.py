@@ -109,7 +109,9 @@ class TicketsCog(commands.Cog):
             title="Need help?", healthy=True, description="Click a button below to open a ticket.",
         )
         try:
-            await interaction.channel.send(embed=embed, view=TicketPanelView(bot=self.bot, categories=result.categories))
+            posted = await interaction.channel.send(
+                embed=embed, view=TicketPanelView(bot=self.bot, categories=result.categories)
+            )
             keep_panel_items_registered(self.bot)
         except discord.Forbidden:
             await interaction.followup.send(
@@ -130,6 +132,13 @@ class TicketsCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        # Recorded so the website's setup guide shows the panel as published; the panel works anyway.
+        recorded = await self.bot.api_client.record_ticket_panel(
+            discord_guild_id=str(interaction.guild.id), discord_channel_id=str(interaction.channel.id),
+            discord_message_id=str(posted.id), posted_by_discord_user_id=str(interaction.user.id),
+        )
+        if not recorded:
+            _logger.warning("ticket_panel_record_failed")
         await interaction.followup.send("Panel posted.", ephemeral=True)
 
 

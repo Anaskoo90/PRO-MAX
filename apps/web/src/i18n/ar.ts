@@ -510,7 +510,7 @@ export const AR: Record<string, string> = {
   "Choose the Discord category for ticket channels and the role that answers them.": "اختار الكاتيجوري اللي هتتفتح فيها قنوات التذاكر، والرول اللي هيرد عليها.",
   "Set up categories": "ظبط الأقسام",
   "Publish the ticket panel": "انشر بانل التذاكر",
-  "In the channel where customers ask for help, type the command below. This step is confirmed when the first ticket arrives through it.": "في القناة اللي العملاء بيطلبوا فيها المساعدة، اكتب الأمر ده. الخطوة دي بتتأكد لما أول تذكرة توصل من البانل.",
+  "In the channel where customers ask for help, type the command below. This step is done as soon as the bot has posted the panel.": "في القناة اللي العملاء بيطلبوا فيها المساعدة، اكتب الأمر ده. الخطوة دي بتخلص أول ما البوت ينشر البانل.",
   "First:": "الأول:",
   "Ask an owner or admin": "اطلبها من المالك أو أدمن",
   "Couldn't check this step": "مقدرناش نتأكد من الخطوة دي",

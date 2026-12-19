@@ -10,6 +10,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import Depends, File, Form, Query, UploadFile
+from pydantic import BaseModel, Field
 
 from app.platform_core.api.pagination import PageParams, page_params
 from app.platform_core.api.responses import DataResponse, PagedResponse
@@ -433,3 +434,27 @@ async def report_reply_delivery_failure(
     service: TicketMessageService = Depends(deps.get_ticket_message_service),
 ) -> None:
     await service.report_delivery_failure_from_bot(message_id=path_uuid(message_id))
+
+
+class RecordTicketPanelRequest(BaseModel):
+    discord_channel_id: str = Field(min_length=1, max_length=32, pattern=r"^[0-9]+$")
+    discord_message_id: str = Field(min_length=1, max_length=32, pattern=r"^[0-9]+$")
+    posted_by_discord_user_id: str | None = Field(default=None, max_length=32, pattern=r"^[0-9]+$")
+
+
+@router.post(
+    "/discord/guilds/{discord_guild_id}/ticket-panels",
+    status_code=204,
+    dependencies=[Depends(deps.require_bot_service_secret)],
+)
+async def record_ticket_panel_via_bot(
+    discord_guild_id: str,
+    request: RecordTicketPanelRequest,
+    category_service: TicketCategoryService = Depends(deps.get_ticket_category_service),
+) -> None:
+    """The bot posted a ticket panel (shown as done in the website's setup guide)."""
+    await category_service.record_panel_from_bot(
+        discord_guild_id=discord_guild_id, discord_channel_id=request.discord_channel_id,
+        discord_message_id=request.discord_message_id, posted_by_discord_user_id=request.posted_by_discord_user_id,
+    )
+

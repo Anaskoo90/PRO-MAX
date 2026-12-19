@@ -36,6 +36,7 @@ from app.ticket_system.infrastructure.orm_models import (
     ShiftOrmModel,
     StaffingSettingsOrmModel,
     BotHeartbeatOrmModel,
+    TicketPanelOrmModel,
     OpsAlertOrmModel,
     CommissionApprovalOrmModel,
     CommissionRuleOrmModel,
@@ -818,6 +819,27 @@ class SqlAlchemyDiscordNameRepository:
             DiscordMemberNameOrmModel.discord_user_id.in_(discord_user_ids),
         )
         return {r.discord_user_id: r.display_name for r in (await self._session.execute(stmt)).scalars().all()}
+
+
+class SqlAlchemyTicketPanelRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def record(self, *, org_id, discord_guild_id: str, discord_channel_id: str, discord_message_id: str,
+                     posted_by_discord_user_id: str | None, at: datetime) -> None:
+        stmt = pg_insert(TicketPanelOrmModel).values(
+            discord_message_id=discord_message_id, org_id=org_id, discord_guild_id=discord_guild_id,
+            discord_channel_id=discord_channel_id, posted_by_discord_user_id=posted_by_discord_user_id,
+            posted_at=at,
+        ).on_conflict_do_nothing(index_elements=[TicketPanelOrmModel.discord_message_id])
+        await self._session.execute(stmt)
+
+    async def list_for_org(self, org_id, *, limit: int = 50) -> list[TicketPanelOrmModel]:
+        stmt = (
+            select(TicketPanelOrmModel).where(TicketPanelOrmModel.org_id == org_id)
+            .order_by(TicketPanelOrmModel.posted_at.desc()).limit(limit)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
 
 
 class SqlAlchemyOpsRepository:

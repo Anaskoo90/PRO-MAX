@@ -21,6 +21,7 @@ def _bot() -> MagicMock:
     bot = MagicMock()
     bot.api_client = MagicMock()
     bot.api_client.create_ticket_category = AsyncMock()
+    bot.api_client.record_ticket_panel = AsyncMock(return_value=True)
     bot.api_client.list_ticket_categories = AsyncMock()
     bot.api_client.add_ticket_message_by_channel = AsyncMock()
     bot.api_client.upload_ticket_attachment_by_channel = AsyncMock()
@@ -125,6 +126,25 @@ async def test_panel_post_sends_the_panel_when_categories_exist() -> None:
 
     interaction.response.defer.assert_awaited_once()  # answered within Discord's 3 seconds
     interaction.channel.send.assert_awaited_once()
+    assert interaction.followup.send.call_args.args[0] == "Panel posted."
+    # Recorded for the website's setup guide: where, which message, by whom.
+    posted = interaction.channel.send.return_value
+    bot.api_client.record_ticket_panel.assert_awaited_once_with(
+        discord_guild_id="111", discord_channel_id=str(interaction.channel.id), discord_message_id=str(posted.id),
+        posted_by_discord_user_id=str(interaction.user.id),
+    )
+
+
+async def test_a_panel_still_counts_as_posted_when_recording_it_fails() -> None:
+    bot = _bot()
+    bot.api_client.list_ticket_categories.return_value = TicketCategoriesResult(
+        ok=True, categories=[TicketCategoryData(id="1", name="Billing", discord_category_channel_id="10")]
+    )
+    bot.api_client.record_ticket_panel = AsyncMock(return_value=False)
+    cog = TicketsCog(bot)
+    interaction = _interaction()
+    with patch("discord_bot.cogs.tickets.has_manage_guild_permission", return_value=True):
+        await cog.ticket_panel_post.callback(cog, interaction)
     assert interaction.followup.send.call_args.args[0] == "Panel posted."
 
 

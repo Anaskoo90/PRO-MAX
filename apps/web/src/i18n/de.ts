@@ -509,7 +509,7 @@ export const DE: Record<string, string> = {
   "Choose the Discord category for ticket channels and the role that answers them.": "Wählen Sie die Discord-Kategorie für Ticketkanäle und die Rolle, die sie beantwortet.",
   "Set up categories": "Kategorien einrichten",
   "Publish the ticket panel": "Ticket-Panel veröffentlichen",
-  "In the channel where customers ask for help, type the command below. This step is confirmed when the first ticket arrives through it.": "Geben Sie im Kanal, in dem Kunden um Hilfe bitten, den folgenden Befehl ein. Dieser Schritt gilt als erledigt, sobald das erste Ticket darüber eingeht.",
+  "In the channel where customers ask for help, type the command below. This step is done as soon as the bot has posted the panel.": "Geben Sie im Kanal, in dem Kunden um Hilfe bitten, den folgenden Befehl ein. Dieser Schritt ist erledigt, sobald der Bot das Panel gepostet hat.",
   "First:": "Zuerst:",
   "Ask an owner or admin": "Fragen Sie einen Inhaber oder Admin",
   "Couldn't check this step": "Dieser Schritt konnte nicht geprüft werden",

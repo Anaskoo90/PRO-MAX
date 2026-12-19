@@ -373,6 +373,20 @@ class CommissionApprovalOrmModel(TicketSystemBase):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class TicketPanelOrmModel(TicketSystemBase):
+    """A ticket panel the bot posted (/ticket-panel-post): where customers open tickets."""
+
+    __tablename__ = "ticket_panels"
+    __table_args__ = (Index("ix_ticket_panels_org", "org_id", "posted_at"), {"schema": "ticket_system"})
+
+    discord_message_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    discord_guild_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    discord_channel_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    posted_by_discord_user_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class BotHeartbeatOrmModel(TicketSystemBase):
     """When the Discord bot last asked the API for work for a server (it does every few seconds)."""
 
