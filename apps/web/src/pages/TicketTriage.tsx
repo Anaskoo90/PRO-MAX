@@ -10,6 +10,7 @@ import { api } from "../api/apiClient";
 import { PriorityBadge } from "../components/PriorityBadge";
 import { PRIORITY_LABELS } from "../components/priorityLabels";
 import { T, dateLocale, tr } from "../i18n/I18n";
+import styles from "./TicketForms.module.css";
 
 function failure(err: unknown, fallback: string): string {
   return err instanceof ApiRequestError ? err.message : fallback;
@@ -97,7 +98,7 @@ export function EscalationPanel({
 
   if (ticket.escalated_to_user_id) {
     return (
-      <section aria-label={tr("Escalation")}>
+      <section className={styles.panel} aria-label={tr("Escalation")}>
         <h2><T>Escalation</T></h2>
         <p>
           <strong>{name(ticket.escalated_by_user_id)}</strong> <T>escalated this to</T>{" "}
@@ -122,21 +123,23 @@ export function EscalationPanel({
     void run(() => api.ticketDetail.escalate(orgId, ticket.id, to, reason.trim()), "Couldn't escalate this ticket.");
   }
   return (
-    <form onSubmit={submit} aria-label={tr("Escalate this ticket")}>
+    <form className={styles.form} onSubmit={submit} aria-label={tr("Escalate this ticket")}>
       <h2><T>Escalate</T></h2>
-      <label>
-        <T>To</T>
-        <select value={to} onChange={(event) => setTo(event.target.value)} required>
-          <option value="">{tr("Choose a teammate")}</option>
-          {others.map((member) => (
-            <option key={member.id} value={member.id}>{member.display_name || member.email}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        <T>Why</T>
-        <input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required />
-      </label>
+      <div className={styles.row}>
+        <label>
+          <T>To</T>
+          <select value={to} onChange={(event) => setTo(event.target.value)} required>
+            <option value="">{tr("Choose a teammate")}</option>
+            {others.map((member) => (
+              <option key={member.id} value={member.id}>{member.display_name || member.email}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <T>Why</T>
+          <input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required />
+        </label>
+      </div>
       <button type="submit" disabled={busy || !to || !reason.trim()} aria-busy={busy}>
         <T>Escalate</T>
       </button>

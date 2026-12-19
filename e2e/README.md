@@ -5,6 +5,12 @@ and RabbitMQ: sign-up and email verification, Discord linking with a one-time co
 their conversation and attachment (the Discord side through the bot's own HTTP API), category
 management, inviting and onboarding a teammate, cross-organization isolation, and sign-out.
 
+`test_work_journey.py` covers workspaces, projects, boards, tasks, automations and the audit log.
+`test_operations_journey.py` covers the store-operations features: linking a member's Discord
+account, priority and escalation, a website reply delivered by the bot, reopening a closed
+ticket, the activity timeline, a part-paid order, the monthly report, the system status, shift
+auto-assign and the German interface. Set `E2E_SCREENSHOTS=<dir>` to save a screenshot per step.
+
 Run locally with the services up and migrated (see `.github/workflows/e2e.yml` for the exact
 environment):
 
