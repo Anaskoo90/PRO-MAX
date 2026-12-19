@@ -179,8 +179,11 @@ export function TicketDetailPage() {
     setBusy(true);
     setActionError(null);
     try {
+      const wasClosed = ticket?.status === "closed";
       const updated = await api.ticketDetail[action](orgId, ticketId);
       setTicket(updated);
+      // A reopened closed ticket gets a notice for its Discord channel: show it and its status.
+      if (wasClosed) setMessages(await api.ticketDetail.listAllMessages(orgId, ticketId));
     } catch (err: unknown) {
       setActionError(err instanceof ApiRequestError ? err.message : "Could not update this ticket.");
     } finally {
@@ -266,7 +269,7 @@ export function TicketDetailPage() {
                     <T>Mark resolved</T>
                   </button>
                 )}
-                {ticket.status === "resolved" && (
+                {(ticket.status === "resolved" || ticket.status === "closed") && (
                   <button type="button" aria-busy={busy} disabled={busy}
                     style={{ marginInlineStart: "0.75rem" }} onClick={() => void runAction("reopen")}>
                     <T>Reopen</T>

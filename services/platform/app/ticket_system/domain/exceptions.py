@@ -115,3 +115,11 @@ class InvalidEscalationError(BusinessRuleViolationError):
 class EscalationTargetNotMemberError(BusinessRuleViolationError):
     def __init__(self) -> None:
         super().__init__("escalation_target_not_member", "Escalate to an active member of your organization")
+
+
+class TicketChannelTakenError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__(
+            "ticket_channel_taken",
+            "This ticket's Discord channel now belongs to a newer ticket, so it can't be reopened",
+        )

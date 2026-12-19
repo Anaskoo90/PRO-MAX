@@ -24,13 +24,17 @@ from app.ticket_system.application.authorization_helpers import TicketAuthorizat
 from app.ticket_system.application.dtos import TicketDTO
 from app.ticket_system.application.ports import GuildResolverPort, OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
-from app.ticket_system.domain.entities import Ticket
+from app.ticket_system.domain.entities import Ticket, TicketMessage, TicketStatus
 from app.ticket_system.domain.exceptions import (
     GuildNotLinkedForTicketsError,
+    TicketChannelTakenError,
     TicketCategoryNotFoundError,
     TicketNotFoundError,
 )
 from app.ticket_system.domain.value_objects import TicketActor
+
+
+REOPENED_NOTICE = "↩️ This ticket was reopened. You can reply here again."
 
 
 def _to_dto(ticket: Ticket) -> TicketDTO:
@@ -385,13 +389,29 @@ class TicketLifecycleService:
                 raise TicketNotFoundError(ticket_id)
             if org_id is None:
                 await self._assert_bot_ticket_still_accessible(ticket)
+            was_closed = ticket.status == TicketStatus.CLOSED
+            if was_closed:
+                # A closed ticket's channel may have been given to a newer ticket since.
+                current = await uow.tickets.get_by_discord_channel_id(ticket.discord_channel_id)
+                if current is not None and current.id != ticket.id:
+                    raise TicketChannelTakenError()
             ticket.reopen()
             await uow.tickets.update(ticket)
+            if was_closed and org_id is not None and actor_user_id is not None:
+                # Reopened on the website: this notice goes to the channel through the bot, which
+                # also renames the channel back and unlocks it when it posts there.
+                await uow.ticket_messages.add(
+                    TicketMessage.create(
+                        org_id=ticket.org_id, ticket_id=ticket.id, author=TicketActor(user_id=actor_user_id),
+                        body=REOPENED_NOTICE, deliver_to_discord=True,
+                    )
+                )
             events = ticket.pull_domain_events()
             await uow.audit_logs.add(
                 TicketAuditLogRecord.create(
                     org_id=ticket.org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="ticket_reopened",
                     actor_user_id=actor_user_id, resource_type="ticket", resource_id=str(ticket.id),
+                    metadata={"was_closed": was_closed},
                 )
             )
             await append_domain_events_to_outbox(uow.outbox, events, org_id=ticket.org_id)

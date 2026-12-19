@@ -119,3 +119,17 @@ async def test_api_client_reply_delivery_calls() -> None:
                                      "/api/v1/discord/reply-deliveries/m1/sent",
                                      "/api/v1/discord/reply-deliveries/m1/failed"]
     assert all(has_secret for _, has_secret in seen)
+
+
+async def test_a_reply_to_a_closed_looking_channel_puts_the_channel_back_first() -> None:
+    api = _api(_delivery("↩️ This ticket was reopened."))
+    channel = _channel(9002)
+    channel.name = "closed-support-mo"
+    channel.edit = AsyncMock()
+    channel.permissions_for = MagicMock(return_value=MagicMock(manage_roles=False))
+    channel.id = 555
+    restored: list[int] = []
+    assert await ReplyDeliverer(api, on_channel_restored=restored.append).deliver_once(_client(channel), GUILDS) == 1
+    channel.edit.assert_awaited_once_with(name="support-mo", reason="GuildDesk ticket reopened")
+    assert restored == [555]
+    api.confirm_reply_delivery.assert_awaited_once_with(message_id="m1", discord_message_id="9002")

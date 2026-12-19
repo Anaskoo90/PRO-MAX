@@ -362,11 +362,15 @@ class Ticket(EventRecordingMixin):
         self.record_event(TicketResolved(aggregate_id=self.id, org_id=self.org_id))
 
     def reopen(self) -> None:
-        """Undo a resolve: back to claimed if someone still holds it, else open."""
-        if self.status != TicketStatus.RESOLVED:
+        """Undo a resolve or a close: back to claimed if someone still holds it, else open.
+        The ticket keeps its Discord channel (the bot renames it back and unlocks it)."""
+        if self.status not in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
             raise InvalidTicketTransitionError(self.status.value, TicketStatus.OPEN.value)
         has_claimant = bool(self.claimed_by_discord_user_id or self.claimed_by_user_id)
         self.status = TicketStatus.CLAIMED if has_claimant else TicketStatus.OPEN
+        self.closed_at = None
+        self.closed_by_discord_user_id = None
+        self.closed_by_user_id = None
         self.resolved_at = None
         self.resolved_by_discord_user_id = None
         self.resolved_by_user_id = None
