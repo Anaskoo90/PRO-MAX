@@ -142,6 +142,8 @@ switch ($Command) {
         # asks you to type RESTORE, saves a backup of the current data, then restores and starts
         # the pilot again (new public address, as on every start).
         if (-not $Rest -or -not $Rest[0]) { Stop-WithError "Usage: .\pilot.ps1 restore backups\guilddesk-<date>.dump" }
+        # An answer piped in (scripts, CI) is read now: the docker commands below would consume it.
+        $piped = if ([Console]::IsInputRedirected) { [Console]::In.ReadLine() } else { $null }
         $source = (Resolve-Path -LiteralPath $Rest[0] -ErrorAction SilentlyContinue)
         if (-not $source) { Stop-WithError "No such file: $($Rest[0])" }
         Invoke-Compose @("cp", "$source", "postgres:/tmp/restore.dump")
@@ -151,9 +153,9 @@ switch ($Command) {
             Write-Host "This replaces ALL the pilot's current data with: $source ($entries entries)." -ForegroundColor Yellow
             $prompt = "Type RESTORE to go ahead (anything else cancels)"
             if ([Console]::IsInputRedirected) {
-                # Read-Host ignores piped input; an answer piped in (scripts, CI) is read here instead.
-                Write-Host "${prompt}: " -NoNewline
-                $answer = [Console]::In.ReadLine()
+                # Read-Host ignores piped input: use the answer read at the start.
+                Write-Host "${prompt}: $piped"
+                $answer = $piped
             }
             else { $answer = Read-Host $prompt }
             if ($answer -cne "RESTORE") { Write-Host "Cancelled. Nothing changed."; exit 1 }
