@@ -145,6 +145,7 @@ export function SignUpPage() {
         </button>
         <p className={styles.hint}>
           <T>Already have an account?</T> <Link to="/login"><T>Sign in</T></Link>
+          {" · "}<Link to="/privacy"><T>What we keep (privacy)</T></Link>
         </p>
       </form>
     </div>

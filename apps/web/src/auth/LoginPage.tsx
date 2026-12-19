@@ -133,6 +133,7 @@ export function LoginPage() {
           <Link to="/verify-email" state={{ orgSlug: orgSlug.trim(), email: email.trim() }}>
             <T>Didn't get the verification email?</T>
           </Link>
+          <Link to="/privacy"><T>Privacy</T></Link>
         </div>
       </form>
     </div>
