@@ -84,6 +84,9 @@ class DiscordIntegrationModule:
         app.dependency_overrides[deps.get_bot_service_secret] = (
             lambda: self._settings.bot_service_secret
         )
+        app.dependency_overrides[deps.get_previous_bot_service_secret] = (
+            lambda: self._settings.previous_bot_service_secret
+        )
 
 
 __all__ = ["DiscordIntegrationModule", "DISCORD_PERMISSION_CATALOG"]

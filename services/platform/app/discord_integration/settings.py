@@ -40,6 +40,13 @@ class DiscordIntegrationSettings(PlatformSettings):
         default=None,
         validation_alias="GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET",
     )
+    # Rotation without downtime: while set, the backend also accepts the previous secret,
+    # so the bot can move to the new one afterwards. Remove it once the bot runs on the new
+    # secret (the API logs `bot_secret_previous_used` each time the old one is presented).
+    discord_bot_service_secret_previous: SecretStr | None = Field(
+        default=None,
+        validation_alias="GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET_PREVIOUS",
+    )
 
     @model_validator(mode="after")
     def _validate_discord_production_constraints(self) -> Self:
@@ -58,6 +65,17 @@ class DiscordIntegrationSettings(PlatformSettings):
         )
         if problems:
             raise ValueError("; ".join(problems))
+        previous = (
+            self.discord_bot_service_secret_previous.get_secret_value()
+            if self.discord_bot_service_secret_previous is not None
+            else None
+        )
+        if previous:
+            problems = generated_secret_problems(
+                "GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET_PREVIOUS", previous
+            )
+            if problems:
+                raise ValueError("; ".join(problems))
         if self.discord_application_id.strip() in {"", "0"}:
             raise ValueError(
                 "discord_application_id must be configured in staging/production"
@@ -69,3 +87,13 @@ class DiscordIntegrationSettings(PlatformSettings):
         if self.discord_bot_service_secret is None:  # unreachable after validation
             raise RuntimeError("discord_bot_service_secret is not configured")
         return self.discord_bot_service_secret.get_secret_value()
+
+    @property
+    def previous_bot_service_secret(self) -> str | None:
+        """The secret being rotated out, or None. Never equal to the current one."""
+        if self.discord_bot_service_secret_previous is None:
+            return None
+        previous = self.discord_bot_service_secret_previous.get_secret_value()
+        if not previous or previous == self.bot_service_secret:
+            return None
+        return previous

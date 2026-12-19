@@ -27,5 +27,10 @@ def get_bot_service_secret() -> str:
     raise NotImplementedError("bot service secret dependency not wired")
 
 
+def get_previous_bot_service_secret() -> str | None:
+    """The secret being rotated out; None (the default) when no rotation is under way."""
+    return None
+
+
 def get_member_link_service() -> MemberLinkService:
     raise NotImplementedError("MemberLinkService dependency not wired")
