@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import Numeric, String, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -898,3 +899,76 @@ class SqlAlchemyOpsRepository:
         )
         return result.rowcount == 1
 
+
+class SqlAlchemyReportQueries:
+    """Aggregates for the monthly report (read-only)."""
+
+    _ACTIVE = ("open", "claimed", "resolved")
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def ticket_totals(self, *, org_id, start, end):
+        from app.ticket_system.application.reports import TicketTotals
+
+        t = TicketOrmModel
+        opened = await self._session.scalar(
+            select(func.count()).where(t.org_id == org_id, t.created_at >= start, t.created_at < end))
+        closed = await self._session.scalar(
+            select(func.count()).where(t.org_id == org_id, t.closed_at >= start, t.closed_at < end))
+        open_now = await self._session.scalar(
+            select(func.count()).where(t.org_id == org_id, t.status.in_(self._ACTIVE)))
+        return TicketTotals(opened=opened or 0, closed=closed or 0, open_now=open_now or 0)
+
+    async def staff_activity(self, *, org_id, start, end):
+        from app.ticket_system.application.reports import StaffActivity
+
+        t = TicketOrmModel
+        people: dict[tuple, dict] = {}
+
+        def entry(discord_id, user_id) -> dict:
+            return people.setdefault((discord_id, user_id), {"discord_user_id": discord_id, "user_id": user_id})
+
+        hours = func.avg(func.extract("epoch", t.closed_at - t.created_at)) / 3600.0
+        rows = await self._session.execute(
+            select(t.closed_by_discord_user_id, t.closed_by_user_id, func.count(), hours)
+            .where(t.org_id == org_id, t.closed_at >= start, t.closed_at < end)
+            .group_by(t.closed_by_discord_user_id, t.closed_by_user_id))
+        for discord_id, user_id, count, avg_hours in rows:
+            e = entry(discord_id, user_id)
+            e["closed"], e["avg_hours_to_close"] = count, (round(float(avg_hours), 1) if avg_hours is not None else None)
+        rows = await self._session.execute(
+            select(t.resolved_by_discord_user_id, t.resolved_by_user_id, func.count())
+            .where(t.org_id == org_id, t.resolved_at >= start, t.resolved_at < end)
+            .group_by(t.resolved_by_discord_user_id, t.resolved_by_user_id))
+        for discord_id, user_id, count in rows:
+            entry(discord_id, user_id)["resolved"] = count
+        rows = await self._session.execute(
+            select(t.claimed_by_discord_user_id, t.claimed_by_user_id, func.count())
+            .where(t.org_id == org_id, t.status.in_(self._ACTIVE),
+                   (t.claimed_by_discord_user_id.is_not(None)) | (t.claimed_by_user_id.is_not(None)))
+            .group_by(t.claimed_by_discord_user_id, t.claimed_by_user_id))
+        for discord_id, user_id, count in rows:
+            entry(discord_id, user_id)["open_now"] = count
+        people.pop((None, None), None)
+        result = [StaffActivity(**fields) for fields in people.values()]
+        return sorted(result, key=lambda s: (-s.closed, -s.resolved, -s.open_now))
+
+    async def revenue(self, *, org_id, start, end):
+        """Payments and refunds recorded in [start, end) (voided ones left out), by currency."""
+        from app.ticket_system.application.reports import RevenueLine
+
+        p = OrderPaymentOrmModel
+        rows = await self._session.execute(
+            select(p.currency, p.kind, func.count(), func.coalesce(func.sum(p.amount), 0))
+            .where(p.org_id == org_id, p.recorded_at >= start, p.recorded_at < end, p.voided_at.is_(None))
+            .group_by(p.currency, p.kind))
+        by_currency: dict[str, dict] = {}
+        for currency, kind, count, total in rows:
+            line = by_currency.setdefault(currency, {"payments": 0, "received": Decimal("0.00"),
+                                                     "refunds": 0, "refunded": Decimal("0.00")})
+            if kind == "payment":
+                line["payments"], line["received"] = count, Decimal(total)
+            else:
+                line["refunds"], line["refunded"] = count, Decimal(total)
+        return [RevenueLine(currency=c, **v) for c, v in sorted(by_currency.items())]

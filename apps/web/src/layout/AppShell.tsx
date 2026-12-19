@@ -30,6 +30,7 @@ const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
       { to: "/roles", label: "Roles" },
       { to: "/schedule", label: "Schedule" },
       { to: "/commissions", label: "Commissions" },
+      { to: "/reports", label: "Reports" },
     ],
   },
   { label: "Work", items: [{ to: "/work", label: "Work" }] },
