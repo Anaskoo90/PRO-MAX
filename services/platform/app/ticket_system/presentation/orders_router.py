@@ -16,7 +16,7 @@ from app.platform_core.api.versioning import versioned_router
 from app.platform_core.errors.api_exceptions import ForbiddenError
 from app.platform_core.security.token import TokenClaims
 from app.platform_core.shared_kernel.dtos import PagedResult
-from app.ticket_system.application.orders import OrderDTO, OrderService
+from app.ticket_system.application.orders import OrderDTO, OrderPaymentDTO, OrderService
 from app.ticket_system.presentation import deps
 
 router = versioned_router(version="v1", tags=["orders"])
@@ -62,6 +62,44 @@ class OrderResponse(BaseModel):
     commission_user_id: UUID | None = None
     commission_amount: str | None = None
     commission_currency: str | None = None
+    amount_paid: str = "0.00"  # received so far, after refunds
+
+
+class RecordPaymentRequest(BaseModel):
+    kind: str = "payment"  # "payment" or "refund"
+    amount: Decimal = Field(ge=0, le=Decimal("99999999.99"))
+    method: str = "other"  # cash, bank_transfer, card, wallet, paypal, crypto, other
+    reference: str | None = Field(default=None, max_length=120)
+
+
+class OrderPaymentResponse(BaseModel):
+    id: UUID
+    order_id: UUID
+    kind: str
+    amount: str
+    currency: str
+    method: str
+    reference: str | None
+    recorded_by_user_id: UUID
+    recorded_at: datetime
+    commission_amount: str | None
+    commission_currency: str | None
+    voided_at: datetime | None
+
+
+class PaymentResultResponse(BaseModel):
+    order: OrderResponse
+    payment: OrderPaymentResponse
+
+
+def _payment_response(dto: OrderPaymentDTO) -> OrderPaymentResponse:
+    return OrderPaymentResponse(
+        id=dto.id, order_id=dto.order_id, kind=dto.kind, amount=f"{dto.amount:.2f}", currency=dto.currency,
+        method=dto.method, reference=dto.reference, recorded_by_user_id=dto.recorded_by_user_id,
+        recorded_at=dto.recorded_at,
+        commission_amount=f"{dto.commission_amount:.2f}" if dto.commission_amount is not None else None,
+        commission_currency=dto.commission_currency, voided_at=dto.voided_at,
+    )
 
 
 def _to_response(dto: OrderDTO) -> OrderResponse:
@@ -73,7 +111,7 @@ def _to_response(dto: OrderDTO) -> OrderResponse:
         created_at=dto.created_at, updated_at=dto.updated_at, paid_at=dto.paid_at,
         commission_user_id=dto.commission_user_id,
         commission_amount=f"{dto.commission_amount:.2f}" if dto.commission_amount is not None else None,
-        commission_currency=dto.commission_currency,
+        commission_currency=dto.commission_currency, amount_paid=f"{dto.amount_paid:.2f}",
     )
 
 
@@ -147,3 +185,52 @@ async def update_order(
         **optional,
     )
     return DataResponse(data=_to_response(order))
+
+
+# --- Payments ledger -------------------------------------------------------------------
+
+
+@router.get("/organizations/{org_id}/orders/{order_id}/payments", response_model=DataResponse[list[OrderPaymentResponse]])
+async def list_order_payments(
+    org_id: str, order_id: str, claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: OrderService = Depends(deps.get_order_service),
+) -> DataResponse[list[OrderPaymentResponse]]:
+    """Every payment and refund recorded for the order, voided ones included, oldest first."""
+    entries = await service.list_payments(
+        org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id, order_id=path_uuid(order_id)
+    )
+    return DataResponse(data=[_payment_response(e) for e in entries])
+
+
+@router.post(
+    "/organizations/{org_id}/orders/{order_id}/payments", response_model=DataResponse[PaymentResultResponse],
+    status_code=201,
+)
+async def record_order_payment(
+    org_id: str, order_id: str, request: RecordPaymentRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: OrderService = Depends(deps.get_order_service),
+) -> DataResponse[PaymentResultResponse]:
+    """Record money received (a payment) or given back (a refund). GuildDesk moves no money."""
+    order, entry = await service.record_payment(
+        org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id, order_id=path_uuid(order_id),
+        kind=request.kind, amount=request.amount, method=request.method, reference=request.reference,
+    )
+    return DataResponse(data=PaymentResultResponse(order=_to_response(order), payment=_payment_response(entry)))
+
+
+@router.post(
+    "/organizations/{org_id}/orders/{order_id}/payments/{payment_id}/void",
+    response_model=DataResponse[PaymentResultResponse],
+)
+async def void_order_payment(
+    org_id: str, order_id: str, payment_id: str, claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: OrderService = Depends(deps.get_order_service),
+) -> DataResponse[PaymentResultResponse]:
+    """Cancel an entry recorded by mistake. It stays in the list, marked void."""
+    order, entry = await service.void_payment(
+        org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id, order_id=path_uuid(order_id),
+        payment_id=path_uuid(payment_id),
+    )
+    return DataResponse(data=PaymentResultResponse(order=_to_response(order), payment=_payment_response(entry)))
+

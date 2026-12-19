@@ -1,13 +1,25 @@
 """Orders: what a store sold, usually tied to the ticket where the customer asked for it.
 
-An order records the product or service, its price and currency, the payment status
+An order records the product or service, its price and currency, the payments made for it
 (recorded only: GuildDesk never takes or moves money), the fulfilment status, who on the
 team handles it, and internal notes. Numbered per organization (#1, #2, ...).
 
+Payments are a ledger: each payment or refund is recorded with its amount, method and an
+optional reference (a transfer number, say), and is never edited; a mistaken one is voided.
+The order's payment status follows from the ledger:
+- pending: nothing paid (or everything voided);
+- partially_paid: some, not all, of the price is paid (after refunds);
+- received: the price is paid in full;
+- refunded: payments were made and all of it was refunded.
+A payment can't exceed what is left to pay, nor a refund what was paid.
+
+Commission (see domain/commissions.py) is earned as the money comes in: the handler at the
+first payment earns it, with their rule as it was then (a snapshot), in proportion to the
+part of the price paid so far. Each ledger entry carries the commission it added (a payment)
+or took back (a refund, negative), so a refund is deducted in the month it happens.
+
 Rules:
 - amount: 0 to 99,999,999.99, two decimals; currency: three letters (ISO 4217 style);
-- payment: pending -> received -> refunded; "refunded" only after "received"; any other
-  change is allowed (e.g. a mistaken "received" back to "pending");
 - fulfilment: new, in_progress, delivered, cancelled; free to change.
 """
 
@@ -31,8 +43,28 @@ _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
 class PaymentStatus(StrEnum):
     PENDING = "pending"
+    PARTIALLY_PAID = "partially_paid"
     RECEIVED = "received"
     REFUNDED = "refunded"
+
+
+class PaymentKind(StrEnum):
+    PAYMENT = "payment"
+    REFUND = "refund"
+
+
+class PaymentMethod(StrEnum):
+    CASH = "cash"
+    BANK_TRANSFER = "bank_transfer"
+    CARD = "card"
+    WALLET = "wallet"  # mobile wallets: Vodafone Cash, InstaPay, ...
+    PAYPAL = "paypal"
+    CRYPTO = "crypto"
+    OTHER = "other"
+
+
+MAX_REFERENCE = 120
+_CENT = Decimal("0.01")
 
 
 class FulfillmentStatus(StrEnum):
@@ -45,6 +77,11 @@ class FulfillmentStatus(StrEnum):
 class OrderNotFoundError(EntityNotFoundError):
     def __init__(self, order_id: object) -> None:
         super().__init__("Order", order_id)
+
+
+class OrderPaymentNotFoundError(EntityNotFoundError):
+    def __init__(self, payment_id: object) -> None:
+        super().__init__("OrderPayment", payment_id)
 
 
 class InvalidOrderError(BusinessRuleViolationError):
@@ -108,6 +145,10 @@ class Order:
     commission_user_id: UserId | None = None
     commission_amount: Decimal | None = None
     commission_currency: str | None = None
+    amount_paid: Decimal = Decimal("0.00")
+    # The earner's rule when the first payment came in (kind "percent" or "fixed", its value).
+    commission_rule_kind: str | None = None
+    commission_rule_value: Decimal | None = None
     changes: list[str] = field(default_factory=list, repr=False)
 
     @classmethod
@@ -148,32 +189,67 @@ class Order:
                 self.currency = code
                 self._changed("currency")
 
-    def set_payment_status(self, status: str) -> None:
-        try:
-            target = PaymentStatus(status)
-        except ValueError as exc:
-            raise InvalidOrderError("Payment status must be pending, received or refunded") from exc
-        if target == self.payment_status:
-            return
-        if target == PaymentStatus.REFUNDED and self.payment_status != PaymentStatus.RECEIVED:
-            raise InvalidOrderError("Only a received payment can be marked as refunded")
-        previous = self.payment_status
-        self.payment_status = target
-        if target == PaymentStatus.RECEIVED and previous == PaymentStatus.PENDING:
-            self.paid_at = utcnow()
-        elif target == PaymentStatus.PENDING:
-            self.paid_at = None
-            self.clear_commission()
-        self._changed("payment_status")
+    @property
+    def outstanding(self) -> Decimal:
+        return max(self.amount - self.amount_paid, Decimal("0.00"))
 
-    def record_commission(self, *, user_id: UserId, amount: Decimal, currency: str) -> None:
-        """Snapshot of the handler's commission when the payment is received."""
-        self.commission_user_id, self.commission_amount, self.commission_currency = user_id, amount, currency
+    def start_commission(self, *, user_id: UserId, kind: str, value: Decimal, currency: str) -> None:
+        """Snapshot the earner and their rule (done once, at the first payment)."""
+        self.commission_user_id = user_id
+        self.commission_rule_kind, self.commission_rule_value = kind, value
+        self.commission_currency = currency
+        self.commission_amount = Decimal("0.00")
         self._changed("commission")
 
-    def clear_commission(self) -> None:
-        if self.commission_user_id is not None:
+    def commission_due(self, *, paid: Decimal, any_payment: bool) -> Decimal:
+        """The commission earned once `paid` of the price is in (capped at the full price)."""
+        if self.commission_rule_kind is None or self.commission_rule_value is None or not any_payment:
+            return Decimal("0.00")
+        share = Decimal(1) if self.amount == 0 else min(max(paid, Decimal(0)), self.amount) / self.amount
+        if self.commission_rule_kind == "percent":
+            full = self.amount * self.commission_rule_value / Decimal(100)
+        else:
+            full = self.commission_rule_value
+        return (full * share).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+    def check_entry(self, *, kind: PaymentKind, amount: Decimal) -> None:
+        if kind == PaymentKind.PAYMENT:
+            if amount > self.outstanding:
+                raise InvalidOrderError(
+                    f"That's more than what's left to pay ({self.outstanding:.2f} {self.currency})"
+                )
+            if amount == 0 and not (self.amount == 0 and self.amount_paid == 0):
+                raise InvalidOrderError("A payment must be more than 0")
+        else:
+            if amount <= 0:
+                raise InvalidOrderError("A refund must be more than 0")
+            if amount > self.amount_paid:
+                raise InvalidOrderError(f"You can refund at most what was paid ({self.amount_paid:.2f} {self.currency})")
+
+    def settle(self, *, paid: Decimal, any_refund: bool, any_payment: bool) -> None:
+        """Bring the payment status, paid amount and paid date in line with the ledger."""
+        if not any_payment:
+            status = PaymentStatus.PENDING
+        elif paid <= 0 and any_refund:
+            status = PaymentStatus.REFUNDED
+        elif paid >= self.amount:
+            status = PaymentStatus.RECEIVED  # includes a 0-price order with its 0 payment
+        else:
+            status = PaymentStatus.PARTIALLY_PAID
+        if paid != self.amount_paid:
+            self.amount_paid = paid
+            self._changed("amount_paid")
+        if status != self.payment_status:
+            self.payment_status = status
+            self._changed("payment_status")
+        if status == PaymentStatus.RECEIVED and self.paid_at is None:
+            self.paid_at = utcnow()
+        elif status not in (PaymentStatus.RECEIVED, PaymentStatus.REFUNDED):
+            self.paid_at = None
+        if not any_payment and self.commission_user_id is not None:
+            # Nothing paid any more (all voided): as if the order had never been paid.
             self.commission_user_id = self.commission_amount = self.commission_currency = None
+            self.commission_rule_kind = self.commission_rule_value = None
             self._changed("commission")
 
     def set_fulfillment_status(self, status: str) -> None:
@@ -201,3 +277,69 @@ class Order:
             self.ticket_id = ticket_id
             self.customer_discord_user_id = customer_discord_user_id
             self._changed("ticket_id")
+
+
+def clean_reference(reference: str | None) -> str | None:
+    text = (reference or "").strip()
+    if len(text) > MAX_REFERENCE:
+        raise InvalidOrderError(f"The reference can have at most {MAX_REFERENCE} characters")
+    return text or None
+
+
+@dataclass
+class OrderPayment:
+    """One payment or refund recorded for an order. Never edited; voided if it was a mistake."""
+
+    id: EntityId
+    org_id: OrgId
+    order_id: EntityId
+    kind: PaymentKind
+    amount: Decimal
+    currency: str
+    method: PaymentMethod
+    reference: str | None
+    recorded_by_user_id: UserId
+    recorded_at: datetime
+    commission_user_id: UserId | None = None
+    commission_amount: Decimal | None = None  # added (payment) or taken back (refund, negative)
+    commission_currency: str | None = None
+    voided_at: datetime | None = None
+    voided_by_user_id: UserId | None = None
+
+    @classmethod
+    def create(
+        cls, *, order: Order, kind: str, amount: Decimal | str, method: str, reference: str | None,
+        recorded_by_user_id: UserId,
+    ) -> "OrderPayment":
+        try:
+            entry_kind = PaymentKind(kind)
+        except ValueError as exc:
+            raise InvalidOrderError("Record a payment or a refund") from exc
+        try:
+            entry_method = PaymentMethod(method)
+        except ValueError as exc:
+            raise InvalidOrderError(
+                "The method must be cash, bank_transfer, card, wallet, paypal, crypto or other"
+            ) from exc
+        value = clean_amount(amount)
+        order.check_entry(kind=entry_kind, amount=value)
+        return cls(
+            id=EntityId(new_uuid7()), org_id=order.org_id, order_id=order.id, kind=entry_kind, amount=value,
+            currency=order.currency, method=entry_method, reference=clean_reference(reference),
+            recorded_by_user_id=recorded_by_user_id, recorded_at=utcnow(),
+        )
+
+    @property
+    def signed(self) -> Decimal:
+        return self.amount if self.kind == PaymentKind.PAYMENT else -self.amount
+
+
+def ledger_totals(entries: list[OrderPayment]) -> tuple[Decimal, bool, bool]:
+    """(net paid, any refund, any payment) over the entries that aren't voided."""
+    active = [e for e in entries if e.voided_at is None]
+    paid = sum((e.signed for e in active), Decimal("0.00"))
+    return (
+        paid.quantize(_CENT),
+        any(e.kind == PaymentKind.REFUND for e in active),
+        any(e.kind == PaymentKind.PAYMENT for e in active),
+    )

@@ -194,8 +194,12 @@ export interface CommissionLine {
   currency: string;
   commission_amount: string;
   commission_currency: string;
+  /** When this payment or refund was recorded. */
   paid_at: string;
+  /** This line is a refund: its commission is negative. */
   refunded: boolean;
+  method?: string | null;
+  order_amount?: string | null;
 }
 
 export interface CommissionStatement {
@@ -240,7 +244,8 @@ export interface Order {
   title: string;
   amount: string;
   currency: string;
-  payment_status: "pending" | "received" | "refunded";
+  /** Follows the payments ledger; "partially_paid" when part of the price is in. */
+  payment_status: "pending" | "partially_paid" | "received" | "refunded";
   fulfillment_status: "new" | "in_progress" | "delivered" | "cancelled";
   assignee_user_id: string | null;
   notes: string;
@@ -251,6 +256,36 @@ export interface Order {
   commission_user_id?: string | null;
   commission_amount?: string | null;
   commission_currency?: string | null;
+  /** Received so far, after refunds. */
+  amount_paid?: string;
+}
+
+export type PaymentKind = "payment" | "refund";
+export const PAYMENT_METHODS = ["cash", "bank_transfer", "card", "wallet", "paypal", "crypto", "other"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** One payment or refund recorded for an order (never edited; voided if it was a mistake). */
+export interface OrderPayment {
+  id: string;
+  order_id: string;
+  kind: PaymentKind;
+  amount: string;
+  currency: string;
+  method: PaymentMethod;
+  reference: string | null;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  /** Commission this entry added (or, negative, took back). */
+  commission_amount: string | null;
+  commission_currency: string | null;
+  voided_at: string | null;
+}
+
+export interface OrderPaymentInput {
+  kind: PaymentKind;
+  amount: string;
+  method: PaymentMethod;
+  reference?: string | null;
 }
 
 export interface OrderInput {
@@ -579,6 +614,22 @@ export function createWorkApi(client: ApiClient) {
       data(client.get<DataResponse<Order>>(`${v1}/organizations/${orgId}/orders/${orderId}`)),
     updateOrder: (orgId: string, orderId: string, patch: OrderPatch) =>
       data(client.patch<DataResponse<Order>>(`${v1}/organizations/${orgId}/orders/${orderId}`, patch)),
+    listOrderPayments: (orgId: string, orderId: string) =>
+      data(client.get<DataResponse<OrderPayment[]>>(`${v1}/organizations/${orgId}/orders/${orderId}/payments`)),
+    recordOrderPayment: (orgId: string, orderId: string, input: OrderPaymentInput) =>
+      data(
+        client.post<DataResponse<{ order: Order; payment: OrderPayment }>>(
+          `${v1}/organizations/${orgId}/orders/${orderId}/payments`,
+          input,
+        ),
+      ),
+    voidOrderPayment: (orgId: string, orderId: string, paymentId: string) =>
+      data(
+        client.post<DataResponse<{ order: Order; payment: OrderPayment }>>(
+          `${v1}/organizations/${orgId}/orders/${orderId}/payments/${paymentId}/void`,
+          {},
+        ),
+      ),
 
     // Comments
     listComments: (taskId: string) => data(client.get<DataResponse<TaskComment[]>>(`${v1}/tasks/${taskId}/comments`)),

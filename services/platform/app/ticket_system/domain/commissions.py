@@ -1,12 +1,13 @@
 """Staff commissions: recorded and calculated only. GuildDesk never pays anyone.
 
 Each staff member can have one rule: a percentage of each order's price, or a fixed
-amount per order (in the rule's currency). When an order's payment becomes "received",
-the commission of the person handling it is calculated with their rule *at that moment*
-and stored on the order (a snapshot: a later rule change does not rewrite history). A
-payment set back to "pending" clears it; a refund keeps it on record but takes it out of
-the totals. A month's statement per person can be approved by a manager; the approval
-stores the totals it approved, so later changes are visible.
+amount per order (in the rule's currency). The person handling an order when its first
+payment is recorded earns its commission, with their rule *at that moment* (a snapshot: a
+later rule change does not rewrite history). It is earned as the money comes in: after
+paying 40% of the price, 40% of the commission. Each payment records what it added and
+each refund what it took back, so a month's statement counts the payments and refunds of
+that month. A voided entry no longer counts. A month's statement per person can be approved
+by a manager; the approval stores the totals it approved, so later changes are visible.
 """
 
 from __future__ import annotations

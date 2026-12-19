@@ -263,7 +263,9 @@ class OrderOrmModel(TicketSystemBase):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("org_id", "order_number", name="uq_orders_org_id_order_number"),
-        CheckConstraint("payment_status IN ('pending','received','refunded')", name="ck_orders_payment_status"),
+        CheckConstraint(
+            "payment_status IN ('pending','partially_paid','received','refunded')", name="ck_orders_payment_status"
+        ),
         CheckConstraint(
             "fulfillment_status IN ('new','in_progress','delivered','cancelled')", name="ck_orders_fulfillment_status"
         ),
@@ -295,6 +297,44 @@ class OrderOrmModel(TicketSystemBase):
     commission_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     commission_amount = mapped_column(Numeric(12, 2), nullable=True)
     commission_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    amount_paid = mapped_column(Numeric(12, 2), nullable=False, default=0, server_default=text("0"))
+    commission_rule_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    commission_rule_value = mapped_column(Numeric(12, 2), nullable=True)
+
+
+class OrderPaymentOrmModel(TicketSystemBase):
+    """The payments ledger: one row per payment or refund, never edited (voided instead)."""
+
+    __tablename__ = "order_payments"
+    __table_args__ = (
+        CheckConstraint("kind IN ('payment','refund')", name="ck_order_payments_kind"),
+        CheckConstraint(
+            "method IN ('cash','bank_transfer','card','wallet','paypal','crypto','other')",
+            name="ck_order_payments_method",
+        ),
+        CheckConstraint("amount >= 0", name="ck_order_payments_amount"),
+        Index("ix_order_payments_order", "order_id", "recorded_at"),
+        Index("ix_order_payments_org_recorded", "org_id", "recorded_at"),
+        {"schema": "ticket_system"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ticket_system.orders.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    method: Mapped[str] = mapped_column(String(16), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    recorded_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    commission_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    commission_amount = mapped_column(Numeric(12, 2), nullable=True)
+    commission_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
 
 class CommissionRuleOrmModel(TicketSystemBase):

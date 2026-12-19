@@ -17,7 +17,17 @@ from app.ticket_system.application.authorization_helpers import TicketAuthorizat
 from app.ticket_system.application.ports import OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
 from app.ticket_system.domain.exceptions import TicketNotFoundError
-from app.ticket_system.domain.orders import InvalidOrderError, Order, OrderNotFoundError
+from app.platform_core.shared_kernel.utils import utcnow
+from app.ticket_system.domain.orders import (
+    InvalidOrderError,
+    Order,
+    OrderNotFoundError,
+    OrderPayment,
+    OrderPaymentNotFoundError,
+    PaymentKind,
+    PaymentStatus,
+    ledger_totals,
+)
 
 _UNSET = object()
 
@@ -42,6 +52,32 @@ class OrderDTO:
     commission_user_id: UUID | None = None
     commission_amount: Decimal | None = None
     commission_currency: str | None = None
+    amount_paid: Decimal = Decimal("0.00")
+
+
+@dataclass(frozen=True, slots=True)
+class OrderPaymentDTO:
+    id: UUID
+    order_id: UUID
+    kind: str
+    amount: Decimal
+    currency: str
+    method: str
+    reference: str | None
+    recorded_by_user_id: UUID
+    recorded_at: datetime
+    commission_amount: Decimal | None
+    commission_currency: str | None
+    voided_at: datetime | None
+
+
+def _payment_dto(entry: OrderPayment) -> OrderPaymentDTO:
+    return OrderPaymentDTO(
+        id=entry.id, order_id=entry.order_id, kind=entry.kind.value, amount=entry.amount, currency=entry.currency,
+        method=entry.method.value, reference=entry.reference, recorded_by_user_id=entry.recorded_by_user_id,
+        recorded_at=entry.recorded_at, commission_amount=entry.commission_amount,
+        commission_currency=entry.commission_currency, voided_at=entry.voided_at,
+    )
 
 
 def _to_dto(order: Order) -> OrderDTO:
@@ -53,6 +89,7 @@ def _to_dto(order: Order) -> OrderDTO:
         notes=order.notes, created_by_user_id=order.created_by_user_id, created_at=order.created_at,
         updated_at=order.updated_at, paid_at=order.paid_at, commission_user_id=order.commission_user_id,
         commission_amount=order.commission_amount, commission_currency=order.commission_currency,
+        amount_paid=order.amount_paid,
     )
 
 
@@ -146,9 +183,17 @@ class OrderService:
             order.changes.clear()  # count only this request's changes
             if title is not None:
                 order.rename(title)
+            entries = await uow.order_payments.list_for_order(order.id)
+            if currency is not None and currency.strip().upper() != order.currency and any(
+                e.voided_at is None for e in entries
+            ):
+                raise InvalidOrderError("Payments are recorded in this currency: void them to change it")
             order.set_price(amount=amount, currency=currency)
+            if "amount" in order.changes:
+                paid, any_refund, any_payment = ledger_totals(entries)
+                order.settle(paid=paid, any_refund=any_refund, any_payment=any_payment)
             if payment_status is not None:
-                order.set_payment_status(payment_status)
+                await self._apply_status(uow, order, entries, payment_status, actor_user_id)
             if fulfillment_status is not None:
                 order.set_fulfillment_status(fulfillment_status)
             if notes is not None:
@@ -158,15 +203,6 @@ class OrderService:
             if ticket_id is not _UNSET:
                 customer = await self._ticket_customer(uow, org_id=org_id, ticket_id=ticket_id)  # type: ignore[arg-type]
                 order.link_ticket(ticket_id, customer)  # type: ignore[arg-type]
-            if (
-                "payment_status" in order.changes and order.payment_status.value == "received"
-                and order.commission_user_id is None and order.assignee_user_id is not None
-            ):
-                # Snapshot the handler's commission with their rule as it is now.
-                rule = await uow.commissions.get_rule(org_id, order.assignee_user_id)
-                if rule is not None:
-                    amount, currency = rule.commission_for(amount=order.amount, currency=order.currency)
-                    order.record_commission(user_id=order.assignee_user_id, amount=amount, currency=currency)
             if order.changes:
                 await uow.orders.update(order)
                 await uow.audit_logs.add(
@@ -182,3 +218,145 @@ class OrderService:
                 )
                 await uow.commit()
             return _to_dto(order)
+
+    # --- Payments ledger ---------------------------------------------------------------
+
+    async def list_payments(self, *, org_id: OrgId, actor_user_id: UserId, order_id: UUID) -> list[OrderPaymentDTO]:
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")
+        async with self._uow_factory() as uow:
+            order = await self._get(uow, org_id=org_id, order_id=order_id)
+            return [_payment_dto(e) for e in await uow.order_payments.list_for_order(order.id)]
+
+    async def record_payment(
+        self, *, org_id: OrgId, actor_user_id: UserId, order_id: UUID, kind: str, amount: Decimal | str,
+        method: str, reference: str | None = None,
+    ) -> tuple[OrderDTO, OrderPaymentDTO]:
+        """Record money received for the order (kind "payment") or given back ("refund")."""
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="update")
+        async with self._uow_factory() as uow:
+            order = await self._get(uow, org_id=org_id, order_id=order_id)
+            order.changes.clear()
+            entries = await uow.order_payments.list_for_order(order.id)
+            entry = await self._record(
+                uow, order, entries, kind=kind, amount=amount, method=method, reference=reference,
+                actor_user_id=actor_user_id,
+            )
+            await self._save(uow, order, actor_user_id)
+            await uow.commit()
+            return _to_dto(order), _payment_dto(entry)
+
+    async def void_payment(
+        self, *, org_id: OrgId, actor_user_id: UserId, order_id: UUID, payment_id: UUID,
+    ) -> tuple[OrderDTO, OrderPaymentDTO]:
+        """Cancel a payment or refund recorded by mistake (it stays on record, marked void)."""
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="update")
+        async with self._uow_factory() as uow:
+            order = await self._get(uow, org_id=org_id, order_id=order_id)
+            order.changes.clear()
+            entries = await uow.order_payments.list_for_order(order.id)
+            entry = next((e for e in entries if e.id == payment_id), None)
+            if entry is None:
+                raise OrderPaymentNotFoundError(payment_id)
+            if entry.voided_at is not None:
+                raise InvalidOrderError("This entry is already void")
+            await self._void(uow, order, entries, entry, actor_user_id)
+            await self._save(uow, order, actor_user_id)
+            await uow.commit()
+            return _to_dto(order), _payment_dto(entry)
+
+    async def _get(self, uow, *, org_id: OrgId, order_id: UUID) -> Order:
+        order = await uow.orders.get_by_id(order_id)
+        if order is None or order.org_id != org_id:
+            raise OrderNotFoundError(order_id)
+        return order
+
+    async def _record(
+        self, uow, order: Order, entries: list[OrderPayment], *, kind: str, amount, method: str,
+        reference: str | None, actor_user_id: UserId,
+    ) -> OrderPayment:
+        entry = OrderPayment.create(
+            order=order, kind=kind, amount=amount, method=method, reference=reference,
+            recorded_by_user_id=actor_user_id,
+        )
+        if entry.kind == PaymentKind.PAYMENT and order.commission_user_id is None and order.assignee_user_id:
+            # The handler at the first payment earns the commission, with their rule as it is now.
+            rule = await uow.commissions.get_rule(order.org_id, order.assignee_user_id)
+            if rule is not None:
+                order.start_commission(
+                    user_id=order.assignee_user_id, kind=rule.kind.value, value=rule.value,
+                    currency=rule.currency or order.currency,
+                )
+        entries.append(entry)
+        paid, any_refund, any_payment = ledger_totals(entries)
+        if order.commission_user_id is not None:
+            due = order.commission_due(paid=paid, any_payment=any_payment)
+            entry.commission_user_id = order.commission_user_id
+            entry.commission_amount = due - (order.commission_amount or Decimal("0.00"))
+            entry.commission_currency = order.commission_currency
+            order.commission_amount = due
+        order.settle(paid=paid, any_refund=any_refund, any_payment=any_payment)
+        await uow.order_payments.add(entry)
+        await uow.audit_logs.add(
+            TicketAuditLogRecord.create(
+                org_id=order.org_id, category=TicketAuditEventCategory.TICKET_CHANGE,
+                action="order_payment_recorded" if entry.kind == PaymentKind.PAYMENT else "order_refund_recorded",
+                actor_user_id=actor_user_id, resource_type="order", resource_id=str(order.id),
+                metadata={
+                    "order_number": order.order_number, "amount": f"{entry.amount:.2f}", "currency": entry.currency,
+                    "method": entry.method.value, "payment_status": order.payment_status.value,
+                },
+            )
+        )
+        return entry
+
+    async def _void(self, uow, order: Order, entries: list[OrderPayment], entry: OrderPayment, actor_user_id) -> None:
+        entry.voided_at, entry.voided_by_user_id = utcnow(), actor_user_id
+        paid, any_refund, any_payment = ledger_totals(entries)
+        if paid < 0:
+            entry.voided_at = entry.voided_by_user_id = None
+            raise InvalidOrderError("Refunds would be more than the payments left: void the refund first")
+        if order.commission_user_id is not None:
+            order.commission_amount = sum(
+                (e.commission_amount or Decimal("0.00") for e in entries if e.voided_at is None), Decimal("0.00")
+            )
+            order._changed("commission")
+        order.settle(paid=paid, any_refund=any_refund, any_payment=any_payment)
+        await uow.order_payments.void(entry)
+        await uow.audit_logs.add(
+            TicketAuditLogRecord.create(
+                org_id=order.org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="order_payment_voided",
+                actor_user_id=actor_user_id, resource_type="order", resource_id=str(order.id),
+                metadata={
+                    "order_number": order.order_number, "kind": entry.kind.value, "amount": f"{entry.amount:.2f}",
+                    "currency": entry.currency, "payment_status": order.payment_status.value,
+                },
+            )
+        )
+
+    async def _apply_status(self, uow, order: Order, entries: list[OrderPayment], status: str, actor_user_id) -> None:
+        """The quick status choice on the order page, kept for convenience: it records the
+        matching ledger entry (method "other") instead of only changing a label."""
+        if status == PaymentStatus.RECEIVED.value:
+            _, _, any_payment = ledger_totals(entries)
+            if order.outstanding > 0 or (order.amount == 0 and not any_payment):
+                await self._record(uow, order, entries, kind="payment", amount=order.outstanding, method="other",
+                                   reference=None, actor_user_id=actor_user_id)
+        elif status == PaymentStatus.REFUNDED.value:
+            if order.amount_paid <= 0:
+                raise InvalidOrderError("Only a received payment can be marked as refunded")
+            await self._record(uow, order, entries, kind="refund", amount=order.amount_paid, method="other",
+                               reference=None, actor_user_id=actor_user_id)
+        elif status == PaymentStatus.PENDING.value:
+            for entry in [e for e in entries if e.voided_at is None and e.kind == PaymentKind.REFUND] + [
+                e for e in entries if e.voided_at is None and e.kind == PaymentKind.PAYMENT
+            ]:
+                await self._void(uow, order, entries, entry, actor_user_id)
+        elif status == PaymentStatus.PARTIALLY_PAID.value:
+            raise InvalidOrderError("Record a payment with its amount to mark the order partly paid")
+        else:
+            raise InvalidOrderError("Payment status must be pending, received or refunded")
+
+    async def _save(self, uow, order: Order, actor_user_id) -> None:
+        if order.changes:
+            await uow.orders.update(order)
+
