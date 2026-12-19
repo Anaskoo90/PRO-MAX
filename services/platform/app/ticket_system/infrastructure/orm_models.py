@@ -373,6 +373,34 @@ class CommissionApprovalOrmModel(TicketSystemBase):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class BotHeartbeatOrmModel(TicketSystemBase):
+    """When the Discord bot last asked the API for work for a server (it does every few seconds)."""
+
+    __tablename__ = "bot_heartbeats"
+    __table_args__ = (Index("ix_bot_heartbeats_org", "org_id"), {"schema": "ticket_system"})
+
+    discord_guild_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OpsAlertOrmModel(TicketSystemBase):
+    """A problem the owners were told about (bot down, replies stuck), open until it clears."""
+
+    __tablename__ = "ops_alerts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('bot_down','replies_stuck')", name="ck_ops_alerts_kind"),
+        Index("uq_ops_alerts_open", "org_id", "kind", unique=True, postgresql_where=text("closed_at IS NULL")),
+        {"schema": "ticket_system"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class StaffingSettingsOrmModel(TicketSystemBase):
     """Per organization: whether tickets are handed over at shift end and shared out automatically."""
 

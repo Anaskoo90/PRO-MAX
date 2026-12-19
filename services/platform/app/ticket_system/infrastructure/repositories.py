@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import Numeric, String, case, func, or_, select, text, update
@@ -34,6 +35,8 @@ from app.ticket_system.infrastructure.orm_models import (
     LeaveRequestOrmModel,
     ShiftOrmModel,
     StaffingSettingsOrmModel,
+    BotHeartbeatOrmModel,
+    OpsAlertOrmModel,
     CommissionApprovalOrmModel,
     CommissionRuleOrmModel,
     OrderNumberSequenceOrmModel,
@@ -815,3 +818,61 @@ class SqlAlchemyDiscordNameRepository:
             DiscordMemberNameOrmModel.discord_user_id.in_(discord_user_ids),
         )
         return {r.discord_user_id: r.display_name for r in (await self._session.execute(stmt)).scalars().all()}
+
+
+class SqlAlchemyOpsRepository:
+    """Bot heartbeats, delivery backlog figures and the owners' alerts."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def beat(self, *, discord_guild_id: str, org_id, at: datetime) -> None:
+        stmt = pg_insert(BotHeartbeatOrmModel).values(
+            discord_guild_id=discord_guild_id, org_id=org_id, last_seen_at=at,
+        ).on_conflict_do_update(
+            index_elements=[BotHeartbeatOrmModel.discord_guild_id], set_={"org_id": org_id, "last_seen_at": at},
+        )
+        await self._session.execute(stmt)
+
+    async def bot_last_seen(self, org_id) -> datetime | None:
+        stmt = select(func.max(BotHeartbeatOrmModel.last_seen_at)).where(BotHeartbeatOrmModel.org_id == org_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def orgs_with_a_bot(self) -> list:
+        return list((await self._session.execute(select(BotHeartbeatOrmModel.org_id).distinct())).scalars().all())
+
+    async def delivery_backlog(self, org_id, *, since: datetime) -> tuple[int, datetime | None, int]:
+        """(replies waiting, when the oldest was written, replies failed since `since`)."""
+        message = TicketMessageOrmModel
+        waiting = (await self._session.execute(
+            select(func.count(), func.min(message.created_at))
+            .where(message.org_id == org_id, message.delivery_status == "pending")
+        )).one()
+        failed = (await self._session.execute(
+            select(func.count()).where(message.org_id == org_id, message.delivery_status == "failed",
+                                       message.created_at >= since)
+        )).scalar_one()
+        return int(waiting[0]), waiting[1], int(failed)
+
+    async def open_alerts(self, org_id) -> dict[str, datetime]:
+        rows = (await self._session.execute(
+            select(OpsAlertOrmModel).where(OpsAlertOrmModel.org_id == org_id, OpsAlertOrmModel.closed_at.is_(None))
+        )).scalars().all()
+        return {r.kind: r.opened_at for r in rows}
+
+    async def open_alert(self, *, org_id, kind: str, at: datetime) -> bool:
+        """Open an alert; False if one of this kind is already open (another replica got there)."""
+        stmt = pg_insert(OpsAlertOrmModel).values(
+            id=uuid.uuid4(), org_id=org_id, kind=kind, opened_at=at,
+        ).on_conflict_do_nothing(index_elements=[OpsAlertOrmModel.org_id, OpsAlertOrmModel.kind],
+                                 index_where=OpsAlertOrmModel.closed_at.is_(None))
+        return (await self._session.execute(stmt)).rowcount == 1
+
+    async def close_alert(self, *, org_id, kind: str, at: datetime) -> bool:
+        result = await self._session.execute(
+            update(OpsAlertOrmModel)
+            .where(OpsAlertOrmModel.org_id == org_id, OpsAlertOrmModel.kind == kind, OpsAlertOrmModel.closed_at.is_(None))
+            .values(closed_at=at)
+        )
+        return result.rowcount == 1
+

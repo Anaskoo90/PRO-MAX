@@ -21,6 +21,7 @@ vi.mock("../../api/apiClient", () => ({
 
 // The setup list has its own tests (onboarding/__tests__).
 vi.mock("../../onboarding/GettingStarted", () => ({ GettingStarted: () => null }));
+vi.mock("../../onboarding/SystemStatus", () => ({ SystemStatus: () => null }));
 
 import { api } from "../../api/apiClient";
 import { DashboardHomePage } from "../DashboardHomePage";

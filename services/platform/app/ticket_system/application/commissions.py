@@ -20,7 +20,6 @@ from app.ticket_system.domain.commissions import (
     CommissionRule,
     CommissionMemberNotFoundError,
     CommissionRuleNotFoundError,
-    InvalidCommissionError,
     parse_month,
 )
 from app.ticket_system.domain.exceptions import InsufficientTicketPermissionError

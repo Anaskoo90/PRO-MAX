@@ -24,3 +24,9 @@ class IdentityMemberNamesAdapter:
         if user is None or user.org_id != org_id or str(getattr(user.status, "value", user.status)) != "active":
             return None
         return str(user.email), user.display_name or str(user.email)
+
+    async def active_members(self, *, org_id: UUID) -> list[tuple[UUID, str, str]]:
+        """(user id, email, display name) of this organization's active members."""
+        async with self._identity_uow_factory() as uow:
+            users, _ = await uow.users.search(org_id, status="active", limit=500)
+        return [(u.id, str(u.email), u.display_name or str(u.email)) for u in users]
