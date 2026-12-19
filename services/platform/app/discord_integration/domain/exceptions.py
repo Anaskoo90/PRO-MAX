@@ -85,3 +85,8 @@ class DiscordAccountAlreadyLinkedError(BusinessRuleViolationError):
             "discord_account_already_linked",
             "This Discord account is already linked to another member of this organization.",
         )
+
+
+class MemberLinkNotFoundError(EntityNotFoundError):
+    def __init__(self, user_id: object) -> None:
+        super().__init__("MemberLink", user_id)

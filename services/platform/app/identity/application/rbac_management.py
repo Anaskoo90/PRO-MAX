@@ -386,6 +386,9 @@ class RoleService:
         Roles page having to blindly re-derive that from assign/revoke
         calls that already succeeded."""
         async with self._uow_factory() as uow:
+            user = await uow.users.get_by_id(user_id)
+            if user is None or user.org_id != org_id:
+                raise UserNotFoundError(user_id)  # not a member here: same answer as no such user
             assignments = await uow.user_role_assignments.list_for_user(user_id, org_id)
             roles = [await uow.roles.get_by_id(a.role_id) for a in assignments]
             return [_role_to_dto(r) for r in roles if r is not None]

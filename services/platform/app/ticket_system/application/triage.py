@@ -49,11 +49,11 @@ class TicketTriageService:
         self, *, org_id: OrgId, actor_user_id: UserId, ticket_id: EntityId, to_user_id: UserId, reason: str,
     ) -> TicketDTO:
         await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="claim")
-        target = await self._members.active_member(org_id=org_id, user_id=to_user_id)
-        if target is None:
-            raise EscalationTargetNotMemberError()
         async with self._uow_factory() as uow:
-            ticket = await self._get(uow, ticket_id=ticket_id, org_id=org_id)
+            ticket = await self._get(uow, ticket_id=ticket_id, org_id=org_id)  # the ticket first
+            target = await self._members.active_member(org_id=org_id, user_id=to_user_id)
+            if target is None:
+                raise EscalationTargetNotMemberError()
             ticket.escalate(by_user_id=actor_user_id, to_user_id=to_user_id, reason=reason)
             await uow.tickets.update(ticket)
             await self._audit(uow, ticket, "ticket_escalated", actor_user_id,

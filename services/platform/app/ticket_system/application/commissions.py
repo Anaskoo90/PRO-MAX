@@ -16,7 +16,13 @@ from app.platform_core.shared_kernel.utils import utcnow
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
 from app.ticket_system.application.ports import OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
-from app.ticket_system.domain.commissions import CommissionRule, InvalidCommissionError, parse_month
+from app.ticket_system.domain.commissions import (
+    CommissionRule,
+    CommissionMemberNotFoundError,
+    CommissionRuleNotFoundError,
+    InvalidCommissionError,
+    parse_month,
+)
 from app.ticket_system.domain.exceptions import InsufficientTicketPermissionError
 
 
@@ -98,7 +104,7 @@ class CommissionService:
     ) -> CommissionRuleDTO:
         await self._assert_manager(org_id=org_id, user_id=actor_user_id)
         if not await self._permission_checker.has_permission(user_id=user_id, org_id=org_id, resource="ticket", action="read"):
-            raise InvalidCommissionError("Commissions can only be set for active members of this organization")
+            raise CommissionMemberNotFoundError(user_id)  # not an active member here: "not found"
         rule = CommissionRule.create(org_id=org_id, user_id=user_id, kind=kind, value=value, currency=currency,
                                      updated_by_user_id=actor_user_id)
         async with self._uow_factory() as uow:
@@ -114,7 +120,8 @@ class CommissionService:
     async def delete_rule(self, *, org_id: OrgId, actor_user_id: UserId, user_id: UUID) -> None:
         await self._assert_manager(org_id=org_id, user_id=actor_user_id)
         async with self._uow_factory() as uow:
-            await uow.commissions.delete_rule(org_id, user_id)
+            if not await uow.commissions.delete_rule(org_id, user_id):
+                raise CommissionRuleNotFoundError(user_id)
             await uow.audit_logs.add(TicketAuditLogRecord.create(
                 org_id=org_id, category=TicketAuditEventCategory.TICKET_CHANGE, action="commission_rule_removed",
                 actor_user_id=actor_user_id, resource_type="commission_rule", resource_id=str(user_id),

@@ -176,10 +176,18 @@ async def test_list_roles_for_user_returns_only_that_users_assigned_roles() -> N
 async def test_list_roles_for_user_returns_empty_for_a_user_with_no_roles() -> None:
     uow = FakeUnitOfWork()
     service = _make_service(uow)
+    org_id = OrgId(new_uuid7())
+    member = _make_member(org_id)
+    await uow.users.add(member)
 
-    roles = await service.list_roles_for_user(user_id=new_uuid7(), org_id=OrgId(new_uuid7()))
+    assert await service.list_roles_for_user(user_id=member.id, org_id=org_id) == []
+    # Someone who isn't a member of this organization: "not found", not an empty list.
+    from app.identity.domain.exceptions import UserNotFoundError
 
-    assert roles == []
+    with pytest.raises(UserNotFoundError):
+        await service.list_roles_for_user(user_id=member.id, org_id=OrgId(new_uuid7()))
+    with pytest.raises(UserNotFoundError):
+        await service.list_roles_for_user(user_id=new_uuid7(), org_id=org_id)
 
 
 async def test_revoke_role_from_user_is_idempotent_for_an_unknown_assignment() -> None:

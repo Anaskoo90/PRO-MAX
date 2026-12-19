@@ -687,10 +687,12 @@ class SqlAlchemyCommissionRepository:
             row.kind, row.value, row.currency = rule.kind.value, rule.value, rule.currency
             row.updated_by_user_id, row.updated_at = rule.updated_by_user_id, rule.updated_at
 
-    async def delete_rule(self, org_id, user_id) -> None:
+    async def delete_rule(self, org_id, user_id) -> bool:
         row = await self._session.get(CommissionRuleOrmModel, (org_id, user_id))
-        if row is not None:
-            await self._session.delete(row)
+        if row is None:
+            return False
+        await self._session.delete(row)
+        return True
 
     async def list_approvals(self, org_id, month: str) -> dict:
         stmt = select(CommissionApprovalOrmModel).where(

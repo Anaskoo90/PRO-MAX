@@ -5,7 +5,7 @@ can evolve independently of the internal DTO shape."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
@@ -272,11 +272,12 @@ class TeamResponse(BaseModel):
 
 class AddTeamMemberRequest(BaseModel):
     user_id: UUID
-    team_role: str = "member"
+    # Checked here so an unknown role is a 422, not an error inside the service.
+    team_role: Literal["lead", "member"] = "member"
 
 
 class UpdateTeamMemberRoleRequest(BaseModel):
-    team_role: str
+    team_role: Literal["lead", "member"]
 
 
 class TeamMembershipResponse(BaseModel):

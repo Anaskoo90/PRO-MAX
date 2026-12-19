@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.projects.domain.entities import ProjectRole, ProjectStatus, ProjectVisibility, WorkspaceRole
+
 
 class CreateWorkspaceRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -36,7 +38,7 @@ class WorkspaceResponse(BaseModel):
 
 class AddWorkspaceMemberRequest(BaseModel):
     user_id: UUID
-    role: str = "member"
+    role: WorkspaceRole = WorkspaceRole.MEMBER
 
 
 class WorkspaceMembershipResponse(BaseModel):
@@ -50,7 +52,7 @@ class WorkspaceMembershipResponse(BaseModel):
 class CreateProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
-    visibility: str | None = None
+    visibility: ProjectVisibility | None = None
     metadata: dict[str, Any] = {}
     settings: dict[str, Any] = {}
     template_id: UUID | None = None
@@ -69,12 +71,14 @@ class UpdateProjectSettingsRequest(BaseModel):
     settings: dict[str, Any]
 
 
+# Request fields use the domain enums, so an unknown value is a 422 from validation instead
+# of an error inside the service.
 class ChangeProjectStatusRequest(BaseModel):
-    status: str
+    status: ProjectStatus
 
 
 class ChangeProjectVisibilityRequest(BaseModel):
-    visibility: str
+    visibility: ProjectVisibility
 
 
 class ProjectResponse(BaseModel):
@@ -93,11 +97,11 @@ class ProjectResponse(BaseModel):
 
 class InviteProjectMemberRequest(BaseModel):
     email: EmailStr
-    role: str = "contributor"
+    role: ProjectRole = ProjectRole.CONTRIBUTOR
 
 
 class ChangeProjectMemberRoleRequest(BaseModel):
-    role: str
+    role: ProjectRole
 
 
 class ProjectMembershipResponse(BaseModel):

@@ -21,6 +21,7 @@ from app.discord_integration.domain.exceptions import (
     InsufficientDiscordPermissionError,
     InvalidMemberLinkCodeError,
     MemberLinkWrongServerError,
+    MemberLinkNotFoundError,
 )
 from app.platform_core.security.hashing import hash_for_lookup
 from app.platform_core.shared_kernel.types import OrgId, UserId
@@ -101,12 +102,13 @@ class MemberLinkService:
         ):
             raise InsufficientDiscordPermissionError()
         async with self._uow_factory() as uow:
-            if await uow.member_links.delete(org_id=org_id, user_id=user_id):
-                await uow.audit_logs.add(DiscordAuditLogRecord.create(
-                    org_id=org_id, category=DiscordAuditEventCategory.MEMBER_LINK_CHANGE,
-                    action="discord_account_unlinked", actor_user_id=actor_user_id, resource_type="member_link",
-                    resource_id=str(user_id),
-                ))
+            if not await uow.member_links.delete(org_id=org_id, user_id=user_id):
+                raise MemberLinkNotFoundError(user_id)
+            await uow.audit_logs.add(DiscordAuditLogRecord.create(
+                org_id=org_id, category=DiscordAuditEventCategory.MEMBER_LINK_CHANGE,
+                action="discord_account_unlinked", actor_user_id=actor_user_id, resource_type="member_link",
+                resource_id=str(user_id),
+            ))
             await uow.commit()
 
     async def list_links(self, *, org_id: OrgId) -> list[MemberLinkDTO]:
