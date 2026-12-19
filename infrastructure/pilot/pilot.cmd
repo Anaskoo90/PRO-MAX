@@ -1,0 +1,3 @@
+@echo off
+rem Short form of pilot.ps1 for cmd, in this folder: pilot backup, pilot demo, pilot url, pilot stop ...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pilot.ps1" %*

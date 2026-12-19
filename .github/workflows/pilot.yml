@@ -83,6 +83,26 @@ jobs:
           test "$(pwsh -NoProfile -File ./pilot.ps1 url)" = "$PILOT_PUBLIC_URL"
           pwsh -NoProfile -File ./pilot.ps1 check
 
+      - name: Backup, update and restore (via pilot.ps1)
+        run: |
+          # backup: a checked dump file in backups/
+          pwsh -NoProfile -File ./pilot.ps1 backup
+          dump="$(ls -t backups/guilddesk-*.dump | head -1)"
+          test -s "$dump"
+          # data changed after the backup...
+          docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc "update pilot_ci_marker set id = 8"
+          # update (what update-pilot.cmd runs after git pull): backs up, then starts again
+          before=$(ls backups/*.dump | wc -l)
+          pwsh -NoProfile -File ./pilot.ps1 update
+          test "$(ls backups/*.dump | wc -l)" -gt "$before"
+          # restore refuses anything but RESTORE, then brings the backed-up data back
+          if echo no | pwsh -NoProfile -File ./pilot.ps1 restore "$dump"; then echo "restore did not stop"; exit 1; fi
+          test "$(docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc 'select id from pilot_ci_marker')" = 8
+          echo RESTORE | pwsh -NoProfile -File ./pilot.ps1 restore "$dump"
+          test "$(docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc 'select id from pilot_ci_marker')" = 7
+          pwsh -NoProfile -File ./pilot.ps1 check
+          echo "backup, update and restore work"
+
       - name: Free Quick Tunnel end to end (best effort)
         continue-on-error: true
         env:
