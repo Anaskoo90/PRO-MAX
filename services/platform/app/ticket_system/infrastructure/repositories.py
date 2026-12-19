@@ -6,7 +6,8 @@ import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import Numeric, String, case, func, or_, select, text, update
+from sqlalchemy import Numeric, String, case, cast, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID_TYPE
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,8 +128,11 @@ class SqlAlchemyTicketRepository:
         priority: str | None = None,
         escalated: bool | None = None,
         escalated_to_user_id: UserId | None = None,
+        opener_discord_user_id: str | None = None,
     ) -> tuple[list[Ticket], int]:
         filters = [TicketOrmModel.org_id == org_id]
+        if opener_discord_user_id is not None:
+            filters.append(TicketOrmModel.opener_discord_user_id == opener_discord_user_id)
         if priority is not None:
             filters.append(TicketOrmModel.priority == priority)
         if escalated is not None:
@@ -624,9 +628,11 @@ class SqlAlchemyOrderRepository:
 
     async def search(
         self, *, org_id, ticket_id=None, payment_status=None, fulfillment_status=None, assignee_user_id=None,
-        page: int = 1, page_size: int = 20,
+        page: int = 1, page_size: int = 20, customer_discord_user_id=None,
     ) -> tuple[list[Order], int]:
         conditions = [OrderOrmModel.org_id == org_id]
+        if customer_discord_user_id is not None:
+            conditions.append(OrderOrmModel.customer_discord_user_id == customer_discord_user_id)
         if ticket_id is not None:
             conditions.append(OrderOrmModel.ticket_id == ticket_id)
         if payment_status:
@@ -908,14 +914,34 @@ class SqlAlchemyReportQueries:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    @staticmethod
+    def _history(org_id, action: str, start, end):
+        """One row per `action` ("ticket_closed" / "ticket_resolved") recorded in [start, end):
+        the ticket, who did it (Discord id from the record, website user as its actor), when,
+        and when the ticket was opened."""
+        a, t = TicketAuditLogOrmModel, TicketOrmModel
+        who = "closed_by_discord_user_id" if action == "ticket_closed" else "resolved_by_discord_user_id"
+        return (
+            select(
+                t.id.label("ticket_id"),
+                a.metadata_[who].astext.label("discord_user_id"),
+                a.actor_user_id.label("user_id"),
+                a.occurred_at.label("occurred_at"),
+                t.created_at.label("created_at"),
+            )
+            .join(t, (t.org_id == a.org_id) & (cast(a.resource_id, PG_UUID_TYPE(as_uuid=True)) == t.id))
+            .where(a.org_id == org_id, a.resource_type == "ticket", a.action == action,
+                   a.occurred_at >= start, a.occurred_at < end)
+        )
+
     async def ticket_totals(self, *, org_id, start, end):
         from app.ticket_system.application.reports import TicketTotals
 
         t = TicketOrmModel
         opened = await self._session.scalar(
             select(func.count()).where(t.org_id == org_id, t.created_at >= start, t.created_at < end))
-        closed = await self._session.scalar(
-            select(func.count()).where(t.org_id == org_id, t.closed_at >= start, t.closed_at < end))
+        closures = self._history(org_id, "ticket_closed", start, end).subquery()
+        closed = await self._session.scalar(select(func.count(func.distinct(closures.c.ticket_id))))
         open_now = await self._session.scalar(
             select(func.count()).where(t.org_id == org_id, t.status.in_(self._ACTIVE)))
         return TicketTotals(opened=opened or 0, closed=closed or 0, open_now=open_now or 0)
@@ -929,18 +955,20 @@ class SqlAlchemyReportQueries:
         def entry(discord_id, user_id) -> dict:
             return people.setdefault((discord_id, user_id), {"discord_user_id": discord_id, "user_id": user_id})
 
-        hours = func.avg(func.extract("epoch", t.closed_at - t.created_at)) / 3600.0
+        # Closures and resolutions come from the ticket history, so a ticket closed this month
+        # and reopened later still counts for whoever closed it.
+        closures = self._history(org_id, "ticket_closed", start, end).subquery()
+        hours = func.avg(func.extract("epoch", closures.c.occurred_at - closures.c.created_at)) / 3600.0
         rows = await self._session.execute(
-            select(t.closed_by_discord_user_id, t.closed_by_user_id, func.count(), hours)
-            .where(t.org_id == org_id, t.closed_at >= start, t.closed_at < end)
-            .group_by(t.closed_by_discord_user_id, t.closed_by_user_id))
+            select(closures.c.discord_user_id, closures.c.user_id, func.count(func.distinct(closures.c.ticket_id)), hours)
+            .group_by(closures.c.discord_user_id, closures.c.user_id))
         for discord_id, user_id, count, avg_hours in rows:
             e = entry(discord_id, user_id)
             e["closed"], e["avg_hours_to_close"] = count, (round(float(avg_hours), 1) if avg_hours is not None else None)
+        resolutions = self._history(org_id, "ticket_resolved", start, end).subquery()
         rows = await self._session.execute(
-            select(t.resolved_by_discord_user_id, t.resolved_by_user_id, func.count())
-            .where(t.org_id == org_id, t.resolved_at >= start, t.resolved_at < end)
-            .group_by(t.resolved_by_discord_user_id, t.resolved_by_user_id))
+            select(resolutions.c.discord_user_id, resolutions.c.user_id, func.count(func.distinct(resolutions.c.ticket_id)))
+            .group_by(resolutions.c.discord_user_id, resolutions.c.user_id))
         for discord_id, user_id, count in rows:
             entry(discord_id, user_id)["resolved"] = count
         rows = await self._session.execute(
@@ -972,3 +1000,81 @@ class SqlAlchemyReportQueries:
             else:
                 line["refunds"], line["refunded"] = count, Decimal(total)
         return [RevenueLine(currency=c, **v) for c, v in sorted(by_currency.items())]
+
+
+class SqlAlchemyCustomerQueries:
+    """Customers = Discord users who opened a ticket or have an order in the organization."""
+
+    _SUMMARY = """
+        WITH seen AS (
+            SELECT opener_discord_user_id AS discord_user_id, created_at
+            FROM ticket_system.tickets WHERE org_id = :org AND opener_discord_user_id IS NOT NULL
+            UNION ALL
+            SELECT customer_discord_user_id, created_at
+            FROM ticket_system.orders WHERE org_id = :org AND customer_discord_user_id IS NOT NULL
+        ), people AS (
+            SELECT discord_user_id, min(created_at) AS first_seen_at, max(created_at) AS last_seen_at
+            FROM seen GROUP BY discord_user_id
+        )
+        SELECT p.discord_user_id, n.display_name, p.first_seen_at, p.last_seen_at,
+               (SELECT count(*) FROM ticket_system.tickets t
+                 WHERE t.org_id = :org AND t.opener_discord_user_id = p.discord_user_id) AS tickets,
+               (SELECT count(*) FROM ticket_system.tickets t
+                 WHERE t.org_id = :org AND t.opener_discord_user_id = p.discord_user_id
+                   AND t.status IN ('open', 'claimed', 'resolved')) AS open_tickets,
+               (SELECT count(*) FROM ticket_system.orders o
+                 WHERE o.org_id = :org AND o.customer_discord_user_id = p.discord_user_id) AS orders
+        FROM people p
+        LEFT JOIN ticket_system.discord_member_names n
+               ON n.org_id = :org AND n.discord_user_id = p.discord_user_id
+        WHERE {where}
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list(self, *, org_id, search, offset, limit):
+        where, params = "TRUE", {"org": org_id}
+        if search:
+            escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where = "(p.discord_user_id = :exact OR n.display_name ILIKE :like ESCAPE '\\')"
+            params |= {"exact": search, "like": f"%{escaped}%"}
+        base = self._SUMMARY.format(where=where)
+        total = (await self._session.execute(text(f"SELECT count(*) FROM ({base}) AS c"), params)).scalar_one()
+        rows = (await self._session.execute(
+            text(f"{base} ORDER BY p.last_seen_at DESC, p.discord_user_id LIMIT :limit OFFSET :offset"),
+            params | {"limit": limit, "offset": offset},
+        )).all()
+        return await self._with_paid(org_id, rows), total
+
+    async def get(self, *, org_id, discord_user_id):
+        rows = (await self._session.execute(
+            text(self._SUMMARY.format(where="p.discord_user_id = :who")), {"org": org_id, "who": discord_user_id},
+        )).all()
+        found = await self._with_paid(org_id, rows)
+        return found[0] if found else None
+
+    async def _with_paid(self, org_id, rows):
+        from app.ticket_system.application.customers import CustomerSummary
+
+        ids = [row.discord_user_id for row in rows]
+        paid: dict[str, dict[str, Decimal]] = {}
+        if ids:
+            p, o = OrderPaymentOrmModel, OrderOrmModel
+            signed = case((p.kind == "payment", p.amount), else_=-p.amount)
+            totals = await self._session.execute(
+                select(o.customer_discord_user_id, p.currency, func.sum(signed))
+                .join(o, o.id == p.order_id)
+                .where(p.org_id == org_id, o.org_id == org_id, p.voided_at.is_(None),
+                       o.customer_discord_user_id.in_(ids))
+                .group_by(o.customer_discord_user_id, p.currency))
+            for who, currency, amount in totals:
+                paid.setdefault(who, {})[currency] = Decimal(amount).quantize(Decimal("0.01"))
+        return [
+            CustomerSummary(
+                discord_user_id=row.discord_user_id, display_name=row.display_name, tickets=row.tickets,
+                open_tickets=row.open_tickets, orders=row.orders, paid=dict(sorted(paid.get(row.discord_user_id, {}).items())),
+                first_seen_at=row.first_seen_at, last_seen_at=row.last_seen_at,
+            )
+            for row in rows
+        ]

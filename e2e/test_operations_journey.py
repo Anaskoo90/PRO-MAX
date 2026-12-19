@@ -163,6 +163,16 @@ def test_the_operations_journey(browser) -> None:  # noqa: F811 - the fixture
     expect(owner.get_by_label("Paid so far")).to_contain_text("40")
     shot(owner, "04-order-part-paid")
 
+    # The customer: their ticket, their order and what they paid, from the Customers page.
+    owner.get_by_role("link", name="Customers", exact=True).click()
+    customers = owner.get_by_role("table", name="Customers")
+    expect(customers).to_contain_text("40.00 USD")
+    customers.get_by_role("link", name=f"Discord user {CUSTOMER_DISCORD}").click()
+    expect(owner.get_by_role("heading", name=f"Discord user {CUSTOMER_DISCORD}")).to_be_visible()
+    expect(owner.get_by_role("table", name="Customer tickets")).to_contain_text("Where is my order?")
+    expect(owner.get_by_role("table", name="Customer orders")).to_contain_text("Gold pack")
+    shot(owner, "04b-customer")
+
     # Reports, system status, auto-assign.
     owner.goto(f"{WEB}/reports")
     expect(owner.get_by_role("heading", level=1)).to_be_visible()

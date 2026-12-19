@@ -18,7 +18,7 @@ describe("AppShell sidebar", () => {
     renderShell();
     const group = (name: string) => screen.getByRole("group", { name });
     const links = (name: string) => within(group(name)).getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(links("Support")).toEqual(["/tickets", "/orders"]);
+    expect(links("Support")).toEqual(["/tickets", "/orders", "/customers"]);
     expect(links("Team")).toEqual(["/members", "/invitations", "/roles", "/schedule", "/commissions", "/reports"]);
     expect(links("Work")).toEqual(["/work"]);
     expect(links("Settings")).toEqual(["/discord", "/settings", "/audit-log"]);
@@ -29,7 +29,7 @@ describe("AppShell sidebar", () => {
     const hrefs = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs.slice(0, 2)).toEqual(["/", "/notifications"]);
     expect([...hrefs].sort()).toEqual([
-      "/", "/audit-log", "/commissions", "/discord", "/invitations", "/members", "/notifications",
+      "/", "/audit-log", "/commissions", "/customers", "/discord", "/invitations", "/members", "/notifications",
       "/orders", "/reports", "/roles", "/schedule", "/settings", "/tickets", "/work",
     ]);
   });

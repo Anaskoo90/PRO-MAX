@@ -158,13 +158,14 @@ class OrderService:
         self, *, org_id: OrgId, actor_user_id: UserId, ticket_id: UUID | None = None,
         payment_status: str | None = None, fulfillment_status: str | None = None,
         assignee_user_id: UUID | None = None, page: int = 1, page_size: int = 20,
+        customer_discord_user_id: str | None = None,
     ) -> tuple[list[OrderDTO], int]:
         await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")
         async with self._uow_factory() as uow:
             orders, total = await uow.orders.search(
                 org_id=org_id, ticket_id=ticket_id, payment_status=payment_status,
                 fulfillment_status=fulfillment_status, assignee_user_id=assignee_user_id,
-                page=page, page_size=page_size,
+                page=page, page_size=page_size, customer_discord_user_id=customer_discord_user_id,
             )
             return [_to_dto(o) for o in orders], total
 

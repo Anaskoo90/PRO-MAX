@@ -96,6 +96,29 @@ async def test_monthly_report_counts_staff_revenue_and_commissions(http_env) -> 
     assert owed[str(tenant.user.id)]["approved"] is False
 
 
+async def test_a_ticket_closed_then_reopened_still_counts_as_closed_that_month(http_env) -> None:
+    tenant, headers = await _owner(http_env, "report-reopen")
+    guild = await link_guild(DB, tenant.org_id, tenant.user.id)
+    ticket = await make_ticket(DB, tenant.org_id, guild_id=guild)
+    bot = lambda path, body=None: http_env.client.post(f"{API}/discord/tickets/{path}", json=body, headers=_bot())  # noqa: E731
+    assert (await bot(f"{ticket.id}/close", {"closed_by_discord_user_id": MO})).status_code == 200
+    reopened = await http_env.client.post(
+        f"{API}/organizations/{tenant.org_id}/tickets/{ticket.id}/reopen", headers=headers)
+    assert reopened.status_code == 200, reopened.text
+    assert (await bot(f"{ticket.id}/close", {"closed_by_discord_user_id": MO})).status_code == 200  # twice: one ticket
+
+    report = (await http_env.client.get(
+        f"{API}/organizations/{tenant.org_id}/reports/monthly?month={MONTH}", headers=headers)).json()["data"]
+    assert report["tickets"]["closed"] == 1
+    assert [(s["discord_user_id"], s["closed"]) for s in report["staff"]] == [(MO, 1)]
+
+    await http_env.client.post(f"{API}/organizations/{tenant.org_id}/tickets/{ticket.id}/reopen", headers=headers)
+    report = (await http_env.client.get(
+        f"{API}/organizations/{tenant.org_id}/reports/monthly?month={MONTH}", headers=headers)).json()["data"]
+    assert report["tickets"] == {"opened": 1, "closed": 1, "open_now": 1}  # closed this month, open again now
+    assert report["staff"][0]["closed"] == 1
+
+
 async def test_only_managers_see_reports_and_the_month_is_checked(http_env) -> None:
     tenant, headers = await _owner(http_env, "report-perm")
     member = await _add_member(http_env, tenant, "plain")

@@ -231,6 +231,19 @@ export interface MonthlyReport {
   commissions: { user_id: string; totals: Record<string, string>; approved: boolean }[];
 }
 
+/** GET /organizations/{org}/customers: a Discord user who opened tickets or has orders. */
+export interface Customer {
+  discord_user_id: string;
+  display_name: string | null;
+  tickets: number;
+  open_tickets: number;
+  orders: number;
+  /** Net paid per currency (payments minus refunds), decimal strings. */
+  paid: Record<string, string>;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+}
+
 export interface StaffShift {
   id: string;
   user_id: string;
@@ -642,6 +655,15 @@ export function createWorkApi(client: ApiClient) {
         }),
       ),
 
+    // Customers
+    listCustomers: (orgId: string, params: { page?: number; page_size?: number; q?: string } = {}) => {
+      const query = new URLSearchParams({ page: String(params.page ?? 1), page_size: String(params.page_size ?? 50) });
+      if (params.q?.trim()) query.set("q", params.q.trim());
+      return client.get<PagedResponse<Customer>>(`${v1}/organizations/${orgId}/customers?${query}`);
+    },
+    getCustomer: (orgId: string, discordUserId: string) =>
+      data(client.get<DataResponse<Customer>>(`${v1}/organizations/${orgId}/customers/${encodeURIComponent(discordUserId)}`)),
+
     // Orders
     listOrders: (
       orgId: string,
@@ -651,12 +673,14 @@ export function createWorkApi(client: ApiClient) {
         ticket_id?: string;
         payment_status?: string;
         fulfillment_status?: string;
+        customer_discord_user_id?: string;
       } = {},
     ) => {
       const query = new URLSearchParams({ page: String(params.page ?? 1), page_size: String(params.page_size ?? 20) });
       if (params.ticket_id) query.set("ticket_id", params.ticket_id);
       if (params.payment_status) query.set("payment_status", params.payment_status);
       if (params.fulfillment_status) query.set("fulfillment_status", params.fulfillment_status);
+      if (params.customer_discord_user_id) query.set("customer_discord_user_id", params.customer_discord_user_id);
       return client.get<PagedResponse<Order>>(`${v1}/organizations/${orgId}/orders?${query}`);
     },
     createOrder: (orgId: string, input: OrderInput) =>

@@ -33,6 +33,8 @@ export interface TicketSearchParams {
   priority?: TicketPriority;
   /** Only tickets escalated to the signed-in member. */
   escalated_to_me?: boolean;
+  /** Only tickets this customer (Discord user) opened. */
+  opener_discord_user_id?: string;
   /** e.g. "-created_at", "-priority" (most urgent first) — see _TICKET_SORT_FIELDS on the backend. */
   sort?: string;
 }
@@ -49,6 +51,7 @@ export function createTicketsApi(client: ApiClient) {
       }
       if (params.priority) query.set("priority", params.priority);
       if (params.escalated_to_me) query.set("escalated_to", "me");
+      if (params.opener_discord_user_id) query.set("opener_discord_user_id", params.opener_discord_user_id);
       if (params.sort) query.set("sort", params.sort);
 
       const queryString = query.toString();
