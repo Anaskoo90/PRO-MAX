@@ -100,3 +100,18 @@ class ReplyDeliveryConflictError(BusinessRuleViolationError):
             "reply_delivery_conflict",
             "This reply was already delivered as a different Discord message, or can't be retried",
         )
+
+
+class ClosedTicketChangeError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__("ticket_closed", "This ticket is closed")
+
+
+class InvalidEscalationError(BusinessRuleViolationError):
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid_escalation", message)
+
+
+class EscalationTargetNotMemberError(BusinessRuleViolationError):
+    def __init__(self) -> None:
+        super().__init__("escalation_target_not_member", "Escalate to an active member of your organization")

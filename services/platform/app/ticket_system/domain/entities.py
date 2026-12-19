@@ -35,8 +35,22 @@ from app.ticket_system.domain.events import (
     TicketTransferred,
     TicketUnclaimed,
 )
-from app.ticket_system.domain.exceptions import InvalidTicketTransitionError
+from app.ticket_system.domain.exceptions import (
+    ClosedTicketChangeError,
+    InvalidEscalationError,
+    InvalidTicketTransitionError,
+)
 from app.ticket_system.domain.value_objects import TicketActor
+
+
+class TicketPriority(StrEnum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+ESCALATION_REASON_MAX = 500
 
 
 class TicketStatus(StrEnum):
@@ -219,6 +233,11 @@ class Ticket(EventRecordingMixin):
         resolved_at: datetime | None = None,
         resolved_by_discord_user_id: str | None = None,
         resolved_by_user_id: UserId | None = None,
+        priority: TicketPriority = TicketPriority.NORMAL,
+        escalated_at: datetime | None = None,
+        escalated_by_user_id: UserId | None = None,
+        escalated_to_user_id: UserId | None = None,
+        escalation_reason: str | None = None,
         version: int = 1,
     ) -> None:
         super().__init__()
@@ -240,6 +259,13 @@ class Ticket(EventRecordingMixin):
         self.resolved_at = resolved_at
         self.resolved_by_discord_user_id = resolved_by_discord_user_id
         self.resolved_by_user_id = resolved_by_user_id
+        self.priority = priority
+        # An escalation hands the ticket to a particular member's attention (with a reason)
+        # until they, or a manager, mark it handled.
+        self.escalated_at = escalated_at
+        self.escalated_by_user_id = escalated_by_user_id
+        self.escalated_to_user_id = escalated_to_user_id
+        self.escalation_reason = escalation_reason
         # Phase 2A: needed for the dashboard's sort-by/display-creation-date
         # requirement — not generic bookkeeping, an actual, present need
         # (same reasoning GuildLink.linked_at / Session.created_at already
@@ -345,6 +371,40 @@ class Ticket(EventRecordingMixin):
         self.resolved_by_discord_user_id = None
         self.resolved_by_user_id = None
         self.record_event(TicketReopened(aggregate_id=self.id, org_id=self.org_id))
+
+    def set_priority(self, priority: TicketPriority) -> bool:
+        """Change how urgent the ticket is. Returns False when it already had that priority."""
+        self._refuse_if_closed()
+        if self.priority == priority:
+            return False
+        self.priority = priority
+        return True
+
+    def escalate(self, *, by_user_id: UserId, to_user_id: UserId, reason: str) -> None:
+        """Ask another member to look at this ticket. A new escalation replaces an earlier one."""
+        self._refuse_if_closed()
+        reason = reason.strip()
+        if not reason or len(reason) > ESCALATION_REASON_MAX:
+            raise InvalidEscalationError(f"Say why, in 1-{ESCALATION_REASON_MAX} characters")
+        if to_user_id == by_user_id:
+            raise InvalidEscalationError("Escalate to someone other than yourself")
+        self.escalated_at = utcnow()
+        self.escalated_by_user_id = by_user_id
+        self.escalated_to_user_id = to_user_id
+        self.escalation_reason = reason
+
+    def clear_escalation(self) -> None:
+        """The escalation was dealt with."""
+        if self.escalated_at is None:
+            raise InvalidEscalationError("This ticket isn't escalated")
+        self.escalated_at = None
+        self.escalated_by_user_id = None
+        self.escalated_to_user_id = None
+        self.escalation_reason = None
+
+    def _refuse_if_closed(self) -> None:
+        if self.status == TicketStatus.CLOSED:
+            raise ClosedTicketChangeError()
 
     def close(self, *, actor: TicketActor) -> None:
         if self.status == TicketStatus.CLOSED:

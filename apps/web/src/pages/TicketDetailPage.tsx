@@ -17,6 +17,7 @@ import { LinkedTasks } from "../work/TaskLinks";
 import { useOrgMembers } from "../work/workUtils";
 import { T, dateLocale } from "../i18n/I18n";
 import { DeliveryStatus, TicketReplyBox } from "./TicketReply";
+import { EscalationPanel, PriorityControl } from "./TicketTriage";
 
 /** While a website reply is on its way to Discord, the conversation is refreshed this often. */
 const DELIVERY_POLL_MS = 3000;
@@ -273,6 +274,10 @@ export function TicketDetailPage() {
                 )}
                 {actionError && <p role="alert"><T>{actionError}</T></p>}
               </dd>
+              <dt><T>Priority</T></dt>
+              <dd>
+                <PriorityControl orgId={orgId} ticket={ticket} onChange={setTicket} />
+              </dd>
               <dt><T>Opened by</T></dt>
               <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id, names)}</dd>
               <dt><T>Claimed by</T></dt>
@@ -304,6 +309,9 @@ export function TicketDetailPage() {
               <dt><T>Discord channel</T></dt>
               <dd>{ticket.discord_channel_id}</dd>
             </dl>
+
+            <EscalationPanel orgId={orgId} ticket={ticket} members={members} currentUserId={user?.id}
+              onChange={setTicket} />
 
             <h2><T>Conversation</T></h2>
             {messages.length === 0 ? (

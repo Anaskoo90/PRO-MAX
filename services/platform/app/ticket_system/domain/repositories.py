@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from app.platform_core.api.sorting import SortField
-from app.platform_core.shared_kernel.types import EntityId, OrgId
+from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
 from app.ticket_system.domain.entities import (
     Ticket,
@@ -31,6 +31,9 @@ class TicketRepository(Protocol):
         sort: list[SortField] | None = None,
         offset: int = 0,
         limit: int = 50,
+        priority: str | None = None,
+        escalated: bool | None = None,
+        escalated_to_user_id: UserId | None = None,
     ) -> tuple[list[Ticket], int]:
         """Dashboard-facing listing: filters (currently status/claimed_by —
         the only fields a ticket actually has that are worth filtering on

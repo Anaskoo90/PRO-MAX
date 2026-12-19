@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import Numeric, func, or_, select, update
+from sqlalchemy import Numeric, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform_core.api.sorting import SortField
 from app.platform_core.persistence.optimistic_lock import claim_version
-from app.platform_core.shared_kernel.types import EntityId, OrgId
+from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
 from app.ticket_system.domain.entities import (
     Ticket,
@@ -45,6 +45,10 @@ _SORTABLE_COLUMNS = {
     "created_at": TicketOrmModel.created_at,
     "ticket_number": TicketOrmModel.ticket_number,
     "status": TicketOrmModel.status,
+    # By urgency, not alphabetically: "-priority" puts urgent first.
+    "priority": case(
+        {"low": 0, "normal": 1, "high": 2, "urgent": 3}, value=TicketOrmModel.priority, else_=1
+    ),
 }
 
 
@@ -107,8 +111,19 @@ class SqlAlchemyTicketRepository:
         sort: list[SortField] | None = None,
         offset: int = 0,
         limit: int = 50,
+        priority: str | None = None,
+        escalated: bool | None = None,
+        escalated_to_user_id: UserId | None = None,
     ) -> tuple[list[Ticket], int]:
         filters = [TicketOrmModel.org_id == org_id]
+        if priority is not None:
+            filters.append(TicketOrmModel.priority == priority)
+        if escalated is not None:
+            filters.append(
+                TicketOrmModel.escalated_at.is_not(None) if escalated else TicketOrmModel.escalated_at.is_(None)
+            )
+        if escalated_to_user_id is not None:
+            filters.append(TicketOrmModel.escalated_to_user_id == escalated_to_user_id)
         if status is not None:
             filters.append(TicketOrmModel.status == status)
         if claimed_by_discord_user_id is not None:

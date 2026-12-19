@@ -23,6 +23,9 @@ vi.mock("../../api/apiClient", () => ({
       reopen: vi.fn(),
       reply: vi.fn(),
       retryDelivery: vi.fn(),
+      setPriority: vi.fn(),
+      escalate: vi.fn(),
+      clearEscalation: vi.fn(),
     },
     discord: { listMemberLinks: vi.fn().mockResolvedValue([]) },
     // The ticket's Orders section (orders/TicketOrders.tsx).
@@ -80,6 +83,41 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("changes the priority", async () => {
+    vi.mocked(api.ticketDetail.setPriority).mockResolvedValue({ ...TICKET, priority: "urgent" });
+    renderPage();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Priority" }), "urgent");
+    expect(api.ticketDetail.setPriority).toHaveBeenCalledWith("org-1", "t1", "urgent");
+    expect(screen.getByRole("combobox", { name: "Priority" })).toHaveValue("urgent");
+  });
+
+  it("escalates to a teammate with a reason, then shows who has it and lets them mark it handled", async () => {
+    vi.mocked(api.organizations.searchMembers).mockResolvedValue({
+      data: [{ id: "u1", display_name: "A", email: "a@b.com" }, { id: "m-lead", display_name: "Lead", email: "l@b.com" }],
+      total: 2, page: 1, page_size: 100, total_pages: 1,
+    } as never);
+    const escalated = { ...TICKET, escalated_to_user_id: "m-lead", escalated_by_user_id: "u1",
+      escalation_reason: "Refund over limit", escalated_at: "2026-12-19T01:00:00Z" };
+    vi.mocked(api.ticketDetail.escalate).mockResolvedValue(escalated);
+    vi.mocked(api.ticketDetail.clearEscalation).mockResolvedValue({ ...TICKET, escalated_to_user_id: null });
+    renderPage();
+    const form = await screen.findByRole("form", { name: "Escalate this ticket" });
+    const to = within(form).getByRole("combobox");
+    await vi.waitFor(() => expect(within(to).queryByRole("option", { name: "Lead" })).toBeInTheDocument());
+    expect(within(to).queryByRole("option", { name: "A" })).not.toBeInTheDocument(); // not yourself
+    await userEvent.selectOptions(to, "m-lead");
+    await userEvent.type(within(form).getByRole("textbox"), "Refund over limit");
+    await userEvent.click(within(form).getByRole("button", { name: "Escalate" }));
+    expect(api.ticketDetail.escalate).toHaveBeenCalledWith("org-1", "t1", "m-lead", "Refund over limit");
+    const panel = await screen.findByRole("region", { name: "Escalation" });
+    expect(within(panel).getByText("Lead")).toBeInTheDocument();
+    expect(within(panel).getByText("Refund over limit")).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Mark handled" }));
+    expect(api.ticketDetail.clearEscalation).toHaveBeenCalledWith("org-1", "t1");
+    expect(await screen.findByRole("form", { name: "Escalate this ticket" })).toBeInTheDocument();
+  });
+
+
   it("replies to the customer through the bot and shows how far the reply got", async () => {
     const reply = { id: "m9", ticket_id: "t1", body: "On its way", author_discord_user_id: null, author_user_id: "u1",
       discord_message_id: null, is_internal: false, created_at: "2026-12-12T10:05:00Z", delivery_status: "pending" as const };

@@ -9,6 +9,7 @@ from app.ticket_system.domain.entities import (
     TicketAttachment,
     TicketCategory,
     TicketMessage,
+    TicketPriority,
     TicketStatus,
 )
 from app.ticket_system.infrastructure.orm_models import (
@@ -40,6 +41,11 @@ def ticket_to_domain(row: TicketOrmModel) -> Ticket:
         resolved_at=row.resolved_at,
         resolved_by_discord_user_id=row.resolved_by_discord_user_id,
         resolved_by_user_id=UserId(row.resolved_by_user_id) if row.resolved_by_user_id else None,
+        priority=TicketPriority(row.priority),
+        escalated_at=row.escalated_at,
+        escalated_by_user_id=UserId(row.escalated_by_user_id) if row.escalated_by_user_id else None,
+        escalated_to_user_id=UserId(row.escalated_to_user_id) if row.escalated_to_user_id else None,
+        escalation_reason=row.escalation_reason,
         created_at=row.created_at,
         version=row.version,
     )
@@ -64,6 +70,11 @@ def ticket_to_orm(entity: Ticket, row: TicketOrmModel | None = None) -> TicketOr
     row.resolved_at = entity.resolved_at
     row.resolved_by_discord_user_id = entity.resolved_by_discord_user_id
     row.resolved_by_user_id = entity.resolved_by_user_id
+    row.priority = entity.priority.value
+    row.escalated_at = entity.escalated_at
+    row.escalated_by_user_id = entity.escalated_by_user_id
+    row.escalated_to_user_id = entity.escalated_to_user_id
+    row.escalation_reason = entity.escalation_reason
     row.created_at = entity.created_at
     return row
 

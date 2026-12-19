@@ -30,6 +30,7 @@ from app.platform_core.di.container import ServiceContainer
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.ticket_system.application.ticket_attachments import TicketAttachmentService
 from app.ticket_system.application.ticket_categories import TicketCategoryService
+from app.ticket_system.application.triage import TicketTriageService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.orders import OrderService
 from app.ticket_system.application.commissions import CommissionService
@@ -95,6 +96,11 @@ class TicketSystemModule:
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             guild_resolver=guild_resolver,
         )
+        self.ticket_triage_service = TicketTriageService(
+            uow_factory=uow_factory, permission_checker=permission_checker,
+            members=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
+            notification_dispatcher=identity_module.notification_dispatcher,
+        )
         self.ticket_category_service = TicketCategoryService(
             uow_factory=uow_factory, dispatcher=self.dispatcher, permission_checker=permission_checker,
             guild_resolver=guild_resolver,
@@ -134,6 +140,7 @@ class TicketSystemModule:
         app.include_router(ticket_bot_router.router)
 
         app.dependency_overrides[deps.get_ticket_lifecycle_service] = lambda: self.ticket_lifecycle_service
+        app.dependency_overrides[deps.get_ticket_triage_service] = lambda: self.ticket_triage_service
         app.dependency_overrides[deps.get_order_service] = lambda: self.order_service
         app.dependency_overrides[deps.get_commission_service] = lambda: self.commission_service
         app.dependency_overrides[deps.get_staffing_service] = lambda: self.staffing_service

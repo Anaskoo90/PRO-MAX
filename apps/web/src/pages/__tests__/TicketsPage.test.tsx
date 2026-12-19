@@ -1,5 +1,5 @@
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +104,32 @@ describe("TicketsPage", () => {
         status: "open",
         sort: "-created_at",
       });
+    });
+  });
+
+  it("filters by priority and by tickets escalated to me, and shows each ticket's priority", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.tickets.search).mockResolvedValue({
+      data: [{ ...SAMPLE_TICKET, priority: "urgent", escalated_to_user_id: "u1" }],
+      page: 1, page_size: 20, total: 1, total_pages: 1,
+    });
+    render(
+      <MemoryRouter>
+        <TicketsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Need help");
+    const row = screen.getByRole("row", { name: /Need help/ });
+    expect(within(row).getByText("Urgent")).toBeInTheDocument();
+    expect(within(row).getByLabelText("Escalated")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Priority"), "urgent");
+    await user.click(screen.getByLabelText("Escalated to me"));
+    await user.selectOptions(screen.getByLabelText(/sort by/i), "-priority,-created_at");
+    await waitFor(() => {
+      expect(api.tickets.search).toHaveBeenLastCalledWith("org-1", expect.objectContaining({
+        page: 1, priority: "urgent", escalated_to_me: true, sort: "-priority,-created_at",
+      }));
     });
   });
 

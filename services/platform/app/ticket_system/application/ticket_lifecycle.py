@@ -45,6 +45,9 @@ def _to_dto(ticket: Ticket) -> TicketDTO:
         created_at=ticket.created_at,
         resolved_at=ticket.resolved_at, resolved_by_discord_user_id=ticket.resolved_by_discord_user_id,
         resolved_by_user_id=ticket.resolved_by_user_id,
+        priority=ticket.priority.value, escalated_at=ticket.escalated_at,
+        escalated_by_user_id=ticket.escalated_by_user_id, escalated_to_user_id=ticket.escalated_to_user_id,
+        escalation_reason=ticket.escalation_reason,
     )
 
 
@@ -166,6 +169,9 @@ class TicketLifecycleService:
         sort: list[SortField] | None = None,
         page: int = 1,
         page_size: int = 50,
+        priority: str | None = None,
+        escalated: bool | None = None,
+        escalated_to_user_id: UserId | None = None,
     ) -> PagedResult[TicketDTO]:
         """The dashboard's ticket-listing endpoint — same ticket:read
         permission as list_for_org, plus filtering/sorting/a real total
@@ -177,7 +183,8 @@ class TicketLifecycleService:
         async with self._uow_factory() as uow:
             tickets, total = await uow.tickets.search(
                 org_id, status=status, claimed_by_discord_user_id=claimed_by_discord_user_id, sort=sort,
-                offset=(page - 1) * page_size, limit=page_size,
+                offset=(page - 1) * page_size, limit=page_size, priority=priority, escalated=escalated,
+                escalated_to_user_id=escalated_to_user_id,
             )
             return PagedResult(items=[_to_dto(t) for t in tickets], total=total, page=page, page_size=page_size)
 

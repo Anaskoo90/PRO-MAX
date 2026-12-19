@@ -1,0 +1,23 @@
+/* Priority pills, word always shown. Normal is plain so the urgent ones stand out. */
+.badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.low {
+  background: color-mix(in srgb, var(--color-neutral) 12%, transparent);
+}
+
+.high {
+  background: color-mix(in srgb, var(--color-ticket-progress) 18%, transparent);
+  color: var(--color-ticket-progress);
+}
+
+.urgent {
+  background: color-mix(in srgb, var(--color-danger, #d64545) 18%, transparent);
+  color: var(--color-danger, #d64545);
+}

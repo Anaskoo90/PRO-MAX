@@ -5,6 +5,7 @@ Discord-facing equivalents these share an application service with."""
 from __future__ import annotations
 
 from urllib.parse import quote
+from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, File, UploadFile
@@ -22,9 +23,13 @@ from app.platform_core.storage.upload_contracts import MAX_UPLOAD_BYTES
 from app.ticket_system.application.ticket_attachments import TicketAttachmentService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.ticket_messages import TicketMessageService
+from app.ticket_system.application.triage import TicketTriageService
+from app.ticket_system.domain.entities import TicketPriority
 from app.ticket_system.domain.value_objects import TicketActor
 from app.ticket_system.presentation import deps
 from app.ticket_system.presentation.schemas import (
+    EscalateTicketRequest,
+    SetTicketPriorityRequest,
     ClaimTicketRequest,
     CloseTicketRequest,
     CreateTicketMessageRequest,
@@ -42,7 +47,7 @@ router = versioned_router(version="v1", tags=["tickets"])
 # The only fields search_for_org's underlying repository query knows how to
 # sort on today (see infrastructure/repositories.py's _SORTABLE_COLUMNS) —
 # kept in lockstep with that set rather than accepting anything wider.
-_TICKET_SORT_FIELDS = {"created_at", "ticket_number", "status"}
+_TICKET_SORT_FIELDS = {"created_at", "ticket_number", "status", "priority"}
 
 
 def _to_response(dto) -> TicketResponse:
@@ -56,6 +61,8 @@ def _to_response(dto) -> TicketResponse:
         closed_by_user_id=dto.closed_by_user_id, created_at=dto.created_at,
         resolved_at=dto.resolved_at, resolved_by_discord_user_id=dto.resolved_by_discord_user_id,
         resolved_by_user_id=dto.resolved_by_user_id,
+        priority=dto.priority, escalated_at=dto.escalated_at, escalated_by_user_id=dto.escalated_by_user_id,
+        escalated_to_user_id=dto.escalated_to_user_id, escalation_reason=dto.escalation_reason,
     )
 
 
@@ -65,7 +72,7 @@ def _to_list_item(dto) -> TicketListItemResponse:
         title=dto.title, status=dto.status,
         discord_channel_id=dto.discord_channel_id, opener_discord_user_id=dto.opener_discord_user_id,
         claimed_by_discord_user_id=dto.claimed_by_discord_user_id, created_at=dto.created_at,
-        closed_at=dto.closed_at,
+        closed_at=dto.closed_at, priority=dto.priority, escalated_to_user_id=dto.escalated_to_user_id,
     )
 
 
@@ -145,6 +152,9 @@ async def list_tickets(
     page: PageParams = Depends(page_params),
     status: str | None = None,
     claimed_by_discord_user_id: str | None = None,
+    priority: Literal["low", "normal", "high", "urgent"] | None = None,
+    escalated: bool | None = None,
+    escalated_to: Literal["me"] | None = None,
     sort: str | None = None,
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
@@ -158,7 +168,8 @@ async def list_tickets(
     result = await service.search_for_org(
         org_id=parsed_org_id, actor_user_id=claims.subject_user_id, status=status,
         claimed_by_discord_user_id=claimed_by_discord_user_id, sort=sort_fields,
-        page=page.page, page_size=page.page_size,
+        page=page.page, page_size=page.page_size, priority=priority, escalated=escalated,
+        escalated_to_user_id=claims.subject_user_id if escalated_to == "me" else None,
     )
     return PagedResponse.from_paged_result(
         PagedResult(items=[_to_list_item(t) for t in result.items], total=result.total, page=result.page,
@@ -207,6 +218,60 @@ async def list_ticket_messages(
             page_size=result.page_size,
         )
     )
+
+
+@router.put(
+    "/organizations/{org_id}/tickets/{ticket_id}/priority", response_model=DataResponse[TicketResponse],
+)
+async def set_ticket_priority(
+    org_id: str,
+    ticket_id: str,
+    request: SetTicketPriorityRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketTriageService = Depends(deps.get_ticket_triage_service),
+) -> DataResponse[TicketResponse]:
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    ticket = await service.set_priority(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
+        priority=TicketPriority(request.priority),
+    )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.post(
+    "/organizations/{org_id}/tickets/{ticket_id}/escalation", response_model=DataResponse[TicketResponse],
+)
+async def escalate_ticket(
+    org_id: str,
+    ticket_id: str,
+    request: EscalateTicketRequest,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketTriageService = Depends(deps.get_ticket_triage_service),
+) -> DataResponse[TicketResponse]:
+    """Ask a member to look at this ticket; they get an in-app notification."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    ticket = await service.escalate(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
+        to_user_id=request.to_user_id, reason=request.reason,
+    )
+    return DataResponse(data=_to_response(ticket))
+
+
+@router.delete(
+    "/organizations/{org_id}/tickets/{ticket_id}/escalation", response_model=DataResponse[TicketResponse],
+)
+async def clear_ticket_escalation(
+    org_id: str,
+    ticket_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketTriageService = Depends(deps.get_ticket_triage_service),
+) -> DataResponse[TicketResponse]:
+    """The escalation was dealt with (by the member it went to, or a ticket manager)."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    ticket = await service.clear_escalation(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
+    )
+    return DataResponse(data=_to_response(ticket))
 
 
 @router.post(

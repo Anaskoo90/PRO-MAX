@@ -46,6 +46,7 @@ class TicketOrmModel(TicketSystemBase):
     __tablename__ = "tickets"
     __table_args__ = (
         CheckConstraint(_TICKET_STATUS_CHECK, name="ck_tickets_status"),
+        CheckConstraint("priority IN ('low','normal','high','urgent')", name="ck_tickets_priority"),
         UniqueConstraint("org_id", "ticket_number", name="uq_tickets_org_id_ticket_number"),
         Index("ix_tickets_org_id", "org_id"),
         Index("ix_tickets_org_id_status", "org_id", "status"),
@@ -89,6 +90,11 @@ class TicketOrmModel(TicketSystemBase):
     resolved_at: Mapped[datetime | None] = mapped_column(nullable=True)
     resolved_by_discord_user_id: Mapped[str | None] = mapped_column(String, nullable=True)
     resolved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="normal", server_default=text("'normal'"))
+    escalated_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    escalated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    escalated_to_user_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    escalation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))

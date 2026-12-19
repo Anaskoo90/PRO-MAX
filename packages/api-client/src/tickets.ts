@@ -17,14 +17,23 @@ export interface TicketListItem {
   claimed_by_discord_user_id: string | null;
   created_at: string;
   closed_at: string | null;
+  priority?: TicketPriority;
+  /** Set while the ticket is escalated: the member asked to look at it. */
+  escalated_to_user_id?: string | null;
 }
+
+export type TicketPriority = "low" | "normal" | "high" | "urgent";
+export const TICKET_PRIORITIES: TicketPriority[] = ["low", "normal", "high", "urgent"];
 
 export interface TicketSearchParams {
   page?: number;
   page_size?: number;
   status?: string;
   claimed_by_discord_user_id?: string;
-  /** e.g. "-created_at" or "ticket_number" — see _TICKET_SORT_FIELDS on the backend. */
+  priority?: TicketPriority;
+  /** Only tickets escalated to the signed-in member. */
+  escalated_to_me?: boolean;
+  /** e.g. "-created_at", "-priority" (most urgent first) — see _TICKET_SORT_FIELDS on the backend. */
   sort?: string;
 }
 
@@ -38,6 +47,8 @@ export function createTicketsApi(client: ApiClient) {
       if (params.claimed_by_discord_user_id) {
         query.set("claimed_by_discord_user_id", params.claimed_by_discord_user_id);
       }
+      if (params.priority) query.set("priority", params.priority);
+      if (params.escalated_to_me) query.set("escalated_to", "me");
       if (params.sort) query.set("sort", params.sort);
 
       const queryString = query.toString();
@@ -60,6 +71,9 @@ export interface TicketDetail extends TicketListItem {
   resolved_at?: string | null;
   resolved_by_discord_user_id?: string | null;
   resolved_by_user_id?: string | null;
+  escalated_at?: string | null;
+  escalated_by_user_id?: string | null;
+  escalation_reason?: string | null;
 }
 
 export interface TicketMessage {
@@ -147,6 +161,26 @@ export function createTicketDetailApi(client: ApiClient) {
       const response = await client.get<{ data: Record<string, string> }>(
         `/api/v1/organizations/${orgId}/discord-member-names?ids=${encodeURIComponent(ids.join(","))}`,
       );
+      return response.data;
+    },
+
+    async setPriority(orgId: string, ticketId: string, priority: TicketPriority): Promise<TicketDetail> {
+      const response = await client.put<{ data: TicketDetail }>(`${base(orgId, ticketId)}/priority`, { priority });
+      return response.data;
+    },
+
+    /** Ask a member to look at this ticket; they get an in-app notification. */
+    async escalate(orgId: string, ticketId: string, toUserId: string, reason: string): Promise<TicketDetail> {
+      const response = await client.post<{ data: TicketDetail }>(`${base(orgId, ticketId)}/escalation`, {
+        to_user_id: toUserId,
+        reason,
+      });
+      return response.data;
+    },
+
+    /** The escalation was dealt with. */
+    async clearEscalation(orgId: string, ticketId: string): Promise<TicketDetail> {
+      const response = await client.delete<{ data: TicketDetail }>(`${base(orgId, ticketId)}/escalation`);
       return response.data;
     },
 
