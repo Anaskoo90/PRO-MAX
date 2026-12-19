@@ -8,11 +8,20 @@ Prints where it was sent through, never the password.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import sys
 
-from app.platform_core.configuration.settings import get_settings
-from app.platform_core.notifications.email_provider import EmailMessage, EmailSendError, SmtpEmailProvider
+# Run as a file from /pilot-bin, Python looks for imports next to the script: add the
+# platform's own folder (the image's working directory) so `app` is found.
+sys.path.insert(0, os.environ.get("PILOT_PLATFORM_DIR", os.getcwd()))
+
+from app.platform_core.configuration.settings import get_settings  # noqa: E402
+from app.platform_core.notifications.email_provider import (  # noqa: E402
+    EmailMessage,
+    EmailSendError,
+    SmtpEmailProvider,
+)
 
 _ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
