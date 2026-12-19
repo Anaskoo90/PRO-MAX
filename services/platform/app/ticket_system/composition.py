@@ -32,6 +32,7 @@ from app.ticket_system.application.ticket_attachments import TicketAttachmentSer
 from app.ticket_system.application.ticket_categories import TicketCategoryService
 from app.platform_core.jobs.scheduler import JobDefinition, JobScheduler
 from app.ticket_system.application.distribution import DistributionService
+from app.ticket_system.application.ops import OpsMonitorService
 from app.ticket_system.infrastructure.member_links_adapter import DiscordMemberLinksAdapter
 from app.ticket_system.application.triage import TicketTriageService
 from app.ticket_system.application.timeline import TicketTimelineService
@@ -55,12 +56,14 @@ from app.ticket_system.presentation import (
     commissions_router,
     orders_router,
     staffing_router,
+    ops_router,
     discord_names_router,
     tickets_router,
 )
 
 
 _AUTO_ASSIGN_INTERVAL_SECONDS = 60
+_OPS_CHECK_INTERVAL_SECONDS = 60
 
 
 class TicketSystemModule:
@@ -114,8 +117,17 @@ class TicketSystemModule:
             members=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
             notification_dispatcher=identity_module.notification_dispatcher,
         )
-        # Handing over and sharing out tickets by shift, for organizations that turned it on.
+        self.ops_monitor_service = OpsMonitorService(
+            uow_factory=uow_factory, permission_checker=permission_checker,
+            members=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
+            notification_dispatcher=identity_module.notification_dispatcher,
+        )
+        # Handing over and sharing out tickets by shift, for organizations that turned it on;
+        # and the check that tells owners when the bot or reply delivery stops.
         self.job_scheduler = JobScheduler()
+        self.job_scheduler.register(JobDefinition(
+            name="ticket_ops_check", func=self._ops_check, interval_seconds=_OPS_CHECK_INTERVAL_SECONDS,
+        ))
         self.job_scheduler.register(JobDefinition(
             name="ticket_auto_assign", func=self._auto_assign, interval_seconds=_AUTO_ASSIGN_INTERVAL_SECONDS,
         ))
@@ -139,6 +151,9 @@ class TicketSystemModule:
             file_storage=identity_module.file_storage,
         )
 
+    async def _ops_check(self) -> None:
+        await self.ops_monitor_service.check_all()
+
     async def _auto_assign(self) -> None:
         await self.distribution_service.run_all()
 
@@ -159,6 +174,7 @@ class TicketSystemModule:
         app.include_router(orders_router.router)
         app.include_router(commissions_router.router)
         app.include_router(staffing_router.router)
+        app.include_router(ops_router.router)
         app.include_router(discord_names_router.router)
         app.include_router(ticket_categories_router.router)
         app.include_router(ticket_bot_router.router)
@@ -170,6 +186,7 @@ class TicketSystemModule:
         app.dependency_overrides[deps.get_commission_service] = lambda: self.commission_service
         app.dependency_overrides[deps.get_staffing_service] = lambda: self.staffing_service
         app.dependency_overrides[deps.get_distribution_service] = lambda: self.distribution_service
+        app.dependency_overrides[deps.get_ops_monitor_service] = lambda: self.ops_monitor_service
         app.dependency_overrides[deps.get_discord_name_service] = lambda: self.discord_name_service
         app.dependency_overrides[deps.get_ticket_category_service] = lambda: self.ticket_category_service
         app.dependency_overrides[deps.get_ticket_message_service] = lambda: self.ticket_message_service

@@ -8,6 +8,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import styles from "./DashboardHomePage.module.css";
 import { T, tr } from "../i18n/I18n";
 import { GettingStarted } from "../onboarding/GettingStarted";
+import { SystemStatus } from "../onboarding/SystemStatus";
 
 interface Summary {
   openTicketCount: number;
@@ -66,6 +67,7 @@ export function DashboardHomePage() {
         {user ? `, ${user.display_name}` : ""}
       </h1>
       {orgId && user && <GettingStarted orgId={orgId} user={user} />}
+      {orgId && <SystemStatus orgId={orgId} />}
 
       {error && <ErrorState message={error} />}
 

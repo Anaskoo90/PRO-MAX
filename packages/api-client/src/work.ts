@@ -260,6 +260,16 @@ export interface Order {
   amount_paid?: string;
 }
 
+export interface OpsStatus {
+  bot_last_seen_at: string | null;
+  /** null: no bot has contacted this organization yet. */
+  bot_ok: boolean | null;
+  replies_waiting: number;
+  oldest_waiting_since: string | null;
+  replies_failed_last_day: number;
+  open_alerts: Record<string, string>;
+}
+
 /** A ticket handed over at shift end ("handed_over") or given to someone on shift ("assigned"). */
 export interface TicketMove {
   ticket_id: string;
@@ -558,6 +568,9 @@ export function createWorkApi(client: ApiClient) {
     ) =>
       data(client.post<DataResponse<StaffShift>>(`${v1}/organizations/${orgId}/shifts`, input)),
     deleteShift: (orgId: string, shiftId: string) => client.delete<void>(`${v1}/organizations/${orgId}/shifts/${shiftId}`),
+    /** Managers: is the Discord bot alive and are replies reaching Discord? (403 for others) */
+    opsStatus: (orgId: string) =>
+      data(client.get<DataResponse<OpsStatus>>(`${v1}/organizations/${orgId}/ops/status`)),
     getAutoAssign: (orgId: string) =>
       data(client.get<DataResponse<{ enabled: boolean }>>(`${v1}/organizations/${orgId}/staff/auto-assign`)),
     setAutoAssign: (orgId: string, enabled: boolean) =>

@@ -1,5 +1,5 @@
 # GuildDesk local pilot for Windows (PowerShell 5.1 or 7).
-# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|backup|logs [service]
+# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|backup|restore <file>|logs [service]
 # Guide (Arabic): docs\operations\local-pilot.ar.md. Never prints a secret.
 param(
     [Parameter(Position = 0)][string]$Command = "",
@@ -59,6 +59,26 @@ function Wait-ForApi {
 
 function Get-PublicUrl { (Invoke-Compose @("exec", "-T", "api", "cat", "/pilot/public/url")) -join "" }
 
+function Invoke-Backup {
+    # A copy of the whole database in backups\guilddesk-<date>.dump (PostgreSQL custom format),
+    # checked readable before it is kept. The dump is written inside the database container
+    # and copied out, so PowerShell never touches its bytes. Keep the file private: it holds
+    # all the pilot's data. Returns the file's path.
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $target = Join-Path $PSScriptRoot "backups\guilddesk-$stamp.dump"
+    New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot "backups") | Out-Null
+    Invoke-Compose @("exec", "-T", "postgres", "pg_dump", "-U", "guilddesk", "-d", "guilddesk", "-Fc", "-f", "/tmp/guilddesk.dump") | Out-Null
+    try {
+        $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/guilddesk.dump") | Measure-Object).Count
+        if ($entries -lt 10) { Stop-WithError "The backup looks empty ($entries entries); nothing was kept." }
+        Invoke-Compose @("cp", "postgres:/tmp/guilddesk.dump", $target) | Out-Null
+    }
+    finally { Invoke-Compose @("exec", "-T", "postgres", "rm", "-f", "/tmp/guilddesk.dump") | Out-Null }
+    $size = [math]::Round((Get-Item -LiteralPath $target).Length / 1KB)
+    Write-Host "Backup saved: $target ($size KB, $entries entries checked)" -ForegroundColor Green
+    return $target
+}
+
 function Start-Pilot {
     Test-Preflight
     # Stop the previous run (data volumes are kept): a Quick Tunnel gets a new address on every
@@ -96,23 +116,31 @@ switch ($Command) {
         try { Invoke-Compose @("exec", "-T", "-e", "DEMO_PASSWORD", "api", "python", "/pilot-bin/demo_seed.py") }
         finally { Remove-Item Env:DEMO_PASSWORD -ErrorAction SilentlyContinue }
     }
-    "backup" {
-        # A copy of the whole database in backups\guilddesk-<date>.dump (PostgreSQL custom format),
-        # checked readable before it is kept. The dump is written inside the database container
-        # and copied out, so PowerShell never touches its bytes. Keep the file private: it holds
-        # all the pilot's data.
-        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-        $target = Join-Path $PSScriptRoot "backups\guilddesk-$stamp.dump"
-        New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot "backups") | Out-Null
-        Invoke-Compose @("exec", "-T", "postgres", "pg_dump", "-U", "guilddesk", "-d", "guilddesk", "-Fc", "-f", "/tmp/guilddesk.dump")
+    "backup" { Invoke-Backup | Out-Null }
+    "restore" {
+        # Replaces ALL the pilot's data with a backup made by "backup". Checks the file first,
+        # asks you to type RESTORE, saves a backup of the current data, then restores and starts
+        # the pilot again (new public address, as on every start).
+        if (-not $Rest -or -not $Rest[0]) { Stop-WithError "Usage: .\pilot.ps1 restore backups\guilddesk-<date>.dump" }
+        $source = (Resolve-Path -LiteralPath $Rest[0] -ErrorAction SilentlyContinue)
+        if (-not $source) { Stop-WithError "No such file: $($Rest[0])" }
+        Invoke-Compose @("cp", "$source", "postgres:/tmp/restore.dump")
         try {
-            $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/guilddesk.dump") | Measure-Object).Count
-            if ($entries -lt 10) { Stop-WithError "The backup looks empty ($entries entries); nothing was kept." }
-            Invoke-Compose @("cp", "postgres:/tmp/guilddesk.dump", $target)
+            $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/restore.dump") | Measure-Object).Count
+            if ($entries -lt 10) { Stop-WithError "That file doesn't look like a GuildDesk backup ($entries entries). Nothing changed." }
+            Write-Host "This replaces ALL the pilot's current data with: $source ($entries entries)." -ForegroundColor Yellow
+            $answer = Read-Host "Type RESTORE to go ahead (anything else cancels)"
+            if ($answer -cne "RESTORE") { Write-Host "Cancelled. Nothing changed."; exit 1 }
+            $safety = Invoke-Backup
+            Write-Host "Current data saved first: $safety"
+            Invoke-Compose @("stop", "api", "discord-bot", "web")
+            Invoke-Compose @("exec", "-T", "postgres", "dropdb", "-U", "guilddesk", "--if-exists", "--force", "guilddesk")
+            Invoke-Compose @("exec", "-T", "postgres", "createdb", "-U", "guilddesk", "-O", "guilddesk", "guilddesk")
+            Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-U", "guilddesk", "-d", "guilddesk", "--no-owner", "--exit-on-error", "/tmp/restore.dump")
         }
-        finally { Invoke-Compose @("exec", "-T", "postgres", "rm", "-f", "/tmp/guilddesk.dump") }
-        $size = [math]::Round((Get-Item -LiteralPath $target).Length / 1KB)
-        Write-Host "Backup saved: $target ($size KB, $entries entries checked)" -ForegroundColor Green
+        finally { & docker compose --env-file pilot.env exec -T postgres rm -f /tmp/restore.dump *> $null }
+        Write-Host "Restored. Starting the pilot again..." -ForegroundColor Green
+        Start-Pilot
     }
-    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | backup | logs [service]"; exit 2 }
+    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | backup | restore <file> | logs [service]"; exit 2 }
 }

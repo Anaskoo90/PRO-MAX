@@ -36,6 +36,8 @@ from app.ticket_system.domain.exceptions import (
 DELIVERY_LEASE_SECONDS = 60
 DELIVERY_MAX_ATTEMPTS = 5
 DELIVERY_BATCH = 10
+HEARTBEAT_EVERY_SECONDS = 30
+_LAST_BEAT: dict[str, datetime] = {}
 from app.ticket_system.domain.value_objects import TicketActor
 
 
@@ -135,6 +137,7 @@ class TicketMessageService:
             if org_id is not None:
                 linked[guild_id] = OrgId(org_id)
         async with self._uow_factory() as uow:
+            await self._record_bot_contact(uow, linked)
             leased = await uow.ticket_messages.claim_deliveries(
                 discord_guild_ids=list(linked), now=utcnow(), limit=DELIVERY_BATCH,
                 lease_seconds=DELIVERY_LEASE_SECONDS, max_attempts=DELIVERY_MAX_ATTEMPTS,
@@ -154,6 +157,16 @@ class TicketMessageService:
                 body=message.body, author_name=name or "Support team",
             ))
         return deliveries
+
+    async def _record_bot_contact(self, uow, linked: dict[str, OrgId]) -> None:
+        """The bot asked for these servers' replies: it is alive (see application/ops.py).
+        Written at most every 30 seconds per server, from this process."""
+        now = utcnow()
+        for guild_id, org_id in linked.items():
+            last = _LAST_BEAT.get(guild_id)
+            if last is None or (now - last).total_seconds() >= HEARTBEAT_EVERY_SECONDS:
+                await uow.ops.beat(discord_guild_id=guild_id, org_id=org_id, at=now)
+                _LAST_BEAT[guild_id] = now
 
     async def confirm_delivery_from_bot(self, *, message_id: EntityId, discord_message_id: str) -> TicketMessageDTO:
         """The bot posted the reply: remember the Discord message it became."""
