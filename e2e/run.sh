@@ -38,6 +38,6 @@ for url in http://127.0.0.1:8000/health/ready http://localhost:5173/login; do
 done
 
 E2E_MAIL_DIR="$mail_dir" E2E_API=http://127.0.0.1:8000 E2E_WEB=http://localhost:5173 \
-  "$test_py" -m pytest -q -p no:cacheprovider "$root/e2e/test_mvp_journey.py" "$root/e2e/test_work_journey.py" "$@" || {
+  "$test_py" -m pytest -q -p no:cacheprovider "$root/e2e/test_mvp_journey.py" "$root/e2e/test_work_journey.py" "$root/e2e/test_operations_journey.py" "$@" || {
     echo "--- API log tail"; tail -40 "$logs/api.log"; exit 1;
   }

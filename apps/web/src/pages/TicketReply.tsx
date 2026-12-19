@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ApiRequestError, type TicketMessage } from "@guilddesk/api-client";
 import { api } from "../api/apiClient";
 import { T, tr } from "../i18n/I18n";
+import styles from "./TicketForms.module.css";
 
 /** Reply to the customer from the website: the bot posts it in the ticket's Discord channel. */
 export function TicketReplyBox({
@@ -33,7 +34,7 @@ export function TicketReplyBox({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} aria-label={tr("Reply to the customer")}>
+    <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} aria-label={tr("Reply to the customer")}>
       <label>
         <T>Reply to the customer</T>
         <textarea
