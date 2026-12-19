@@ -20,6 +20,8 @@ TIMELINE_DETAILS: dict[str, tuple[str, ...]] = {
     "ticket_claimed": ("claimed_by_discord_user_id",),
     "ticket_unclaimed": (),
     "ticket_transferred": ("claimed_by_discord_user_id",),
+    "ticket_handed_over": ("to_user_id", "from_user_id"),
+    "ticket_auto_assigned": ("to_user_id",),
     "ticket_resolved": ("resolved_by_discord_user_id",),
     "ticket_reopened": ("was_closed",),
     "ticket_closed": ("closed_by_discord_user_id",),

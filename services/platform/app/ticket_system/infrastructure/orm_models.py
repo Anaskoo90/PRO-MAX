@@ -373,6 +373,18 @@ class CommissionApprovalOrmModel(TicketSystemBase):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class StaffingSettingsOrmModel(TicketSystemBase):
+    """Per organization: whether tickets are handed over at shift end and shared out automatically."""
+
+    __tablename__ = "staffing_settings"
+    __table_args__ = ({"schema": "ticket_system"},)
+
+    org_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    auto_assign: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=text("false"))
+    updated_by_user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ShiftOrmModel(TicketSystemBase):
     __tablename__ = "shifts"
     __table_args__ = (

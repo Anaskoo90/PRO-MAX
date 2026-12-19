@@ -32,6 +32,10 @@ export function describeEntry(entry: TicketTimelineEntry, name: Name): string {
       return `${tr("Claimed by")} ${name(str("claimed_by_discord_user_id"), null)}`;
     case "ticket_transferred":
       return `${tr("Transferred to")} ${name(str("claimed_by_discord_user_id"), null)}`;
+    case "ticket_handed_over":
+      return `${tr("Handed over to")} ${name(null, str("to_user_id"))} (${tr("shift ended")})`;
+    case "ticket_auto_assigned":
+      return `${tr("Given to")} ${name(null, str("to_user_id"))} (${tr("on shift")})`;
     case "ticket_reopened":
       return d.was_closed ? tr("Reopened after it was closed") : tr("Reopened");
     case "ticket_priority_changed": {

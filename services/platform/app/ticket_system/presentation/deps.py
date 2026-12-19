@@ -73,6 +73,10 @@ def get_commission_service() -> CommissionService:
     raise NotImplementedError("CommissionService dependency not wired")
 
 
+def get_distribution_service():
+    raise NotImplementedError("DistributionService dependency not wired")
+
+
 def get_staffing_service() -> StaffingService:
     raise NotImplementedError("StaffingService dependency not wired")
 

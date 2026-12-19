@@ -260,6 +260,15 @@ export interface Order {
   amount_paid?: string;
 }
 
+/** A ticket handed over at shift end ("handed_over") or given to someone on shift ("assigned"). */
+export interface TicketMove {
+  ticket_id: string;
+  ticket_number: number;
+  kind: "handed_over" | "assigned";
+  from_user_id: string | null;
+  to_user_id: string;
+}
+
 export type PaymentKind = "payment" | "refund";
 export const PAYMENT_METHODS = ["cash", "bank_transfer", "card", "wallet", "paypal", "crypto", "other"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -549,6 +558,12 @@ export function createWorkApi(client: ApiClient) {
     ) =>
       data(client.post<DataResponse<StaffShift>>(`${v1}/organizations/${orgId}/shifts`, input)),
     deleteShift: (orgId: string, shiftId: string) => client.delete<void>(`${v1}/organizations/${orgId}/shifts/${shiftId}`),
+    getAutoAssign: (orgId: string) =>
+      data(client.get<DataResponse<{ enabled: boolean }>>(`${v1}/organizations/${orgId}/staff/auto-assign`)),
+    setAutoAssign: (orgId: string, enabled: boolean) =>
+      data(client.put<DataResponse<{ enabled: boolean }>>(`${v1}/organizations/${orgId}/staff/auto-assign`, { enabled })),
+    runAutoAssign: (orgId: string) =>
+      data(client.post<DataResponse<TicketMove[]>>(`${v1}/organizations/${orgId}/staff/auto-assign/run`, {})),
     onNow: (orgId: string, tz: string) =>
       data(client.get<DataResponse<StaffShift[]>>(`${v1}/organizations/${orgId}/staff/on-now?tz=${encodeURIComponent(tz)}`)),
     listLeave: (orgId: string) => data(client.get<DataResponse<LeaveRequest[]>>(`${v1}/organizations/${orgId}/leave-requests`)),

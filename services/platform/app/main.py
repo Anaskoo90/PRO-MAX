@@ -127,10 +127,12 @@ async def lifespan(app: FastAPI):
     await tasks_module.job_scheduler.start()
     await boards_module.job_scheduler.start()
     await workflow_engine_module.job_scheduler.start()
+    await ticket_system_module.job_scheduler.start()
     await logger.ainfo("platform_core_startup_complete", environment=settings.environment)
     try:
         yield
     finally:
+        await ticket_system_module.job_scheduler.stop()
         await workflow_engine_module.job_scheduler.stop()
         await boards_module.job_scheduler.stop()
         await tasks_module.job_scheduler.stop()
