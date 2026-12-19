@@ -60,5 +60,7 @@ node_modules
 # Local pilot: owner-entered values, never committed
 infrastructure/pilot/pilot.env
 infrastructure/pilot/bot-token.txt
+infrastructure/pilot/smtp-password.txt
+infrastructure/pilot/tunnel-token.txt
 infrastructure/pilot/backup.dump
 infrastructure/pilot/backups/

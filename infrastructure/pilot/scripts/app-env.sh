@@ -36,6 +36,13 @@ export GUILDDESK_SECRET_JWT_SIGNING_KEY="$(secret jwt_signing_key)"
 export GUILDDESK_SECRET_TOKEN_HASH_PEPPER="$(secret token_hash_pepper)"
 export GUILDDESK_SECRET_FIELD_ENCRYPTION_KEY="$(secret field_encryption_key)"
 export GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET="$(secret discord_bot_service_secret)"
+# A real mail service (`pilot email`): its password is a file secret, empty until then.
+if [ -s /run/secrets/smtp_password ] && [ -n "${PILOT_SMTP_USERNAME:-}" ]; then
+  export SMTP_USERNAME="$PILOT_SMTP_USERNAME"
+  SMTP_PASSWORD="$(cat /run/secrets/smtp_password)"
+  export SMTP_PASSWORD
+fi
+unset PILOT_SMTP_USERNAME
 export WEB_APP_BASE_URL="$PUBLIC_URL"
 export CORS_ALLOWED_ORIGINS="[\"$PUBLIC_URL\"]"
 

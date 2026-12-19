@@ -47,6 +47,7 @@ jobs:
         run: |
           printf 'DISCORD_APPLICATION_ID=123456789012345678\nDISCORD_GUILD_ID=\n' > pilot.env
           python3 -c 'import secrets; print(secrets.token_urlsafe(54))' > bot-token.txt
+          : > smtp-password.txt
 
       - name: The bot token never appears in the resolved Compose file
         run: |
@@ -102,6 +103,49 @@ jobs:
           test "$(docker compose --env-file pilot.env exec -T postgres psql -U guilddesk -d guilddesk -qtAc 'select id from pilot_ci_marker')" = 7
           pwsh -NoProfile -File ./pilot.ps1 check
           echo "backup, update and restore work"
+
+      - name: Emails (test email to the inbox; a mail password reaches only the API process)
+        run: |
+          out="$(pwsh -NoProfile -File ./pilot.ps1 email test ci-mail@example.test)"
+          echo "$out" | grep -q "Test email sent to ci-mail@example.test through mailpit:1025"
+          curl -fsS "http://127.0.0.1:8025/api/v1/search?query=to:ci-mail@example.test" | python3 -c '
+          import json, sys
+          found = json.load(sys.stdin)
+          assert any(m.get("Subject") == "GuildDesk test email" for m in found.get("messages", [])), found
+          print("test email delivered to the inbox")'
+          password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          printf '%s' "$password" > smtp-password.txt
+          docker compose --env-file pilot.env exec -T -e PILOT_SMTP_USERNAME=ci-user api /bin/sh /pilot-bin/app-env.sh python -c "
+          from app.platform_core.configuration.settings import get_settings
+          s = get_settings()
+          assert s.smtp_username == 'ci-user'
+          assert s.smtp_password.get_secret_value() == open('/run/secrets/smtp_password').read()
+          print('mail credentials reach the API')"
+          if docker compose --env-file pilot.env config | grep -qF "$password"; then echo "mail password leaked into docker compose config"; exit 1; fi
+          if docker compose --env-file pilot.env exec -T api env | grep -qF "$password"; then echo "mail password is a container variable"; exit 1; fi
+          : > smtp-password.txt
+
+      - name: Fixed address (own tunnel) keeps its token out of the Compose file
+        run: |
+          token="eyJ$(python3 -c 'import secrets; print(secrets.token_urlsafe(60))')"
+          printf '%s' "$token" > tunnel-token.txt
+          config="$(docker compose --env-file pilot.env -f compose.yml -f compose.fixed-url.yml config)"
+          echo "$config" | grep -q -- "--token-file"
+          if echo "$config" | grep -qF "$token"; then echo "tunnel token leaked"; exit 1; fi
+          : > tunnel-token.txt
+
+      - name: Backup retention and the scheduled backup
+        run: |
+          for n in 1 2 3 4 5; do : > "backups/guilddesk-2000010$n-000000.dump"; done
+          PILOT_BACKUP_KEEP=3 pwsh -NoProfile -File ./pilot.ps1 backup
+          test "$(ls backups | grep -cE '^guilddesk-[0-9]{8}-[0-9]{6}\.dump$')" = 3
+          test ! -e backups/guilddesk-20000101-000000.dump
+          pwsh -NoProfile -File ./pilot.ps1 backup scheduled
+          grep -q " saved " backups/schedule.log
+          ./pilot.sh stop
+          pwsh -NoProfile -File ./pilot.ps1 backup scheduled
+          grep -q "skipped: the pilot is not running" backups/schedule.log
+          echo "retention and scheduled backups work"
 
       - name: Free Quick Tunnel end to end (best effort)
         continue-on-error: true

@@ -1,0 +1,13 @@
+# Added by pilot.ps1 / pilot.sh when tunnel-token.txt holds a token (`pilot fixed-url`):
+# cloudflared runs your own Cloudflare tunnel, so the pilot keeps one address
+# (PILOT_PUBLIC_URL in pilot.env) across restarts. In Cloudflare, the tunnel's public hostname
+# must send traffic to http://web:8080. The token is read from a file secret: it is not an
+# environment variable and never appears in `docker compose config`.
+services:
+  cloudflared:
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run", "--token-file", "/run/secrets/tunnel_token"]
+    secrets: [tunnel_token]
+
+secrets:
+  tunnel_token:
+    file: ./tunnel-token.txt
