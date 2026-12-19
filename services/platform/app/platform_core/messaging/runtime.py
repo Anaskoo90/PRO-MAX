@@ -21,7 +21,7 @@ class MessagingRuntime:
             exchange_name=settings.rabbitmq_exchange,
             connection_timeout_seconds=settings.rabbitmq_connection_timeout_seconds,
         )
-        self._engine = create_async_engine(str(settings.database_url))
+        self._engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
         self.outbox_relay = SqlAlchemyOutboxRelay(
             engine=self._engine,
             message_bus=self.message_bus,

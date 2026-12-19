@@ -5,9 +5,11 @@ different auth boundary)."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import Depends
+from pydantic import BaseModel
 
 from app.platform_core.api.responses import DataResponse
 from app.platform_core.api.versioning import versioned_router
@@ -112,3 +114,25 @@ async def update_ticket_category(
         name=request.name, is_active=request.is_active, expected_version=request.expected_version,
     )
     return DataResponse(data=_to_response(category))
+
+
+class TicketPanelResponse(BaseModel):
+    discord_guild_id: str
+    discord_channel_id: str
+    discord_message_id: str
+    posted_at: datetime
+
+
+@router.get("/organizations/{org_id}/ticket-panels", response_model=DataResponse[list[TicketPanelResponse]])
+async def list_ticket_panels(
+    org_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketCategoryService = Depends(deps.get_ticket_category_service),
+) -> DataResponse[list[TicketPanelResponse]]:
+    """Where the bot posted this organization's ticket panels, newest first."""
+    panels = await service.list_panels(org_id=_assert_path_matches_claims_org(org_id, claims),
+                                       actor_user_id=claims.subject_user_id)
+    return DataResponse(data=[TicketPanelResponse(
+        discord_guild_id=p.discord_guild_id, discord_channel_id=p.discord_channel_id,
+        discord_message_id=p.discord_message_id, posted_at=p.posted_at) for p in panels])
+

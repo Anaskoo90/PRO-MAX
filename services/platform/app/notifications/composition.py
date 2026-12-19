@@ -21,7 +21,7 @@ class NotificationsModule:
         self, settings: PlatformSettings, identity_module: IdentityModule
     ) -> None:
         self._settings = settings
-        self._engine = create_async_engine(str(settings.database_url))
+        self._engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
         session_factory = async_sessionmaker(self._engine, expire_on_commit=False)
 
         def uow_factory() -> NotificationsUnitOfWork:

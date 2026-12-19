@@ -30,8 +30,9 @@ from app.platform_core.errors.domain_exceptions import ConcurrencyConflictError
 
 from app.platform_core.events.dispatcher import EventDispatcher
 from app.platform_core.shared_kernel.types import EntityId, OrgId, UserId
+from app.platform_core.shared_kernel.utils import utcnow
 from app.ticket_system.application.authorization_helpers import TicketAuthorization
-from app.ticket_system.application.dtos import TicketCategoryDTO
+from app.ticket_system.application.dtos import TicketCategoryDTO, TicketPanelDTO
 from app.ticket_system.application.ports import GuildResolverPort, OrgPermissionCheckerPort
 from app.ticket_system.domain.audit import TicketAuditEventCategory, TicketAuditLogRecord
 from app.ticket_system.domain.entities import TicketCategory
@@ -122,6 +123,38 @@ class TicketCategoryService:
         async with self._uow_factory() as uow:
             categories = await uow.ticket_categories.list_for_guild(discord_guild_id, active_only=active_only)
             return [_to_dto(c) for c in categories if c.org_id == org_id]
+
+    async def record_panel_from_bot(
+        self, *, discord_guild_id: str, discord_channel_id: str, discord_message_id: str,
+        posted_by_discord_user_id: str | None,
+    ) -> TicketPanelDTO:
+        """The bot posted a ticket panel (/ticket-panel-post) in a server linked to an organization."""
+        org_id = await self._guild_resolver.resolve_org_id(discord_guild_id=discord_guild_id)
+        if org_id is None:
+            raise GuildNotLinkedForTicketsError(discord_guild_id)
+        now = utcnow()
+        async with self._uow_factory() as uow:
+            await uow.ticket_panels.record(
+                org_id=OrgId(org_id), discord_guild_id=discord_guild_id, discord_channel_id=discord_channel_id,
+                discord_message_id=discord_message_id, posted_by_discord_user_id=posted_by_discord_user_id, at=now,
+            )
+            await uow.audit_logs.add(TicketAuditLogRecord.create(
+                org_id=OrgId(org_id), category=TicketAuditEventCategory.TICKET_CHANGE, action="ticket_panel_posted",
+                actor_user_id=None, resource_type="ticket_panel", resource_id=discord_message_id,
+                metadata={"discord_guild_id": discord_guild_id, "discord_channel_id": discord_channel_id,
+                          "posted_by_discord_user_id": posted_by_discord_user_id},
+            ))
+            await uow.commit()
+        return TicketPanelDTO(discord_guild_id=discord_guild_id, discord_channel_id=discord_channel_id,
+                              discord_message_id=discord_message_id, posted_at=now)
+
+    async def list_panels(self, *, org_id: OrgId, actor_user_id: UserId) -> list[TicketPanelDTO]:
+        """Where this organization's ticket panels were posted, newest first."""
+        await self._authorization.assert_permission(org_id=org_id, user_id=actor_user_id, action="read")
+        async with self._uow_factory() as uow:
+            rows = await uow.ticket_panels.list_for_org(org_id)
+        return [TicketPanelDTO(discord_guild_id=r.discord_guild_id, discord_channel_id=r.discord_channel_id,
+                               discord_message_id=r.discord_message_id, posted_at=r.posted_at) for r in rows]
 
     async def list_for_guild_from_bot(
         self, *, discord_guild_id: str, active_only: bool = True

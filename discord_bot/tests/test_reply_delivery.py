@@ -133,3 +133,17 @@ async def test_a_reply_to_a_closed_looking_channel_puts_the_channel_back_first()
     channel.edit.assert_awaited_once_with(name="support-mo", reason="GuildDesk ticket reopened")
     assert restored == [555]
     api.confirm_reply_delivery.assert_awaited_once_with(message_id="m1", discord_message_id="9002")
+
+
+async def test_api_client_records_a_posted_panel() -> None:
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.content))
+        return httpx.Response(204)
+
+    assert await _api_client(handler).record_ticket_panel(
+        discord_guild_id="111", discord_channel_id="5", discord_message_id="77", posted_by_discord_user_id="9")
+    assert seen[0][0] == "/api/v1/discord/guilds/111/ticket-panels"
+    assert b'"discord_message_id":"77"' in seen[0][1].replace(b" ", b"")
+

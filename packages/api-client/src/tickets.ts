@@ -98,6 +98,13 @@ export interface TicketTimelineEntry {
   details: Record<string, unknown>;
 }
 
+export interface TicketPanel {
+  discord_guild_id: string;
+  discord_channel_id: string;
+  discord_message_id: string;
+  posted_at: string;
+}
+
 export interface TicketAttachment {
   id: string;
   ticket_id: string;
@@ -220,6 +227,12 @@ export function createTicketDetailApi(client: ApiClient) {
 
 export function createTicketCategoriesApi(client: ApiClient) {
   return {
+    /** Where the bot posted this organization's ticket panels, newest first. */
+    async listPanels(orgId: string): Promise<TicketPanel[]> {
+      const response = await client.get<{ data: TicketPanel[] }>(`/api/v1/organizations/${orgId}/ticket-panels`);
+      return response.data;
+    },
+
     async listForGuild(orgId: string, discordGuildId: string, includeInactive = true): Promise<TicketCategory[]> {
       const query = new URLSearchParams({ discord_guild_id: discordGuildId });
       if (includeInactive) query.set("include_inactive", "true");

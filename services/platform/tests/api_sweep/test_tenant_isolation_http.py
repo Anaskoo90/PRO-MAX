@@ -41,6 +41,8 @@ _NOT_SWEPT = {
         "self-scoped: removes only the caller's own trusted device (identity tests); needs an MFA device",
     ("PUT", "/api/v1/discord/guilds/{discord_guild_id}/member-names"):
         "bot-secret route: no user session reaches it; guild ownership checked in the bot route tests",
+    ("POST", "/api/v1/discord/guilds/{discord_guild_id}/ticket-panels"):
+        "bot-secret route: no user session reaches it; test_ticket_panels_http checks the server link",
     ("GET", "/api/v1/discord/guilds/{discord_guild_id}/active-tickets"):
         "bot-secret route: no user session reaches it; guild ownership checked in the bot route tests",
     ("POST", "/api/v1/discord/reply-deliveries/{message_id}/sent"):

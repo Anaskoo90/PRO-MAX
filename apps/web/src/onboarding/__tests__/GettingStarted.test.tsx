@@ -8,7 +8,7 @@ vi.mock("../../api/apiClient", () => ({
     roles: { listForMember: vi.fn(), getPermissionMatrix: vi.fn() },
     organizations: { get: vi.fn(), searchMembers: vi.fn() },
     discord: { listGuildLinks: vi.fn() },
-    ticketCategories: { listForGuild: vi.fn() },
+    ticketCategories: { listForGuild: vi.fn(), listPanels: vi.fn() },
     tickets: { search: vi.fn() },
     invitations: { listPending: vi.fn() },
   },
@@ -42,6 +42,7 @@ function newOrganization(asRole = OWNER) {
   vi.mocked(api.organizations.searchMembers).mockResolvedValue(page([], 1) as never);
   vi.mocked(api.discord.listGuildLinks).mockResolvedValue([]);
   vi.mocked(api.ticketCategories.listForGuild).mockResolvedValue([]);
+  vi.mocked(api.ticketCategories.listPanels).mockResolvedValue([]);
   vi.mocked(api.tickets.search).mockResolvedValue(page([]) as never);
   vi.mocked(api.invitations.listPending).mockResolvedValue([]);
 }
@@ -146,6 +147,17 @@ describe("loadSetupFacts", () => {
     expect(facts.panel).toBe(false);
     expect(api.ticketCategories.listForGuild).toHaveBeenCalledTimes(1);
     expect(api.ticketCategories.listForGuild).toHaveBeenCalledWith("o1", "g1", false);
+  });
+
+  it("a panel the bot recorded completes the step, before any ticket arrives", async () => {
+    vi.mocked(api.discord.listGuildLinks).mockResolvedValue([LINK]);
+    vi.mocked(api.ticketCategories.listForGuild).mockResolvedValue([CATEGORY]);
+    vi.mocked(api.ticketCategories.listPanels).mockResolvedValue([
+      { discord_guild_id: "g1", discord_channel_id: "5", discord_message_id: "77", posted_at: "2026-12-19T03:00:00Z" },
+    ]);
+    expect((await loadSetupFacts("o1", USER)).panel).toBe(true);
+    vi.mocked(api.ticketCategories.listPanels).mockRejectedValue(new Error("down"));
+    expect((await loadSetupFacts("o1", USER)).panel).toBeNull(); // can't tell: not "not done"
   });
 
   it("an inactive organization or unverified account is not activated", async () => {

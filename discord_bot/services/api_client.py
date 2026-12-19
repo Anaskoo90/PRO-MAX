@@ -252,6 +252,22 @@ class ApiClient:
             return DiscordSetupResult(ok=False, error_message=self._error_message(response))
         return DiscordSetupResult(ok=True)
 
+    async def record_ticket_panel(
+        self, *, discord_guild_id: str, discord_channel_id: str, discord_message_id: str,
+        posted_by_discord_user_id: str | None,
+    ) -> bool:
+        """POST /api/v1/discord/guilds/{id}/ticket-panels: tell the website a panel was posted."""
+        try:
+            response = await self._http.post(
+                f"/api/v1/discord/guilds/{discord_guild_id}/ticket-panels",
+                json={"discord_channel_id": discord_channel_id, "discord_message_id": discord_message_id,
+                      "posted_by_discord_user_id": posted_by_discord_user_id},
+                headers=self._bot_headers,
+            )
+        except httpx.HTTPError:
+            return False
+        return response.status_code < 400
+
     async def claim_reply_deliveries(self, *, discord_guild_ids: list[str]) -> ReplyDeliveriesResult:
         """POST /api/v1/discord/reply-deliveries/claim: website replies waiting to be posted in
         these servers. Each is leased to this bot for a minute."""

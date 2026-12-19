@@ -53,6 +53,10 @@ x-platform-environment: &platform-environment
   S3_REGION: us-east-1
   S3_BUCKET: guilddesk
   AI_PROVIDER: disabled
+  # One PostgreSQL (max_connections 100) for the API, its ~10 module pools and the migration:
+  # keep this process at most 10 x (3 + 4) = 70 connections.
+  DB_POOL_SIZE: "3"
+  DB_MAX_OVERFLOW: "4"
   DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:?set DISCORD_APPLICATION_ID in pilot.env}
 
 services:

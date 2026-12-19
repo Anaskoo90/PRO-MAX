@@ -33,7 +33,7 @@ const TEXT: Record<StepKey, StepText> = {
   },
   panel: {
     title: "Publish the ticket panel",
-    hint: "In the channel where customers ask for help, type the command below. This step is confirmed when the first ticket arrives through it.",
+    hint: "In the channel where customers ask for help, type the command below. This step is done as soon as the bot has posted the panel.",
     command: "/ticket-panel-post",
     to: "/tickets", action: "See tickets",
   },

@@ -36,6 +36,16 @@ class TicketDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class TicketPanelDTO:
+    """A ticket panel the bot posted in Discord."""
+
+    discord_guild_id: str
+    discord_channel_id: str
+    discord_message_id: str
+    posted_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class TicketCategoryDTO:
     id: UUID
     org_id: UUID

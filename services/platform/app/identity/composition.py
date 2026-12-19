@@ -120,7 +120,7 @@ class IdentityModule:
 
     def __init__(self, settings: PlatformSettings) -> None:
         self._settings = settings
-        self._engine = create_async_engine(str(settings.database_url))
+        self._engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
         self._session_factory = async_sessionmaker(self._engine, expire_on_commit=False)
         self.redis_client = Redis.from_url(str(settings.redis_url), decode_responses=True)
 
