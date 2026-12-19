@@ -149,7 +149,13 @@ switch ($Command) {
             $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/restore.dump") | Measure-Object).Count
             if ($entries -lt 10) { Stop-WithError "That file doesn't look like a GuildDesk backup ($entries entries). Nothing changed." }
             Write-Host "This replaces ALL the pilot's current data with: $source ($entries entries)." -ForegroundColor Yellow
-            $answer = Read-Host "Type RESTORE to go ahead (anything else cancels)"
+            $prompt = "Type RESTORE to go ahead (anything else cancels)"
+            if ([Console]::IsInputRedirected) {
+                # Read-Host ignores piped input; an answer piped in (scripts, CI) is read here instead.
+                Write-Host "${prompt}: " -NoNewline
+                $answer = [Console]::In.ReadLine()
+            }
+            else { $answer = Read-Host $prompt }
             if ($answer -cne "RESTORE") { Write-Host "Cancelled. Nothing changed."; exit 1 }
             $safety = Invoke-Backup
             Write-Host "Current data saved first: $safety"
