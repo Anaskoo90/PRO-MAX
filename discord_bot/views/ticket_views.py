@@ -156,7 +156,14 @@ class TicketFormModal(discord.ui.Modal):
         embed = build_status_embed(
             title=f"Ticket #{result.ticket.ticket_number}", healthy=True, description=self.description.value,
         )
-        await channel.send(embed=embed, view=TicketControlView(bot=self._bot))
+        # Ping the category's staff roles so the team hears about the new ticket (only roles, never @everyone).
+        staff_roles = [r for r in (guild.get_role(int(i)) for i in self._category.staff_discord_role_ids) if r is not None]
+        await channel.send(
+            content=" ".join(role.mention for role in staff_roles) or None,
+            embed=embed,
+            view=TicketControlView(bot=self._bot),
+            allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=staff_roles),
+        )
         await interaction.followup.send(f"Your ticket has been created: {channel.mention}")
 
 

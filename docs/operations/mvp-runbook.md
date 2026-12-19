@@ -107,6 +107,18 @@ restore drill at least every 30 days and before each production release.
 - **Bot:** stopping the bot loses nothing: messages sent meanwhile are recovered by backfill when it
   restarts, as long as their ticket is still open.
 
+## Rotating the bot service secret
+
+The API and the bot share one secret (`GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET` on the API,
+`PLATFORM_SERVICE_SECRET` on the bot). To replace it without the bot going offline:
+
+1. Generate a new random secret. On the API, set it as `GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET`
+   and move the old one to `GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECRET_PREVIOUS`; restart the API.
+   It now accepts both, and logs `bot_secret_previous_used` whenever the old one is presented.
+2. Give the bot the new secret and restart it.
+3. Once the API logs no more `bot_secret_previous_used`, remove `..._PREVIOUS` and restart the API.
+   After a suspected leak, do step 3 as soon as the bot runs on the new secret.
+
 ## Incidents
 
 | Symptom | First checks |
