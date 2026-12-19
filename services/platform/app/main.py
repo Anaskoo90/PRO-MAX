@@ -91,7 +91,7 @@ tasks_module.task_link_service.set_resolver(
 
 @asynccontextmanager
 async def _db_engine():
-    engine = create_async_engine(str(settings.database_url))
+    engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
     container.register_instance(AsyncEngine, engine)
 
     async def _check() -> DependencyCheckResult:

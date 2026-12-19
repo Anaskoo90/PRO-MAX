@@ -73,6 +73,15 @@ jobs:
           --health-retries 12
 
     steps:
+      - name: Allow more database connections
+        # Each module of the app keeps its own pool and the tests add their own engines; the
+        # image's default of 100 connections is too tight for the whole suite at once.
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U guilddesk -d guilddesk_test -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do docker exec ${{ job.services.postgres.id }} pg_isready -U guilddesk -d guilddesk_test && break; sleep 2; done
+          docker exec ${{ job.services.postgres.id }} psql -U guilddesk -d guilddesk_test -tAc "SHOW max_connections"
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

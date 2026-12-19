@@ -25,7 +25,7 @@ from app.platform_core.configuration.settings import get_settings
 
 async def _main() -> int:
     settings = get_settings()
-    engine = create_async_engine(str(settings.database_url))
+    engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
     factory = async_sessionmaker(engine, expire_on_commit=False)
     service = SessionCleanupService(
         uow_factory=lambda: IdentityUnitOfWork(factory),

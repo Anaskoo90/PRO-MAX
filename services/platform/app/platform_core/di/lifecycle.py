@@ -7,7 +7,7 @@ Usage (composition root):
 
     @asynccontextmanager
     async def db_engine():
-        engine = create_async_engine(settings.database_url)
+        engine = create_async_engine(str(settings.database_url), **settings.db_pool_options())
         try:
             yield engine
         finally:

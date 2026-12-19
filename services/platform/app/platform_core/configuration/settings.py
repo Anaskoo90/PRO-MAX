@@ -148,6 +148,11 @@ class PlatformSettings(BaseSettings):
     service_name: str = "guilddesk-platform"
 
     database_url: PostgresDsn
+    # Every module keeps its own connection pool (about ten of them in one process), so the
+    # process can hold up to modules x (pool size + overflow) connections. The defaults are
+    # SQLAlchemy's (5 + 10); lower them when PostgreSQL's max_connections is close (the pilot does).
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
     redis_url: RedisDsn
     rabbitmq_url: str = "amqp://guest:guest@localhost:5672/"
     rabbitmq_exchange: str = "guilddesk.events"
@@ -454,6 +459,10 @@ class PlatformSettings(BaseSettings):
             if problems:
                 raise ValueError("; ".join(problems))
         return self
+
+    def db_pool_options(self) -> dict[str, int]:
+        """Keyword arguments for create_async_engine: this process's pool limits."""
+        return {"pool_size": self.db_pool_size, "max_overflow": self.db_max_overflow}
 
     @property
     def api_docs_are_enabled(self) -> bool:
