@@ -24,6 +24,7 @@ vi.mock("../../api/apiClient", () => ({
       reply: vi.fn(),
       retryDelivery: vi.fn(),
       setPriority: vi.fn(),
+      timeline: vi.fn().mockResolvedValue([]),
       escalate: vi.fn(),
       clearEscalation: vi.fn(),
     },
@@ -83,6 +84,25 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("shows the ticket's activity with who did what", async () => {
+    vi.mocked(api.ticketDetail.discordNames).mockResolvedValue({ "222": "Bob" });
+    vi.mocked(api.ticketDetail.timeline).mockResolvedValue([
+      { occurred_at: "2026-12-19T10:00:00Z", action: "ticket_claimed", actor_user_id: null,
+        details: { claimed_by_discord_user_id: "222" } },
+      { occurred_at: "2026-12-19T10:05:00Z", action: "ticket_priority_changed", actor_user_id: "u1",
+        details: { from: "normal", to: "urgent" } },
+      { occurred_at: "2026-12-19T10:06:00Z", action: "order_updated", actor_user_id: "u1",
+        details: { order_number: 3, changed: ["payment_status"], payment_status: "received" } },
+    ]);
+    renderPage();
+    const activity = await screen.findByRole("list", { name: "Activity" });
+    const items = within(activity).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items[0]).toMatch(/Claimed by Bob · in Discord$/);
+    expect(items[1]).toMatch(/Priority: Normal → Urgent · /);
+    expect(items[2]).toMatch(/Order #3 paid · /);
+  });
+
+
   it("reopens a closed ticket and shows the notice on its way to Discord", async () => {
     vi.mocked(api.ticketDetail.get).mockResolvedValue({ ...TICKET, status: "closed" });
     vi.mocked(api.ticketDetail.reopen).mockResolvedValue({ ...TICKET, status: "claimed" });

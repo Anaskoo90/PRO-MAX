@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import Numeric, case, func, or_, select, update
+from sqlalchemy import Numeric, String, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,9 +38,8 @@ from app.ticket_system.infrastructure.orm_models import (
     TicketOrmModel,
 )
 
-# Only fields with a real, indexed column behind them — no speculative
-# sort/filter surface ahead of columns that don't exist yet (e.g. priority,
-# tags — deferred to whichever later phase actually adds them).
+# Only fields with a real column behind them — no speculative sort/filter surface ahead of
+# columns that don't exist yet.
 _SORTABLE_COLUMNS = {
     "created_at": TicketOrmModel.created_at,
     "ticket_number": TicketOrmModel.ticket_number,
@@ -468,6 +467,30 @@ class SqlAlchemyTicketAuditLogRepository:
 
     async def add(self, record: TicketAuditLogRecord) -> None:
         self._session.add(mappers.audit_log_to_orm(record))
+
+    async def list_for_ticket(
+        self, org_id: OrgId, ticket_id: EntityId, *, actions: tuple[str, ...], limit: int = 500
+    ) -> list[TicketAuditLogRecord]:
+        """What happened to one ticket, oldest first: its own records and those of its orders."""
+        audit = TicketAuditLogOrmModel
+        order_ids = select(func.cast(OrderOrmModel.id, String)).where(
+            OrderOrmModel.org_id == org_id, OrderOrmModel.ticket_id == ticket_id
+        )
+        stmt = (
+            select(audit)
+            .where(
+                audit.org_id == org_id,
+                audit.action.in_(actions),
+                or_(
+                    (audit.resource_type == "ticket") & (audit.resource_id == str(ticket_id)),
+                    (audit.resource_type == "order") & audit.resource_id.in_(order_ids),
+                ),
+            )
+            .order_by(audit.occurred_at.asc(), audit.id.asc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [mappers.audit_log_to_domain(r) for r in rows]
 
     async def list_for_org(
         self, org_id: OrgId, *, category: TicketAuditEventCategory | None = None, limit: int = 50
