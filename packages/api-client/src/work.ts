@@ -298,6 +298,8 @@ export interface OpsStatus {
   oldest_waiting_since: string | null;
   replies_failed_last_day: number;
   open_alerts: Record<string, string>;
+  /** Unexpected server errors (500s) in this organization's requests in the last 24 hours. */
+  server_errors_last_day: number;
 }
 
 /** A ticket handed over at shift end ("handed_over") or given to someone on shift ("assigned"). */

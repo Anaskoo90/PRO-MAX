@@ -12,7 +12,7 @@ describe("SystemStatus", () => {
     vi.mocked(api.work.opsStatus).mockResolvedValue({
       bot_last_seen_at: "2026-12-19T01:00:00Z", bot_ok: false, replies_waiting: 2,
       oldest_waiting_since: "2026-12-19T01:01:00Z", replies_failed_last_day: 1,
-      open_alerts: { bot_down: "2026-12-19T01:05:00Z" },
+      open_alerts: { bot_down: "2026-12-19T01:05:00Z" }, server_errors_last_day: 0,
     });
     render(<SystemStatus orgId="org-1" />);
     const card = await screen.findByRole("alert");
@@ -21,10 +21,20 @@ describe("SystemStatus", () => {
     expect(card).toHaveTextContent("Replies that failed (last 24 hours): 1");
   });
 
+  it("shows server errors, and says when they are happening now", async () => {
+    vi.mocked(api.work.opsStatus).mockResolvedValue({
+      bot_last_seen_at: "2026-12-19T01:00:00Z", bot_ok: true, replies_waiting: 0, oldest_waiting_since: null,
+      replies_failed_last_day: 0, open_alerts: { server_errors: "2026-12-19T01:05:00Z" }, server_errors_last_day: 7,
+    });
+    render(<SystemStatus orgId="org-1" />);
+    const card = await screen.findByRole("alert");
+    expect(card).toHaveTextContent("Server errors (last 24 hours): 7 · happening now");
+  });
+
   it("is quiet when all is well, and hidden from people who aren't managers", async () => {
     vi.mocked(api.work.opsStatus).mockResolvedValueOnce({
       bot_last_seen_at: "2026-12-19T01:00:00Z", bot_ok: true, replies_waiting: 0, oldest_waiting_since: null,
-      replies_failed_last_day: 0, open_alerts: {},
+      replies_failed_last_day: 0, open_alerts: {}, server_errors_last_day: 0,
     });
     const { unmount } = render(<SystemStatus orgId="org-1" />);
     expect(await screen.findByText("Working")).toBeInTheDocument();

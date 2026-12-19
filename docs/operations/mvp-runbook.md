@@ -128,6 +128,7 @@ The API and the bot share one secret (`GUILDDESK_SECRET_DISCORD_BOT_SERVICE_SECR
 | A server cannot be linked | The setup code expired (15 min) or was used; the person running `/guilddesk-setup` lacks *Manage Server* |
 | Sign-ups refused with "Too many sign-up attempts" | The registration rate limit; Redis reachable |
 | Migrations refuse to finish | Read the invariant named in the error; never stamp past it |
+| "Server errors" on the dashboard, or the "server is failing requests" email | API logs for `unhandled_exception` with the correlation id; `ticket_system.server_errors` lists each error's type and route (no request content), kept 30 days |
 
 Security incidents (leaked secret, suspected account takeover) follow
 `docs/operations/security-hardening-rollout.md` and the GitGuardian incident record format.

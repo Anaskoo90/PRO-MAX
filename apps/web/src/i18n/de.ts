@@ -671,4 +671,6 @@ export const DE: Record<string, string> = {
   "Failed to load orders.": "Bestellungen konnten nicht geladen werden.",
   "No orders from this customer.": "Keine Bestellungen von diesem Kunden.",
   "Customer orders": "Bestellungen des Kunden",
+  "Server errors (last 24 hours)": "Serverfehler (letzte 24 Stunden)",
+  "happening now": "gerade aktiv",
 };

@@ -7,6 +7,9 @@ try/except-to-HTTPException boilerplate.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -24,6 +27,28 @@ from app.platform_core.shared_kernel.error_codes import ErrorCode
 from app.platform_core.shared_kernel.exceptions import GuildDeskError
 
 _logger = get_logger("errors")
+
+# Where unexpected 500s are recorded for the owners' dashboard (set by the ticket system at
+# startup). Best effort: it never changes the response, and a slow or failing recorder (say,
+# the database is the thing that is down) is given up on after a short wait.
+ServerErrorRecorder = Callable[[Request, BaseException], Awaitable[None]]
+_server_error_recorder: ServerErrorRecorder | None = None
+_RECORD_TIMEOUT_SECONDS = 2.0
+
+
+def set_server_error_recorder(recorder: ServerErrorRecorder | None) -> None:
+    global _server_error_recorder
+    _server_error_recorder = recorder
+
+
+async def _record_server_error(request: Request, exc: BaseException) -> None:
+    recorder = _server_error_recorder
+    if recorder is None:
+        return
+    try:
+        await asyncio.wait_for(recorder(request, exc), timeout=_RECORD_TIMEOUT_SECONDS)
+    except Exception:  # noqa: BLE001 - recording must never turn into a second error
+        await _logger.awarning("server_error_not_recorded", exc_info=True)
 
 _DOMAIN_STATUS_MAP: dict[type[GuildDeskError], int] = {
     EntityNotFoundError: status.HTTP_404_NOT_FOUND,
@@ -56,6 +81,7 @@ async def _handle_guilddesk_error(request: Request, exc: GuildDeskError) -> JSON
     http_status = _map_status_code(exc)
     if http_status >= 500:
         await _logger.aerror("unhandled_platform_error", error=str(exc), exc_info=True)
+        await _record_server_error(request, exc)
     else:
         await _logger.awarn("handled_platform_error", code=exc.code, error=str(exc))
     return JSONResponse(
@@ -81,6 +107,7 @@ async def _handle_validation_error(
 
 async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     await _logger.aerror("unhandled_exception", exc_info=True)
+    await _record_server_error(request, exc)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=ErrorResponse.build(
