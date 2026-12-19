@@ -25,6 +25,7 @@ import discord
 
 from discord_bot.services.name_reporter import report_names
 from discord_bot.services.api_client import TicketCategoryData
+from discord_bot.services.ticket_channels import CLOSED_PREFIX, looks_closed, restore_reopened_channel
 from discord_bot.utils.embeds import build_error_embed, build_status_embed
 from discord_bot.utils.permissions import has_staff_role_permission
 
@@ -337,7 +338,6 @@ class TicketTransferSelectView(discord.ui.View):
         )
 
 
-CLOSED_PREFIX = "closed-"
 
 
 async def _mark_closed_channel(interaction: discord.Interaction) -> tuple[bool, bool]:
@@ -490,6 +490,16 @@ class TicketControlView(discord.ui.View):
             )
             return
         await interaction.response.send_message("↩️ Ticket reopened.")
+        # A closed ticket (pressed in its closed-… channel): put the channel back.
+        channel = interaction.channel
+        if isinstance(channel, discord.TextChannel) and looks_closed(channel):
+            if not await restore_reopened_channel(channel):
+                await interaction.followup.send(
+                    "Reopened, but I couldn't rename this channel back (missing Manage Channels?).", ephemeral=True,
+                )
+            sync = getattr(self._bot, "ticket_sync", None)
+            if sync is not None:
+                sync.forget_closed_notice(channel.id)
 
     @discord.ui.button(label="Close", style=discord.ButtonStyle.danger, custom_id="ticket_control:close")
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

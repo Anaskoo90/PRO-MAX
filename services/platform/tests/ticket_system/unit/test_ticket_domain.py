@@ -213,15 +213,16 @@ def test_resolved_tickets_refuse_claim_unclaim_transfer_and_a_second_resolve() -
             action()
 
 
-def test_closed_and_open_tickets_cannot_be_reopened_and_closed_cannot_be_resolved() -> None:
+def test_open_tickets_cannot_be_reopened_closed_ones_can_and_closed_cannot_be_resolved() -> None:
     ticket = _ticket()
     with pytest.raises(InvalidTicketTransitionError):
         ticket.reopen()
     ticket.close(actor=TicketActor(discord_user_id="777"))
     with pytest.raises(InvalidTicketTransitionError):
         ticket.resolve(actor=TicketActor(discord_user_id="777"))
-    with pytest.raises(InvalidTicketTransitionError):
-        ticket.reopen()
+    ticket.reopen()  # a closed ticket comes back, open again (nobody had claimed it)
+    assert ticket.status == TicketStatus.OPEN
+    assert (ticket.closed_at, ticket.closed_by_discord_user_id, ticket.closed_by_user_id) == (None, None, None)
 
 
 def test_priority_and_escalation_rules() -> None:

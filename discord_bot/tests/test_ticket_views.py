@@ -518,3 +518,40 @@ async def test_close_still_reports_success_when_discord_refuses_the_rename() -> 
 
     assert interaction.response.send_message.call_args.kwargs["embed"].title == "Ticket closed"
     assert "couldn't rename" in interaction.followup.send.call_args.args[0]
+
+
+async def test_reopening_a_closed_ticket_renames_its_channel_back_and_unlocks_it() -> None:
+    bot = _bot()
+    bot.api_client.reopen_ticket = AsyncMock(return_value=TicketResult(ok=True, ticket=_ticket(status="open")))
+    me, opener, staff_role = MagicMock(spec=discord.Member), MagicMock(spec=discord.Member), MagicMock(spec=discord.Role)
+    rules = {opener: discord.PermissionOverwrite(view_channel=True, send_messages=False, attach_files=False,
+                                                 add_reactions=False),
+             staff_role: discord.PermissionOverwrite(view_channel=True, send_messages=True),
+             me: discord.PermissionOverwrite(send_messages=True)}
+    interaction, channel = _closing(bot, name="closed-support-mo", can_manage_roles=True, overwrites=rules)
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket(status="closed"))
+    channel.guild.me = me
+    channel.id = 222
+
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await TicketControlView(bot=bot).reopen.callback(interaction)
+
+    bot.api_client.reopen_ticket.assert_awaited_once_with(ticket_id="ticket-1")
+    assert channel.edit.call_args_list[0].kwargs == {"name": "support-mo", "reason": "GuildDesk ticket reopened"}
+    unlocked = channel.edit.call_args_list[-1].kwargs["overwrites"]
+    assert unlocked[opener].send_messages is True and unlocked[opener].attach_files is True
+    assert unlocked[opener].add_reactions is None and unlocked[opener].view_channel is True
+    bot.ticket_sync.forget_closed_notice.assert_called_once_with(222)
+    interaction.followup.send.assert_not_awaited()
+
+
+async def test_reopening_a_resolved_ticket_leaves_its_channel_alone() -> None:
+    bot = _bot()
+    bot.api_client.reopen_ticket = AsyncMock(return_value=TicketResult(ok=True, ticket=_ticket(status="claimed")))
+    interaction, channel = _closing(bot, name="support-mo", can_manage_roles=True)
+    bot.api_client.get_ticket_by_channel.return_value = TicketResult(ok=True, ticket=_ticket(status="resolved"))
+
+    with patch("discord_bot.views.ticket_views.has_staff_role_permission", return_value=True):
+        await TicketControlView(bot=bot).reopen.callback(interaction)
+
+    channel.edit.assert_not_awaited()

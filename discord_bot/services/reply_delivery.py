@@ -13,11 +13,12 @@ so a delivered reply appears once in the transcript: as the staff member's messa
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import discord
 
 from discord_bot.services.api_client import ApiClient, ReplyDelivery
+from discord_bot.services.ticket_channels import looks_closed, restore_reopened_channel
 
 _logger = logging.getLogger("discord_bot.reply_delivery")
 
@@ -34,8 +35,9 @@ def format_reply(delivery: ReplyDelivery) -> list[str]:
 
 
 class ReplyDeliverer:
-    def __init__(self, api: ApiClient) -> None:
+    def __init__(self, api: ApiClient, *, on_channel_restored: Callable[[int], None] | None = None) -> None:
         self._api = api
+        self._on_channel_restored = on_channel_restored
 
     async def deliver_once(self, client: discord.Client, guilds: Sequence[discord.Guild]) -> int:
         """One pass: post every waiting reply. Returns how many were posted and confirmed."""
@@ -64,6 +66,12 @@ class ReplyDeliverer:
         if not isinstance(channel, discord.abc.Messageable):
             await self._api.report_reply_delivery_failure(message_id=delivery.message_id)
             return False
+        # Replies are only handed out for tickets that aren't closed, so a closed-looking channel
+        # means the ticket was reopened on the website: put the channel back first.
+        if isinstance(channel, discord.TextChannel) and looks_closed(channel):
+            await restore_reopened_channel(channel)
+            if self._on_channel_restored is not None:
+                self._on_channel_restored(channel.id)
         first: discord.Message | None = None
         try:
             for part in format_reply(delivery):

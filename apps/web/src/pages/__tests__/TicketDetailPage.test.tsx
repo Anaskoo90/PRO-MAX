@@ -83,6 +83,23 @@ function renderPage(path = "/tickets/t1") {
 }
 
 describe("TicketDetailPage", () => {
+  it("reopens a closed ticket and shows the notice on its way to Discord", async () => {
+    vi.mocked(api.ticketDetail.get).mockResolvedValue({ ...TICKET, status: "closed" });
+    vi.mocked(api.ticketDetail.reopen).mockResolvedValue({ ...TICKET, status: "claimed" });
+    renderPage();
+    const reopen = await screen.findByRole("button", { name: "Reopen" });
+    vi.mocked(api.ticketDetail.listAllMessages).mockResolvedValue([...MESSAGES, {
+      id: "m9", ticket_id: "t1", body: "↩️ This ticket was reopened. You can reply here again.",
+      author_discord_user_id: null, author_user_id: "u1", discord_message_id: null, is_internal: false,
+      created_at: "2026-12-19T01:00:00Z", delivery_status: "pending" }]);
+    await userEvent.click(reopen);
+    expect(api.ticketDetail.reopen).toHaveBeenCalledWith("org-1", "t1");
+    expect(await screen.findByText(/This ticket was reopened/)).toBeInTheDocument();
+    expect(screen.getByText("Sending to Discord…")).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Reply to the customer" })).toBeInTheDocument();
+  });
+
+
   it("changes the priority", async () => {
     vi.mocked(api.ticketDetail.setPriority).mockResolvedValue({ ...TICKET, priority: "urgent" });
     renderPage();

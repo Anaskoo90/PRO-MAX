@@ -95,6 +95,10 @@ class TicketMessageSync:
         # Attachments the API refused for good (type or size): backfill does not download them again.
         self._refused_attachment_ids: set[str] = set()
 
+    def forget_closed_notice(self, channel_id: int) -> None:
+        """The ticket was reopened: if it is closed again, say so again."""
+        self._closed_notified.discard(channel_id)
+
     async def _tell_ticket_is_closed(self, message: discord.Message) -> None:
         """Someone wrote in a ticket channel that was closed (renamed closed-...): the message is
         not archived, so say so once per channel instead of dropping it silently."""

@@ -59,7 +59,9 @@ class GuildDeskBot(commands.Bot):
         self.name_reporter = NameReporter(self.api_client)
         self.ticket_sync = TicketMessageSync(self.api_client, name_reporter=self.name_reporter)
         self._backfill_task: asyncio.Task | None = None
-        self.reply_deliverer = ReplyDeliverer(self.api_client)
+        self.reply_deliverer = ReplyDeliverer(
+            self.api_client, on_channel_restored=lambda channel_id: self.ticket_sync.forget_closed_notice(channel_id)
+        )
         self._reply_task: asyncio.Task | None = None
         # asyncio keeps only weak references to tasks: hold one-off passes until they finish.
         self._one_off_tasks: set[asyncio.Task] = set()
