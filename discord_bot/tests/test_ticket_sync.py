@@ -390,3 +390,38 @@ async def test_open_ticket_refusals_and_replays_send_no_notice() -> None:
 
     open_channel.channel.send.assert_not_awaited()
     replayed.channel.send.assert_not_awaited()
+
+
+def _names():
+    from discord_bot.services.name_reporter import NameReporter
+
+    reporter = MagicMock(spec=NameReporter)
+    reporter.seen = AsyncMock()
+    return reporter
+
+
+async def test_names_are_kept_only_for_people_who_write_in_ticket_channels() -> None:
+    api = _api()
+    names = _names()
+    sync = TicketMessageSync(api, retry_delays=(0,), sleep=AsyncMock(), name_reporter=names)
+
+    api.add_ticket_message_by_channel.return_value = TicketMessageResult(ok=False, not_a_ticket_channel=True)
+    await sync.sync_message(_message(1, channel_id=999))  # general chat
+    names.seen.assert_not_awaited()
+
+    api.get_ticket_by_channel.return_value = TicketResult(ok=False, error_message="not a ticket")
+    await sync.sync_message(_message(2, content="", attachments=[_attachment(5)], channel_id=999))
+    names.seen.assert_not_awaited()
+
+    api.add_ticket_message_by_channel.return_value = OK
+    message = _message(3)
+    await sync.sync_message(message)  # a ticket channel
+    names.seen.assert_awaited_once_with(message.guild, message.author)
+
+
+async def test_a_replayed_message_reports_no_name() -> None:
+    api = _api()
+    names = _names()
+    sync = TicketMessageSync(api, retry_delays=(0,), sleep=AsyncMock(), name_reporter=names)
+    await sync.sync_message(_message(4), replay=True)
+    names.seen.assert_not_awaited()

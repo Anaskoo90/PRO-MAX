@@ -25,6 +25,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { WorkPage } from "./work/WorkPage";
 import { OrdersPage } from "./orders/OrdersPage";
 import { CustomerPage } from "./customers/CustomerPage";
+import { PrivacyPage } from "./auth/PrivacyPage";
 import { CustomersPage } from "./customers/CustomersPage";
 import { OrderPage } from "./orders/OrderPage";
 import { CommissionsPage } from "./orders/CommissionsPage";
@@ -54,6 +55,7 @@ export function App() {
                 element={<FindOrganizationPage />}
               />
               <Route path="/signup" element={<SignUpPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route
                 path="/accept-invitation"
                 element={<AcceptInvitationPage />}

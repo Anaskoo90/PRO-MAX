@@ -128,8 +128,6 @@ class TicketMessageSync:
     ) -> SyncOutcome:
         if message.guild is None or message.author.bot:
             return SyncOutcome(is_ticket_channel=False, complete=True)
-        if not replay:
-            await report_names(self._names, message.guild, message.author)
         channel_id = str(message.channel.id)
         sent_at = message.created_at if replay else None
         complete = True
@@ -166,6 +164,9 @@ class TicketMessageSync:
                         await self._tell_ticket_is_closed(message)
                     return SyncOutcome(is_ticket_channel=True, complete=True)
             is_ticket_channel = True
+            # Names only of people who write in tickets: not of everyone in the server.
+            if result.ok and not replay:
+                await report_names(self._names, message.guild, message.author)
 
         pending = [
             a
@@ -185,6 +186,8 @@ class TicketMessageSync:
                 transient = _is_transient(ticket)
                 return SyncOutcome(is_ticket_channel=False, complete=not transient)
             is_ticket_channel = True
+            if not replay:
+                await report_names(self._names, message.guild, message.author)
 
         is_ticket_channel = True
         for attachment in pending:
