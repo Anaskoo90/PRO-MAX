@@ -1,5 +1,5 @@
 # GuildDesk local pilot for Windows (PowerShell 5.1 or 7).
-# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|logs [service]
+# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|backup|logs [service]
 # Guide (Arabic): docs\operations\local-pilot.ar.md. Never prints a secret.
 param(
     [Parameter(Position = 0)][string]$Command = "",
@@ -96,5 +96,23 @@ switch ($Command) {
         try { Invoke-Compose @("exec", "-T", "-e", "DEMO_PASSWORD", "api", "python", "/pilot-bin/demo_seed.py") }
         finally { Remove-Item Env:DEMO_PASSWORD -ErrorAction SilentlyContinue }
     }
-    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | logs [service]"; exit 2 }
+    "backup" {
+        # A copy of the whole database in backups\guilddesk-<date>.dump (PostgreSQL custom format),
+        # checked readable before it is kept. The dump is written inside the database container
+        # and copied out, so PowerShell never touches its bytes. Keep the file private: it holds
+        # all the pilot's data.
+        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $target = Join-Path $PSScriptRoot "backups\guilddesk-$stamp.dump"
+        New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot "backups") | Out-Null
+        Invoke-Compose @("exec", "-T", "postgres", "pg_dump", "-U", "guilddesk", "-d", "guilddesk", "-Fc", "-f", "/tmp/guilddesk.dump")
+        try {
+            $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/guilddesk.dump") | Measure-Object).Count
+            if ($entries -lt 10) { Stop-WithError "The backup looks empty ($entries entries); nothing was kept." }
+            Invoke-Compose @("cp", "postgres:/tmp/guilddesk.dump", $target)
+        }
+        finally { Invoke-Compose @("exec", "-T", "postgres", "rm", "-f", "/tmp/guilddesk.dump") }
+        $size = [math]::Round((Get-Item -LiteralPath $target).Length / 1KB)
+        Write-Host "Backup saved: $target ($size KB, $entries entries checked)" -ForegroundColor Green
+    }
+    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | backup | logs [service]"; exit 2 }
 }
