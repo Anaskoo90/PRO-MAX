@@ -1,5 +1,5 @@
 # GuildDesk local pilot for Windows (PowerShell 5.1 or 7).
-# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|stop|status|url|check|demo|backup|restore <file>|logs [service]
+# Usage: powershell -ExecutionPolicy Bypass -File .\pilot.ps1 start|update|stop|status|url|check|demo|backup|restore <file>|logs [service]
 # Guide (Arabic): docs\operations\local-pilot.ar.md. Never prints a secret.
 param(
     [Parameter(Position = 0)][string]$Command = "",
@@ -65,8 +65,9 @@ function Invoke-Backup {
     # and copied out, so PowerShell never touches its bytes. Keep the file private: it holds
     # all the pilot's data. Returns the file's path.
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $target = Join-Path $PSScriptRoot "backups\guilddesk-$stamp.dump"
-    New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot "backups") | Out-Null
+    $folder = Join-Path $PSScriptRoot "backups"
+    $target = Join-Path $folder "guilddesk-$stamp.dump"  # platform separator: also works on Linux/macOS
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
     Invoke-Compose @("exec", "-T", "postgres", "pg_dump", "-U", "guilddesk", "-d", "guilddesk", "-Fc", "-f", "/tmp/guilddesk.dump") | Out-Null
     try {
         $entries = (Invoke-Compose @("exec", "-T", "postgres", "pg_restore", "-l", "/tmp/guilddesk.dump") | Measure-Object).Count
@@ -81,6 +82,10 @@ function Invoke-Backup {
 
 function Start-Pilot {
     Test-Preflight
+    Write-Host ""
+    Write-Host "Starting GuildDesk. Please wait and don't type anything here until you see" -ForegroundColor Yellow
+    Write-Host "'GuildDesk pilot is running at: ...' (a minute, or 5-15 minutes the first time)." -ForegroundColor Yellow
+    Write-Host ""
     # Stop the previous run (data volumes are kept): a Quick Tunnel gets a new address on every
     # start, and the API must be started with the address of the current one.
     & docker compose --env-file pilot.env down --remove-orphans *> $null
@@ -93,12 +98,27 @@ function Start-Pilot {
     Write-Host "M1 check 2/2: field-key checker says: $result"
     Write-Host ""
     Write-Host "GuildDesk pilot is running at: $url" -ForegroundColor Green
+    # The address changes on every start: copy it and open it, so nobody has to retype it.
+    $onWindows = ($PSVersionTable.PSEdition -eq "Desktop") -or $IsWindows
+    if ($onWindows) {
+        try { Set-Clipboard -Value $url; Write-Host "(The address is copied: paste it with Ctrl+V.)" } catch { }
+        if ($url -match '^https://') { try { Start-Process $url } catch { } }
+    }
     Write-Host "Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)"
-    Write-Host "Full check: .\pilot.ps1 check     Stop: .\pilot.ps1 stop"
+    Write-Host ""
+    Write-Host "You can close this window: the pilot keeps running."
+    Write-Host "Later, in this folder: pilot url (address again) | pilot backup | pilot stop | pilot check"
 }
 
 switch ($Command) {
     "start" { Start-Pilot }
+    "update" {
+        # Run by update-pilot.cmd after it pulled the latest code: back up the data if the pilot
+        # is running (the update may change the database), then start the new version.
+        $id = (& docker compose --env-file pilot.env ps -q postgres) 2>$null
+        if ($id) { Invoke-Backup | Out-Null } else { Write-Host "The pilot isn't running, so there is no backup to take now." }
+        Start-Pilot
+    }
     "stop" { Invoke-Compose @("down") }
     "status" { Invoke-Compose @("ps") }
     "url" { Get-PublicUrl }
@@ -142,5 +162,5 @@ switch ($Command) {
         Write-Host "Restored. Starting the pilot again..." -ForegroundColor Green
         Start-Pilot
     }
-    default { Write-Host "Usage: .\pilot.ps1 start | stop | status | url | check | demo | backup | restore <file> | logs [service]"; exit 2 }
+    default { Write-Host "Usage: pilot start | update | stop | status | url | check | demo | backup | restore <file> | logs [service]"; exit 2 }
 }

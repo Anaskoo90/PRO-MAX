@@ -101,6 +101,7 @@
   ```
 
 أول مرة هتاخد من 5 لـ 15 دقيقة، لأنها بتبني البرامج. المرات اللي بعدها أسرع بكتير.
+**متكتبش أي حاجة في الشباك لحد ما يخلص.** لما يخلص، الموقع هيتفتح لوحده في المتصفح، والرابط هيتنسخ، فتقدر تلزقه بـ Ctrl+V. وبعد كده تقدر تقفل الشباك، والبايلوت هيفضل شغال.
 في الآخر هتشوف حاجة زي كده:
 
 ```
@@ -137,7 +138,7 @@ Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)
 ### الخطوة 8: افحص إن كل حاجة شغالة
 
 ```
-.\pilot.ps1 check        (Windows، من PowerShell جوه فولدر infrastructure\pilot)
+pilot check              (Windows، من cmd جوه فولدر infrastructure\pilot)
 ./pilot.sh check         (Linux/macOS)
 ```
 
@@ -148,7 +149,7 @@ Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)
 ### (اختياري) املأ الموقع ببيانات تجريبية
 
 ```
-.\pilot.ps1 demo         (Windows)
+pilot demo         (Windows)
 ./pilot.sh demo          (Linux/macOS)
 ```
 
@@ -163,7 +164,7 @@ Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)
 ### نسخة احتياطية من البيانات
 
 ```
-.\pilot.ps1 backup       (Windows)
+pilot backup       (Windows)
 ./pilot.sh backup        (Linux/macOS)
 ```
 
@@ -176,7 +177,7 @@ Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)
 ### ترجيع نسخة احتياطية
 
 ```
-.\pilot.ps1 restore backups\guilddesk-<التاريخ>.dump      (Windows)
+pilot restore backups\guilddesk-<التاريخ>.dump      (Windows)
 ./pilot.sh restore backups/guilddesk-<التاريخ>.dump        (Linux/macOS)
 ```
 
@@ -196,29 +197,25 @@ Mailbox for emails the pilot sends: http://127.0.0.1:8025 (this PC only)
 
 ## 4) التشغيل اليومي
 
+الأوامر على Windows بتتكتب في **cmd** جوه فولدر `infrastructure\pilot`، بالشكل القصير ده: `pilot backup` و`pilot url` و`pilot stop`. ده بدل الأمر الطويل `powershell -ExecutionPolicy Bypass -File .\pilot.ps1 ...`.
+
+**التحديث:** دبل كليك على `update-pilot.cmd`. هو بيسحب آخر إصدار من GitHub، وبعدين بياخد نسخة احتياطية لو البايلوت شغال، وبعدين بيشغّل الإصدار الجديد. لو `git pull` فشل، مفيش حاجة بتتغير، وبيقولك ليه.
+
 | عايز | Windows (PowerShell في `infrastructure\pilot`) | Linux/macOS |
 | --- | --- | --- |
-| أشغّل أو أعيد التشغيل | `start-pilot.cmd` أو `.\pilot.ps1 start` | `./pilot.sh start` |
-| أعرف الرابط الحالي | `.\pilot.ps1 url` | `./pilot.sh url` |
-| أشوف حالة الخدمات | `.\pilot.ps1 status` | `./pilot.sh status` |
-| أشوف سجل خدمة | `.\pilot.ps1 logs api` (أو `discord-bot`، أو `cloudflared`) | `./pilot.sh logs api` |
-| أوقف | `.\pilot.ps1 stop` | `./pilot.sh stop` |
+| أحدّث لآخر إصدار | دبل كليك على `update-pilot.cmd` | `git pull` وبعدين `./pilot.sh backup` وبعدين `./pilot.sh start` |
+| أشغّل أو أعيد التشغيل | `start-pilot.cmd` أو `pilot start` | `./pilot.sh start` |
+| أعرف الرابط الحالي | `pilot url` | `./pilot.sh url` |
+| أشوف حالة الخدمات | `pilot status` | `./pilot.sh status` |
+| أشوف سجل خدمة | `pilot logs api` (أو `discord-bot`، أو `cloudflared`) | `./pilot.sh logs api` |
+| أوقف | `pilot stop` | `./pilot.sh stop` |
 
 - الإيقاف مبيمسحش البيانات، كل حاجة بترجع زي ما هي في التشغيل الجاي.
 - **متستخدمش** أمر `docker compose down -v` إلا لو عايز تمسح كل بيانات التجربة نهائيًا، لأن مفيش رجوع.
 
-### نسخة احتياطية (Backup)
+### نسخة احتياطية
 
-لو التجربة فيها بيانات ليها قيمة، خد نسخة كل يوم. شغّل الأمرين دول جوه `infrastructure/pilot`:
-
-```
-docker compose --env-file pilot.env exec -T postgres pg_dump -U guilddesk -Fc guilddesk -f /tmp/backup.dump
-docker compose --env-file pilot.env cp postgres:/tmp/backup.dump ./backup.dump
-```
-
-(إحنا مش بنستخدم `>` هنا، لأن PowerShell بيبوّظ الملفات الـ binary لما تتحول بيها.)
-
-الملف ده فيه كل بيانات التجربة، فاحفظه في مكان آمن ومتشاركوش.
+خد نسخة كل يوم لو التجربة فيها بيانات ليها قيمة: `pilot backup`. التفاصيل في قسم "نسخة احتياطية من البيانات" فوق.
 
 ---
 
