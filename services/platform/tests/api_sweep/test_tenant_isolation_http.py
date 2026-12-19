@@ -182,8 +182,10 @@ async def _world(http_env, call: Caller, a, mate, mate_call: Caller) -> dict:
                                 if g["discord_guild_id"] == guild)
     ids["category_id"] = (await call("POST", f"/organizations/{org}/ticket-categories", json={
         "discord_guild_id": guild, "name": "Billing", "discord_category_channel_id": "123"}))["id"]
-    ticket = await make_ticket(DB, org, guild_id=guild)
+    customer = str(10**17 + uuid.uuid4().int % 10**17)  # this organization's own customer
+    ticket = await make_ticket(DB, org, guild_id=guild, opener_discord_user_id=customer)
     ids["ticket_id"] = str(ticket.id)
+    ids["discord_user_id"] = customer
     T = f"/organizations/{org}/tickets/{ticket.id}"
     ids["message_id"] = (await call("POST", f"{T}/messages", json={"body": "Hello"}))["id"]
     upload = await http_env.client.post(API + f"{T}/attachments", headers=call.headers,
@@ -323,6 +325,7 @@ _MEMBER_CAN = [
     ("GET", "/organizations/{org_id}/commissions/statements"), ("GET", "/organizations/{org_id}/shifts"),
     ("POST", "/organizations/{org_id}/leave-requests"), ("POST", "/organizations/{org_id}/discord/member-link-code"),
     ("GET", "/organizations/{org_id}/members"), ("POST", "/projects/{project_id}/tasks"),
+    ("GET", "/organizations/{org_id}/customers"), ("GET", "/organizations/{org_id}/customers/{discord_user_id}"),
 ]
 
 

@@ -45,8 +45,11 @@ class FakeTicketRepository:
         priority: str | None = None,
         escalated: bool | None = None,
         escalated_to_user_id=None,
+        opener_discord_user_id=None,
     ):
         matches = [t for t in self.tickets.values() if t.org_id == org_id]
+        if opener_discord_user_id is not None:
+            matches = [t for t in matches if t.opener_discord_user_id == opener_discord_user_id]
         if priority is not None:
             matches = [t for t in matches if t.priority.value == priority]
         if escalated is not None:

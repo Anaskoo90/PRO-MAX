@@ -21,7 +21,14 @@ const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
       { to: "/notifications", label: "Notifications" },
     ],
   },
-  { label: "Support", items: [{ to: "/tickets", label: "Tickets" }, { to: "/orders", label: "Orders" }] },
+  {
+    label: "Support",
+    items: [
+      { to: "/tickets", label: "Tickets" },
+      { to: "/orders", label: "Orders" },
+      { to: "/customers", label: "Customers" },
+    ],
+  },
   {
     label: "Team",
     items: [

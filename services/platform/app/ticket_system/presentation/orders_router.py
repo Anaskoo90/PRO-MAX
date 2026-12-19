@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Query
 from pydantic import BaseModel, Field
 
 from app.platform_core.api.pagination import PageParams, page_params
@@ -130,13 +130,14 @@ async def list_orders(
     payment_status: str | None = None,
     fulfillment_status: str | None = None,
     assignee_user_id: UUID | None = None,
+    customer_discord_user_id: str | None = Query(default=None, pattern=r"^[0-9]{1,32}$"),
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: OrderService = Depends(deps.get_order_service),
 ) -> PagedResponse[OrderResponse]:
     orders, total = await service.search(
         org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id, ticket_id=ticket_id,
         payment_status=payment_status, fulfillment_status=fulfillment_status, assignee_user_id=assignee_user_id,
-        page=page.page, page_size=page.page_size,
+        page=page.page, page_size=page.page_size, customer_discord_user_id=customer_discord_user_id,
     )
     return PagedResponse.from_paged_result(
         PagedResult(items=[_to_response(o) for o in orders], total=total, page=page.page, page_size=page.page_size)

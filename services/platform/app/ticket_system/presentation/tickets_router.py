@@ -8,7 +8,7 @@ from urllib.parse import quote
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, File, UploadFile
+from fastapi import Depends, File, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.platform_core.api.pagination import PageParams, page_params
@@ -157,6 +157,7 @@ async def list_tickets(
     priority: Literal["low", "normal", "high", "urgent"] | None = None,
     escalated: bool | None = None,
     escalated_to: Literal["me"] | None = None,
+    opener_discord_user_id: str | None = Query(default=None, pattern=r"^[0-9]{1,32}$"),
     sort: str | None = None,
     claims: TokenClaims = Depends(deps.get_current_user_claims),
     service: TicketLifecycleService = Depends(deps.get_ticket_lifecycle_service),
@@ -172,6 +173,7 @@ async def list_tickets(
         claimed_by_discord_user_id=claimed_by_discord_user_id, sort=sort_fields,
         page=page.page, page_size=page.page_size, priority=priority, escalated=escalated,
         escalated_to_user_id=claims.subject_user_id if escalated_to == "me" else None,
+        opener_discord_user_id=opener_discord_user_id,
     )
     return PagedResponse.from_paged_result(
         PagedResult(items=[_to_list_item(t) for t in result.items], total=result.total, page=result.page,

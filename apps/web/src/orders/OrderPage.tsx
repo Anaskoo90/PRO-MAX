@@ -152,9 +152,11 @@ export function OrderPage() {
             <>
               <p>{o.notes || <span className={styles.muted}><T>No notes.</T></span>}</p>
               <p className={styles.muted}>
-                {o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}><T>From a ticket</T></Link> : "Not linked to a ticket"}
-                {o.customer_discord_user_id ? ` · customer Discord ID ${o.customer_discord_user_id}` : ""}
-                {" · created "}
+                {o.ticket_id ? <Link to={`/tickets/${o.ticket_id}`}><T>From a ticket</T></Link> : tr("Not linked to a ticket")}
+                {o.customer_discord_user_id && (
+                  <> · <Link to={`/customers/${o.customer_discord_user_id}`}><T>Customer</T></Link></>
+                )}
+                {" · "}<T>created</T>{" "}
                 {new Date(o.created_at).toLocaleString(dateLocale())}
               </p>
               <button

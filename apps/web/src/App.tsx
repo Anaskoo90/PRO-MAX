@@ -24,6 +24,8 @@ import { DiscordPage } from "./pages/DiscordPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { WorkPage } from "./work/WorkPage";
 import { OrdersPage } from "./orders/OrdersPage";
+import { CustomerPage } from "./customers/CustomerPage";
+import { CustomersPage } from "./customers/CustomersPage";
 import { OrderPage } from "./orders/OrderPage";
 import { CommissionsPage } from "./orders/CommissionsPage";
 // Loaded when first opened: managers only, and it keeps the main bundle small.
@@ -65,6 +67,8 @@ export function App() {
                     element={<TicketDetailPage />}
                   />
                   <Route path="orders" element={<OrdersPage />} />
+                  <Route path="customers" element={<CustomersPage />} />
+                  <Route path="customers/:discordUserId" element={<CustomerPage />} />
                   <Route path="orders/:orderId" element={<OrderPage />} />
                   <Route path="commissions" element={<CommissionsPage />} />
                   <Route

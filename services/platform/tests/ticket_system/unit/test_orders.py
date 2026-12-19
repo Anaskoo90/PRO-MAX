@@ -27,10 +27,11 @@ class FakeOrderRepository:
         return self.orders.get(order_id)
 
     async def search(self, *, org_id, ticket_id=None, payment_status=None, fulfillment_status=None,
-                     assignee_user_id=None, page=1, page_size=20):
+                     assignee_user_id=None, page=1, page_size=20, customer_discord_user_id=None):
         found = [
             o for o in self.orders.values()
             if o.org_id == org_id and (ticket_id is None or o.ticket_id == ticket_id)
+            and (customer_discord_user_id is None or o.customer_discord_user_id == customer_discord_user_id)
             and (not payment_status or o.payment_status == payment_status)
         ]
         return found, len(found)

@@ -283,7 +283,15 @@ export function TicketDetailPage() {
                 <PriorityControl orgId={orgId} ticket={ticket} onChange={setTicket} />
               </dd>
               <dt><T>Opened by</T></dt>
-              <dd>{who(ticket.opener_discord_user_id, ticket.opener_user_id, names)}</dd>
+              <dd>
+                {ticket.opener_discord_user_id ? (
+                  <Link to={`/customers/${ticket.opener_discord_user_id}`}>
+                    {who(ticket.opener_discord_user_id, ticket.opener_user_id, names)}
+                  </Link>
+                ) : (
+                  who(ticket.opener_discord_user_id, ticket.opener_user_id, names)
+                )}
+              </dd>
               <dt><T>Claimed by</T></dt>
               <dd>
                 {ticket.claimed_by_discord_user_id || ticket.claimed_by_user_id
