@@ -31,24 +31,28 @@ class CommissionRuleDTO:
 
 @dataclass(frozen=True, slots=True)
 class StatementLine:
+    """One payment or refund in the month and the commission it added or took back."""
+
     order_id: UUID
     order_number: int
     title: str
-    amount: Decimal
+    amount: Decimal  # the money of this entry (a refund's amount is shown as given back)
     currency: str
-    commission_amount: Decimal
+    commission_amount: Decimal  # negative for a refund
     commission_currency: str
-    paid_at: datetime
-    refunded: bool
+    paid_at: datetime  # when this entry was recorded
+    refunded: bool  # this entry is a refund
+    order_amount: Decimal | None = None
+    method: str | None = None
 
 
 @dataclass
 class Statement:
     user_id: UUID
     lines: list[StatementLine] = field(default_factory=list)
-    totals: dict[str, Decimal] = field(default_factory=dict)  # currency -> commission (refunds excluded)
-    sales: dict[str, Decimal] = field(default_factory=dict)  # currency -> paid order totals (refunds excluded)
-    refunded: dict[str, Decimal] = field(default_factory=dict)  # currency -> commission taken out by refunds
+    totals: dict[str, Decimal] = field(default_factory=dict)  # currency -> commission earned, after refunds
+    sales: dict[str, Decimal] = field(default_factory=dict)  # currency -> money received, after refunds
+    refunded: dict[str, Decimal] = field(default_factory=dict)  # currency -> commission taken back by refunds
     approved_at: datetime | None = None
     approved_by_user_id: UUID | None = None
     approved_totals: dict[str, str] | None = None
@@ -122,23 +126,27 @@ class CommissionService:
         start, end = parse_month(month)
         manager = await self._is_manager(org_id=org_id, user_id=actor_user_id)
         async with self._uow_factory() as uow:
-            orders = await uow.orders.paid_in(org_id=org_id, start=start, end=end,
-                                              user_id=None if manager else actor_user_id)
+            # Payments and refunds recorded this month: a refund counts in the month it happens,
+            # so an approved earlier month stays as it was.
+            entries = await uow.order_payments.commission_entries(
+                org_id=org_id, start=start, end=end, user_id=None if manager else actor_user_id
+            )
             approvals = await uow.commissions.list_approvals(org_id, month)
         by_user: dict[UUID, Statement] = {}
-        for o in orders:
-            st = by_user.setdefault(o.commission_user_id, Statement(user_id=o.commission_user_id))
-            refunded = o.payment_status.value == "refunded"
+        for entry, order in entries:
+            st = by_user.setdefault(entry.commission_user_id, Statement(user_id=entry.commission_user_id))
+            refund = entry.kind.value == "refund"
+            commission = entry.commission_amount or Decimal("0.00")
+            ccy = entry.commission_currency or entry.currency
             st.lines.append(StatementLine(
-                order_id=o.id, order_number=o.order_number, title=o.title, amount=o.amount, currency=o.currency,
-                commission_amount=o.commission_amount, commission_currency=o.commission_currency, paid_at=o.paid_at,
-                refunded=refunded,
+                order_id=order.id, order_number=order.order_number, title=order.title, amount=entry.amount,
+                currency=entry.currency, commission_amount=commission, commission_currency=ccy,
+                paid_at=entry.recorded_at, refunded=refund, order_amount=order.amount, method=entry.method.value,
             ))
-            if refunded:
-                st.refunded[o.commission_currency] = st.refunded.get(o.commission_currency, Decimal(0)) + o.commission_amount
-            else:
-                st.totals[o.commission_currency] = st.totals.get(o.commission_currency, Decimal(0)) + o.commission_amount
-                st.sales[o.currency] = st.sales.get(o.currency, Decimal(0)) + o.amount
+            st.totals[ccy] = st.totals.get(ccy, Decimal(0)) + commission
+            st.sales[entry.currency] = st.sales.get(entry.currency, Decimal(0)) + entry.signed
+            if refund:
+                st.refunded[ccy] = st.refunded.get(ccy, Decimal(0)) - commission
         for user_id, approval in approvals.items():
             if not manager and user_id != actor_user_id:
                 continue

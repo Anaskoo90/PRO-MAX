@@ -66,12 +66,12 @@ def test_invalid_orders_are_refused(overrides) -> None:
 
 
 def test_refund_only_after_payment_received() -> None:
+    from app.ticket_system.domain.orders import OrderPayment
+
     order = _order()
     with pytest.raises(InvalidOrderError):
-        order.set_payment_status("refunded")
-    order.set_payment_status("received")
-    order.set_payment_status("refunded")
-    assert order.payment_status.value == "refunded"
+        OrderPayment.create(order=order, kind="refund", amount="1", method="cash", reference=None,
+                            recorded_by_user_id=order.created_by_user_id)
     with pytest.raises(InvalidOrderError):
         order.set_fulfillment_status("shipped")
 

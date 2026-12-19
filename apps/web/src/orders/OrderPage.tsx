@@ -9,6 +9,7 @@ import { errorMessage, useLoad, useOrgMembers } from "../work/workUtils";
 import { FULFILLMENT_LABELS, PAYMENT_LABELS, formatMoney } from "./orderLabels";
 import { T, dateLocale, tr } from "../i18n/I18n";
 import { LinkedTasks } from "../work/TaskLinks";
+import { OrderPayments } from "./OrderPayments";
 
 export function OrderPage() {
   const { orderId = "" } = useParams();
@@ -84,6 +85,9 @@ export function OrderPage() {
                 disabled={busy}
                 onChange={(e) => void save({ payment_status: e.target.value as Order["payment_status"] })}
               >
+                {o.payment_status === "partially_paid" && (
+                  <option value="partially_paid" disabled>{tr(PAYMENT_LABELS.partially_paid)}</option>
+                )}
                 {PAYMENT_STATUSES.map((s) => (
                   <option key={s} value={s}>{tr(PAYMENT_LABELS[s])}</option>
                 ))}
@@ -164,6 +168,7 @@ export function OrderPage() {
           )}
         </section>
       </div>
+      <OrderPayments orgId={orgId} order={o} members={members} onOrderChange={setValue} />
       <LinkedTasks kind="order" targetId={o.id} />
     </div>
   );

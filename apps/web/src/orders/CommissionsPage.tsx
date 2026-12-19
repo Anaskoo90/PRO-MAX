@@ -203,21 +203,22 @@ export function CommissionsPage() {
               <tr>
                 <th>#</th>
                 <th><T>Product or service</T></th>
-                <th><T>Paid on</T></th>
-                <th><T>Price</T></th>
+                <th><T>Date</T></th>
+                <th><T>Amount</T></th>
                 <th><T>Commission</T></th>
               </tr>
             </thead>
             <tbody>
-              {s.lines.map((l) => (
-                <tr key={l.order_id} style={l.refunded ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>
+              {/* One line per payment or refund this month; a refund takes its commission back. */}
+              {s.lines.map((l, index) => (
+                <tr key={`${l.order_id}-${index}`}>
                   <td>{l.order_number}</td>
                   <td>
                     <Link to={`/orders/${l.order_id}`}>{l.title}</Link>
-                    {l.refunded && ` (${tr("Refunded")})`}
+                    {l.refunded && ` (${tr("Refund")})`}
                   </td>
                   <td>{new Date(l.paid_at).toLocaleDateString(dateLocale())}</td>
-                  <td>{formatMoney(l.amount, l.currency)}</td>
+                  <td>{l.refunded ? formatMoney(`-${l.amount}`, l.currency) : formatMoney(l.amount, l.currency)}</td>
                   <td>{formatMoney(l.commission_amount, l.commission_currency)}</td>
                 </tr>
               ))}

@@ -45,8 +45,10 @@ class LineResponse(BaseModel):
     currency: str
     commission_amount: str
     commission_currency: str
-    paid_at: datetime
-    refunded: bool
+    paid_at: datetime  # when this payment or refund was recorded
+    refunded: bool  # this line is a refund (its commission is negative)
+    method: str | None = None
+    order_amount: str | None = None
 
 
 class StatementResponse(BaseModel):
@@ -87,7 +89,9 @@ def _statement(s: Statement) -> StatementResponse:
         user_id=s.user_id,
         lines=[LineResponse(order_id=l.order_id, order_number=l.order_number, title=l.title, amount=f"{l.amount:.2f}",
                             currency=l.currency, commission_amount=f"{l.commission_amount:.2f}",
-                            commission_currency=l.commission_currency, paid_at=l.paid_at, refunded=l.refunded)
+                            commission_currency=l.commission_currency, paid_at=l.paid_at, refunded=l.refunded,
+                            method=l.method,
+                            order_amount=f"{l.order_amount:.2f}" if l.order_amount is not None else None)
                for l in s.lines],
         totals=_money(s.totals), sales=_money(s.sales), refunded=_money(s.refunded), approved_at=s.approved_at,
         approved_by_user_id=s.approved_by_user_id, approved_totals=s.approved_totals,
@@ -132,13 +136,14 @@ async def statements_csv(org_id: str, month: str = _MONTH, claims: TokenClaims =
     result = await service.statements(org_id=_org(org_id, claims), actor_user_id=claims.subject_user_id, month=month)
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["user_id", "order_number", "title", "paid_at", "price", "currency", "commission",
-                     "commission_currency", "refunded"])
+    writer.writerow(["user_id", "order_number", "title", "recorded_at", "kind", "method", "amount", "currency",
+                     "commission", "commission_currency"])
     for s in result:
         for l in s.lines:
             title = l.title if not l.title[:1] in ("=", "+", "-", "@") else "'" + l.title  # no spreadsheet formulas
-            writer.writerow([s.user_id, l.order_number, title, l.paid_at.isoformat(), f"{l.amount:.2f}", l.currency,
-                             f"{l.commission_amount:.2f}", l.commission_currency, "yes" if l.refunded else "no"])
+            writer.writerow([s.user_id, l.order_number, title, l.paid_at.isoformat(),
+                             "refund" if l.refunded else "payment", l.method or "", f"{l.amount:.2f}", l.currency,
+                             f"{l.commission_amount:.2f}", l.commission_currency])
     return Response(
         content="﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="commissions-{month}.csv"'},

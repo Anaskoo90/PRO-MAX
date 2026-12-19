@@ -211,8 +211,34 @@ class FakeOutboxWriter:
         self.events.append(event)
 
 
+class FakeOrderPaymentRepository:
+    """The payments ledger in memory; its month query joins the unit of work's orders."""
+
+    def __init__(self, uow) -> None:
+        self._uow = uow
+        self.entries: list = []
+
+    async def list_for_order(self, order_id) -> list:
+        return sorted((e for e in self.entries if e.order_id == order_id), key=lambda e: e.recorded_at)
+
+    async def add(self, entry) -> None:
+        self.entries.append(entry)
+
+    async def void(self, entry) -> None:
+        return None  # the entry object itself was marked void
+
+    async def commission_entries(self, *, org_id, start, end, user_id=None) -> list:
+        orders = getattr(getattr(self._uow, "orders", None), "orders", {})
+        return [
+            (e, orders[e.order_id]) for e in sorted(self.entries, key=lambda e: e.recorded_at)
+            if e.org_id == org_id and start <= e.recorded_at < end and e.voided_at is None
+            and e.commission_user_id is not None and (user_id is None or e.commission_user_id == user_id)
+        ]
+
+
 class FakeTicketUnitOfWork:
     def __init__(self) -> None:
+        self.order_payments = FakeOrderPaymentRepository(self)
         self.tickets = FakeTicketRepository()
         self.ticket_categories = FakeTicketCategoryRepository()
         self.ticket_messages = FakeTicketMessageRepository()

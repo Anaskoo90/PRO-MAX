@@ -1,7 +1,7 @@
 """A ticket's activity history, from the ticket system's audit records.
 
 Shows the ticket's own changes (opened, claimed, transferred, resolved, closed, reopened,
-priority, escalation) and those of the orders made for it. Messages and attachments are left
+priority, escalation) and those of the orders made for it (changes, payments, refunds). Messages and attachments are left
 out: the ticket page shows them already. Only the details below are passed on, so nothing
 else recorded in the audit log reaches the page.
 """
@@ -28,6 +28,9 @@ TIMELINE_DETAILS: dict[str, tuple[str, ...]] = {
     "ticket_escalation_cleared": (),
     "order_created": ("order_number",),
     "order_updated": ("order_number", "changed", "payment_status", "fulfillment_status"),
+    "order_payment_recorded": ("order_number", "amount", "currency", "method", "payment_status"),
+    "order_refund_recorded": ("order_number", "amount", "currency", "method", "payment_status"),
+    "order_payment_voided": ("order_number", "kind", "amount", "currency", "payment_status"),
 }
 
 

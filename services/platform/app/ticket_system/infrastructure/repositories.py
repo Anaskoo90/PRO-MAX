@@ -21,7 +21,14 @@ from app.ticket_system.domain.entities import (
 from app.ticket_system.infrastructure import mappers
 from app.ticket_system.domain.commissions import CommissionKind, CommissionRule
 from app.ticket_system.domain.staffing import LeaveRequest, LeaveStatus, Shift
-from app.ticket_system.domain.orders import FulfillmentStatus, Order, PaymentStatus
+from app.ticket_system.domain.orders import (
+    FulfillmentStatus,
+    Order,
+    OrderPayment,
+    PaymentKind,
+    PaymentMethod,
+    PaymentStatus,
+)
 from app.ticket_system.infrastructure.orm_models import (
     DiscordMemberNameOrmModel,
     LeaveRequestOrmModel,
@@ -30,6 +37,7 @@ from app.ticket_system.infrastructure.orm_models import (
     CommissionRuleOrmModel,
     OrderNumberSequenceOrmModel,
     OrderOrmModel,
+    OrderPaymentOrmModel,
     TicketAttachmentOrmModel,
     TicketAuditLogOrmModel,
     TicketCategoryOrmModel,
@@ -507,7 +515,61 @@ _ORDER_FIELDS = (
     "id", "org_id", "order_number", "ticket_id", "customer_discord_user_id", "title", "amount", "currency",
     "assignee_user_id", "notes", "created_by_user_id", "created_at", "updated_at",
     "paid_at", "commission_user_id", "commission_amount", "commission_currency",
+    "amount_paid", "commission_rule_kind", "commission_rule_value",
 )
+
+_PAYMENT_FIELDS = (
+    "id", "org_id", "order_id", "amount", "currency", "reference", "recorded_by_user_id", "recorded_at",
+    "commission_user_id", "commission_amount", "commission_currency", "voided_at", "voided_by_user_id",
+)
+
+
+class SqlAlchemyOrderPaymentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_domain(row: OrderPaymentOrmModel) -> OrderPayment:
+        return OrderPayment(
+            **{name: getattr(row, name) for name in _PAYMENT_FIELDS},
+            kind=PaymentKind(row.kind), method=PaymentMethod(row.method),
+        )
+
+    async def list_for_order(self, order_id) -> list[OrderPayment]:
+        stmt = (
+            select(OrderPaymentOrmModel)
+            .where(OrderPaymentOrmModel.order_id == order_id)
+            .order_by(OrderPaymentOrmModel.recorded_at, OrderPaymentOrmModel.id)
+        )
+        return [self._to_domain(r) for r in (await self._session.execute(stmt)).scalars().all()]
+
+    async def add(self, entry: OrderPayment) -> None:
+        self._session.add(OrderPaymentOrmModel(
+            **{name: getattr(entry, name) for name in _PAYMENT_FIELDS}, kind=entry.kind.value, method=entry.method.value,
+        ))
+
+    async def void(self, entry: OrderPayment) -> None:
+        row = await self._session.get(OrderPaymentOrmModel, entry.id)
+        if row is not None:
+            row.voided_at, row.voided_by_user_id = entry.voided_at, entry.voided_by_user_id
+
+    async def commission_entries(self, *, org_id, start, end, user_id=None) -> list[tuple[OrderPayment, Order]]:
+        """Entries recorded in [start, end) that earned or took back commission, with their order."""
+        conditions = [
+            OrderPaymentOrmModel.org_id == org_id, OrderPaymentOrmModel.recorded_at >= start,
+            OrderPaymentOrmModel.recorded_at < end, OrderPaymentOrmModel.voided_at.is_(None),
+            OrderPaymentOrmModel.commission_user_id.is_not(None),
+        ]
+        if user_id is not None:
+            conditions.append(OrderPaymentOrmModel.commission_user_id == user_id)
+        stmt = (
+            select(OrderPaymentOrmModel, OrderOrmModel)
+            .join(OrderOrmModel, OrderOrmModel.id == OrderPaymentOrmModel.order_id)
+            .where(*conditions)
+            .order_by(OrderPaymentOrmModel.recorded_at, OrderPaymentOrmModel.id)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(self._to_domain(p), SqlAlchemyOrderRepository._to_domain(o)) for p, o in rows]
 
 
 class SqlAlchemyOrderRepository:
@@ -524,6 +586,8 @@ class SqlAlchemyOrderRepository:
             notes=row.notes, created_by_user_id=row.created_by_user_id, created_at=row.created_at,
             updated_at=row.updated_at, paid_at=row.paid_at, commission_user_id=row.commission_user_id,
             commission_amount=row.commission_amount, commission_currency=row.commission_currency,
+            amount_paid=row.amount_paid, commission_rule_kind=row.commission_rule_kind,
+            commission_rule_value=row.commission_rule_value,
         )
 
     async def next_order_number(self, org_id) -> int:
@@ -563,17 +627,6 @@ class SqlAlchemyOrderRepository:
         )
         rows = (await self._session.execute(stmt)).scalars().all()
         return [self._to_domain(r) for r in rows], total
-
-    async def paid_in(self, *, org_id, start, end, user_id=None) -> list[Order]:
-        """Orders whose payment was received in [start, end) with a recorded commission."""
-        conditions = [
-            OrderOrmModel.org_id == org_id, OrderOrmModel.paid_at >= start, OrderOrmModel.paid_at < end,
-            OrderOrmModel.commission_user_id.is_not(None),
-        ]
-        if user_id is not None:
-            conditions.append(OrderOrmModel.commission_user_id == user_id)
-        stmt = select(OrderOrmModel).where(*conditions).order_by(OrderOrmModel.paid_at, OrderOrmModel.order_number)
-        return [self._to_domain(r) for r in (await self._session.execute(stmt)).scalars().all()]
 
     async def add(self, order: Order) -> None:
         self._session.add(

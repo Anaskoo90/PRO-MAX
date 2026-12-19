@@ -42,12 +42,7 @@ class FakeCommissionRepository:
 
 
 class PaidOrders(FakeOrderRepository):
-    async def paid_in(self, *, org_id, start, end, user_id=None):
-        return sorted(
-            (o for o in self.orders.values() if o.org_id == org_id and o.paid_at and start <= o.paid_at < end
-             and o.commission_user_id and (user_id is None or o.commission_user_id == user_id)),
-            key=lambda o: o.order_number,
-        )
+    pass
 
 
 class Checker:
@@ -134,7 +129,7 @@ async def test_back_to_pending_clears_the_commission(setup) -> None:
                                     value="3", currency="USD")
     order = await _paid_order(s, "100")
     back = await s["orders"].update(org_id=s["org"], actor_user_id=s["owner"], order_id=order.id, payment_status="pending")
-    assert back.commission_amount is None and back.paid_at is None
+    assert back.commission_amount is None and back.paid_at is None and back.payment_status == "pending"
 
 
 @pytest.mark.asyncio

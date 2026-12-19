@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ticket_system.infrastructure.outbox import SqlAlchemyOutboxWriter
 from app.ticket_system.infrastructure.repositories import (
     SqlAlchemyCommissionRepository,
+    SqlAlchemyOrderPaymentRepository,
     SqlAlchemyOrderRepository,
     SqlAlchemyStaffingRepository,
     SqlAlchemyDiscordNameRepository,
@@ -26,6 +27,7 @@ class TicketUnitOfWork:
         self.session: AsyncSession | None = None
         self.tickets: SqlAlchemyTicketRepository | None = None
         self.orders: SqlAlchemyOrderRepository | None = None
+        self.order_payments: SqlAlchemyOrderPaymentRepository | None = None
         self.commissions: SqlAlchemyCommissionRepository | None = None
         self.staffing: SqlAlchemyStaffingRepository | None = None
         self.discord_names: SqlAlchemyDiscordNameRepository | None = None
@@ -39,6 +41,7 @@ class TicketUnitOfWork:
         self.session = self._session_factory()
         self.tickets = SqlAlchemyTicketRepository(self.session)
         self.orders = SqlAlchemyOrderRepository(self.session)
+        self.order_payments = SqlAlchemyOrderPaymentRepository(self.session)
         self.commissions = SqlAlchemyCommissionRepository(self.session)
         self.staffing = SqlAlchemyStaffingRepository(self.session)
         self.discord_names = SqlAlchemyDiscordNameRepository(self.session)
