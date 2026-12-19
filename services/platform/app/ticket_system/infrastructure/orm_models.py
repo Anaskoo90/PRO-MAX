@@ -233,6 +233,7 @@ class TicketAuditLogOrmModel(TicketSystemBase):
     __table_args__ = (
         Index("ix_ticket_system_audit_logs_org_id_occurred_at", "org_id", "occurred_at"),
         Index("ix_ticket_system_audit_logs_category", "category"),
+        Index("ix_ticket_system_audit_logs_resource", "org_id", "resource_type", "resource_id"),
         CheckConstraint("category IN ('ticket_change')", name="ck_ticket_system_audit_logs_category"),
         {"schema": "ticket_system"},
     )

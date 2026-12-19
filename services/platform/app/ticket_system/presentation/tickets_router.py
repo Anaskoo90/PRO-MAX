@@ -24,10 +24,12 @@ from app.ticket_system.application.ticket_attachments import TicketAttachmentSer
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 from app.ticket_system.application.triage import TicketTriageService
+from app.ticket_system.application.timeline import TicketTimelineService
 from app.ticket_system.domain.entities import TicketPriority
 from app.ticket_system.domain.value_objects import TicketActor
 from app.ticket_system.presentation import deps
 from app.ticket_system.presentation.schemas import (
+    TicketTimelineEntryResponse,
     EscalateTicketRequest,
     SetTicketPriorityRequest,
     ClaimTicketRequest,
@@ -218,6 +220,29 @@ async def list_ticket_messages(
             page_size=result.page_size,
         )
     )
+
+
+@router.get(
+    "/organizations/{org_id}/tickets/{ticket_id}/timeline",
+    response_model=DataResponse[list[TicketTimelineEntryResponse]],
+)
+async def get_ticket_timeline(
+    org_id: str,
+    ticket_id: str,
+    claims: TokenClaims = Depends(deps.get_current_user_claims),
+    service: TicketTimelineService = Depends(deps.get_ticket_timeline_service),
+) -> DataResponse[list[TicketTimelineEntryResponse]]:
+    """What happened to this ticket and its orders, oldest first."""
+    parsed_org_id = _assert_path_matches_claims_org(org_id, claims)
+    entries = await service.timeline(
+        org_id=parsed_org_id, actor_user_id=claims.subject_user_id, ticket_id=path_uuid(ticket_id),
+    )
+    return DataResponse(data=[
+        TicketTimelineEntryResponse(
+            occurred_at=e.occurred_at, action=e.action, actor_user_id=e.actor_user_id, details=e.details,
+        )
+        for e in entries
+    ])
 
 
 @router.put(

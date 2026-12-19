@@ -89,6 +89,15 @@ export interface TicketMessage {
   delivery_status?: "pending" | "sent" | "failed" | null;
 }
 
+/** One thing that happened to a ticket or one of its orders (see GET …/tickets/{id}/timeline). */
+export interface TicketTimelineEntry {
+  occurred_at: string;
+  action: string;
+  /** The GuildDesk member who did it; null when it was done in Discord. */
+  actor_user_id: string | null;
+  details: Record<string, unknown>;
+}
+
 export interface TicketAttachment {
   id: string;
   ticket_id: string;
@@ -161,6 +170,12 @@ export function createTicketDetailApi(client: ApiClient) {
       const response = await client.get<{ data: Record<string, string> }>(
         `/api/v1/organizations/${orgId}/discord-member-names?ids=${encodeURIComponent(ids.join(","))}`,
       );
+      return response.data;
+    },
+
+    /** What happened to the ticket and its orders, oldest first. */
+    async timeline(orgId: string, ticketId: string): Promise<TicketTimelineEntry[]> {
+      const response = await client.get<{ data: TicketTimelineEntry[] }>(`${base(orgId, ticketId)}/timeline`);
       return response.data;
     },
 

@@ -18,6 +18,7 @@ import { useOrgMembers } from "../work/workUtils";
 import { T, dateLocale } from "../i18n/I18n";
 import { DeliveryStatus, TicketReplyBox } from "./TicketReply";
 import { EscalationPanel, PriorityControl } from "./TicketTriage";
+import { TicketTimeline } from "./TicketTimeline";
 
 /** While a website reply is on its way to Discord, the conversation is refreshed this often. */
 const DELIVERY_POLL_MS = 3000;
@@ -360,6 +361,12 @@ export function TicketDetailPage() {
                 }
               />
             )}
+            <TicketTimeline
+              orgId={orgId}
+              ticketId={ticket.id}
+              name={(discordUserId, userId) => who(discordUserId, userId, names)}
+              version={`${ticket.status}|${ticket.priority}|${ticket.escalated_at}|${ticket.claimed_by_discord_user_id}`}
+            />
             <LinkedTasks kind="ticket" targetId={ticket.id} />
           </>
         )

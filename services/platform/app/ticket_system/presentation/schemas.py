@@ -106,6 +106,13 @@ class TicketResponse(BaseModel):
     escalation_reason: str | None = None
 
 
+class TicketTimelineEntryResponse(BaseModel):
+    occurred_at: datetime
+    action: str
+    actor_user_id: UUID | None
+    details: dict
+
+
 class SetTicketPriorityRequest(BaseModel):
     priority: Literal["low", "normal", "high", "urgent"]
 

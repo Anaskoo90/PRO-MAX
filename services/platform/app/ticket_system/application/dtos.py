@@ -62,6 +62,16 @@ class TicketMessageDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class TicketTimelineEntryDTO:
+    """One thing that happened to a ticket (or one of its orders), for its activity history."""
+
+    occurred_at: datetime
+    action: str
+    actor_user_id: UUID | None
+    details: dict
+
+
+@dataclass(frozen=True, slots=True)
 class ReplyDeliveryDTO:
     """A website reply the bot is to post in its ticket's Discord channel."""
 
