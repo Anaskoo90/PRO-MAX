@@ -38,6 +38,11 @@ from app.ticket_system.application.commissions import CommissionService
 from app.ticket_system.application.staffing import StaffingService
 from app.ticket_system.application.ticket_messages import TicketMessageService
 from app.ticket_system.application.triage import TicketTriageService
+from app.ticket_system.application.reports import ReportService
+
+
+def get_report_service() -> ReportService:
+    raise NotImplementedError("ReportService dependency not wired")
 from app.ticket_system.application.timeline import TicketTimelineService
 
 

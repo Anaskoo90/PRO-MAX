@@ -39,6 +39,7 @@ from app.ticket_system.application.timeline import TicketTimelineService
 from app.ticket_system.application.ticket_lifecycle import TicketLifecycleService
 from app.ticket_system.application.orders import OrderService
 from app.ticket_system.application.commissions import CommissionService
+from app.ticket_system.application.reports import ReportService
 from app.ticket_system.application.staffing import StaffingService
 from app.ticket_system.application.discord_names import DiscordNameService
 from app.ticket_system.infrastructure.identity_names_adapter import IdentityMemberNamesAdapter
@@ -54,6 +55,7 @@ from app.ticket_system.presentation import (
     ticket_bot_router,
     ticket_categories_router,
     commissions_router,
+    reports_router,
     orders_router,
     staffing_router,
     ops_router,
@@ -95,6 +97,8 @@ class TicketSystemModule:
 
         self.order_service = OrderService(uow_factory=uow_factory, permission_checker=permission_checker)
         self.commission_service = CommissionService(uow_factory=uow_factory, permission_checker=permission_checker)
+        self.report_service = ReportService(uow_factory=uow_factory, permission_checker=permission_checker,
+                                            commissions=self.commission_service)
         self.staffing_service = StaffingService(
             uow_factory=uow_factory, permission_checker=permission_checker, guild_resolver=guild_resolver,
             member_names=IdentityMemberNamesAdapter(identity_module.create_unit_of_work),
@@ -173,6 +177,7 @@ class TicketSystemModule:
         app.include_router(tickets_router.router)
         app.include_router(orders_router.router)
         app.include_router(commissions_router.router)
+        app.include_router(reports_router.router)
         app.include_router(staffing_router.router)
         app.include_router(ops_router.router)
         app.include_router(discord_names_router.router)
@@ -184,6 +189,7 @@ class TicketSystemModule:
         app.dependency_overrides[deps.get_ticket_timeline_service] = lambda: self.ticket_timeline_service
         app.dependency_overrides[deps.get_order_service] = lambda: self.order_service
         app.dependency_overrides[deps.get_commission_service] = lambda: self.commission_service
+        app.dependency_overrides[deps.get_report_service] = lambda: self.report_service
         app.dependency_overrides[deps.get_staffing_service] = lambda: self.staffing_service
         app.dependency_overrides[deps.get_distribution_service] = lambda: self.distribution_service
         app.dependency_overrides[deps.get_ops_monitor_service] = lambda: self.ops_monitor_service

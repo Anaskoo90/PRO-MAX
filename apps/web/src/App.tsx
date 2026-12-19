@@ -1,3 +1,5 @@
+import { Suspense, lazy } from "react";
+import { LoadingState } from "./components/AsyncState";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import { I18nProvider, LanguageRoot } from "./i18n/I18n";
@@ -24,6 +26,8 @@ import { WorkPage } from "./work/WorkPage";
 import { OrdersPage } from "./orders/OrdersPage";
 import { OrderPage } from "./orders/OrderPage";
 import { CommissionsPage } from "./orders/CommissionsPage";
+// Loaded when first opened: managers only, and it keeps the main bundle small.
+const ReportsPage = lazy(() => import("./reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
 import { ProjectPage } from "./work/ProjectPage";
 import { TaskPage } from "./work/TaskPage";
 import { AutomationsPage } from "./work/AutomationsPage";
@@ -63,6 +67,14 @@ export function App() {
                   <Route path="orders" element={<OrdersPage />} />
                   <Route path="orders/:orderId" element={<OrderPage />} />
                   <Route path="commissions" element={<CommissionsPage />} />
+                  <Route
+                    path="reports"
+                    element={
+                      <Suspense fallback={<LoadingState label="Loading the report…" />}>
+                        <ReportsPage />
+                      </Suspense>
+                    }
+                  />
                   <Route path="work" element={<WorkPage />} />
                   <Route path="schedule" element={<SchedulePage />} />
                   <Route path="projects/:projectId" element={<ProjectPage />} />

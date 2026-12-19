@@ -303,7 +303,7 @@ _MANAGER_ONLY = [
     ("POST", "/organizations/{org_id}/shifts"), ("DELETE", "/organizations/{org_id}/shifts/{shift_id}"),
     ("POST", "/organizations/{org_id}/leave-requests/{leave_id}/decide"),
     ("PUT", "/organizations/{org_id}/staff/auto-assign"), ("POST", "/organizations/{org_id}/staff/auto-assign/run"),
-    ("GET", "/organizations/{org_id}/ops/status"),
+    ("GET", "/organizations/{org_id}/ops/status"), ("GET", "/organizations/{org_id}/reports/monthly"),
     ("POST", "/organizations/{org_id}/orders/{order_id}/payments/{payment_id}/void"),
     # Staff actions (ticket:claim), which a plain member doesn't have.
     ("POST", "/organizations/{org_id}/tickets/{ticket_id}/claim"),
